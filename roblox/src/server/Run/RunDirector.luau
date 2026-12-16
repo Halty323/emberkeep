@@ -1,0 +1,787 @@
+--!nonstrict
+-- One climb: builds the seeded floor, follows the party from room to room,
+-- slams the doors when a fight starts and opens them when it ends, runs the
+-- boss, handles falling and rekindling, and pays out at the end.
+--
+-- A climb runs in a reserved server of its own when published. In Studio
+-- there is no teleporting, so the Hearth starts the climb in the same server
+-- (built far from the lobby) and sends players back when it ends.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared.Config)
+local FloorGen = require(Shared.FloorGen)
+local Floors = require(Shared.Floors)
+local Forge = require(Shared.Forge)
+local Net = require(Shared.Net)
+local Progression = require(Shared.Progression)
+local Relics = require(Shared.Relics)
+local Rng = require(Shared.Rng)
+
+local Profiles = require(script.Parent.Parent.Profiles)
+local Teleport = require(script.Parent.Parent.Teleport)
+local Foes = require(script.Parent.Foes)
+local Loot = require(script.Parent.Loot)
+local Party = require(script.Parent.Party)
+local Spells = require(script.Parent.Spells)
+local WorldBuilder = require(script.Parent.WorldBuilder)
+
+local RunDirector = {}
+
+local runState = ReplicatedStorage:WaitForChild("RunState") :: Folder
+local notify = Net.event("Notify")
+local offerEvent = Net.event("Offer")
+local resultsEvent = Net.event("Results")
+local shotEndEvent = Net.event("ShotEnd")
+local hitsEvent = Net.event("Hits")
+local fxEvent = Net.event("Fx")
+
+local active = nil -- the climb on this server, if any
+local returnToLobby: ((Player) -> ())? = nil
+
+local function eachPlayer(run, fn: (Player) -> ())
+	for _, climber in run.climbersList do
+		if climber.player.Parent then
+			fn(climber.player)
+		end
+	end
+end
+
+function RunDirector.announce(run, title: string, line: string, color: Color3?)
+	eachPlayer(run, function(player)
+		notify:FireClient(player, { title = title, line = line, color = color or Color3.fromHex("ffd9a0"), kind = "banner" })
+	end)
+end
+
+function RunDirector.current()
+	return active
+end
+
+-- Lanterns --------------------------------------------------------------
+
+function RunDirector.relight(run, _room, lantern, climber)
+	if lantern.burning then
+		return
+	end
+	WorldBuilder.setLantern(lantern, true)
+	Spells.makeNoise(run, lantern.position, 1.5)
+	Spells.fx(run, { t = "ring", p = lantern.position + Vector3.new(0, 8, 0), r = 4, c = Color3.fromHex("ffcf7a") })
+	if climber then
+		climber.summary.relights += 1
+	end
+end
+
+function RunDirector.snuff(run, _room, lantern)
+	if not lantern.burning then
+		return
+	end
+	WorldBuilder.setLantern(lantern, false)
+	Spells.fx(run, { t = "burst", p = lantern.position + Vector3.new(0, 8, 0), c = Color3.fromHex("6a5a48"), n = 6 })
+end
+
+-- Climbers --------------------------------------------------------------
+
+local function allDown(run): boolean
+	for _, climber in run.climbersList do
+		if not climber.downed and climber.player.Parent then
+			return false
+		end
+	end
+	return #run.climbersList > 0
+end
+
+function RunDirector.hurtClimber(run, climber, amount: number, source: string)
+	if run.phase ~= "play" then
+		return
+	end
+	local landed = Party.hurt(climber, amount, os.clock(), function(c)
+		RunDirector.announce(
+			run,
+			`{c.player.DisplayName} is down`,
+			if #run.climbersList > 1 then "Stand beside them to rekindle their light." else "",
+			Color3.fromHex("e0a18b")
+		)
+	end)
+	if landed then
+		climber.lastHarm = source
+		fxEvent:FireClient(climber.player, { { t = "hurt" } })
+		if allDown(run) then
+			run.phase = "ending"
+			task.delay(1.5, function()
+				RunDirector.finish(run, false)
+			end)
+		end
+	end
+end
+
+function RunDirector.giveRelic(_run, climber, id: string)
+	Party.giveRelic(climber, id)
+	local profile = Profiles.get(climber.player, 0)
+	if profile and not profile.discovered[id] and not table.find(climber.summary.newDiscoveries, id) then
+		table.insert(climber.summary.newDiscoveries, id)
+	end
+end
+
+local function spawnPoint(run, climber): CFrame
+	-- Late arrivals and respawns join a teammate who is standing.
+	for _, other in run.climbersList do
+		if other ~= climber and not other.downed then
+			local root = Party.root(other)
+			if root and WorldBuilder.roomAt(run.world, root.Position) then
+				return root.CFrame * CFrame.new(3, 0, 3)
+			end
+		end
+	end
+	local start = run.world.startPosition
+	return CFrame.new(start + Vector3.new(run.rng:float(-6, 6), 0, run.rng:float(-6, 6)))
+end
+
+local function bookCards(seed: number)
+	local cards = {}
+	for _, book in Forge.starters(seed) do
+		table.insert(cards, {
+			id = book.id,
+			name = book.name,
+			description = book.description,
+			color = book.color,
+			kind = book.kind,
+			element = book.element,
+			pattern = book.pattern,
+			damage = book.damage,
+			cooldown = book.cooldown,
+		})
+	end
+	return cards
+end
+
+local function offerBooks(run, climber)
+	offerEvent:FireClient(climber.player, { kind = "book", key = "book", options = bookCards(run.seed), title = "Choose your spellbook" })
+	-- Nobody stays bookless: the first book after a while.
+	task.delay(40, function()
+		if active == run and run.climbers[climber.player] and not climber.book then
+			Party.setBook(climber, Forge.starters(run.seed)[1])
+			offerEvent:FireClient(climber.player, { kind = "close" })
+		end
+	end)
+end
+
+local function placeCharacter(run, climber)
+	local character = climber.player.Character
+	if character then
+		character:PivotTo(spawnPoint(run, climber) + Vector3.new(0, 3, 0))
+	end
+end
+
+function RunDirector.addClimber(run, player: Player)
+	if run.climbers[player] then
+		return
+	end
+	local climber = Party.new(player)
+	run.climbers[player] = climber
+	table.insert(run.climbersList, climber)
+	climber.joinedAt = os.clock()
+	climber.connections = {
+		player.CharacterAdded:Connect(function()
+			task.wait(0.1)
+			if active == run and run.climbers[player] then
+				placeCharacter(run, climber)
+				Party.rebuild(climber)
+			end
+		end),
+	}
+	placeCharacter(run, climber)
+	Party.rebuild(climber)
+	offerBooks(run, climber)
+	local floor = run.world.floor
+	notify:FireClient(player, { title = floor.name, line = floor.epigraph, color = Color3.fromHex("ffd9a0"), kind = "floor" })
+	if run.world.plan.twist then
+		for _, twist in Floors.twists do
+			if twist.id == run.world.plan.twist then
+				task.delay(3.5, function()
+					notify:FireClient(player, { title = twist.name, line = twist.line, color = Color3.fromHex("e8c0ff"), kind = "banner" })
+				end)
+			end
+		end
+	end
+end
+
+function RunDirector.removeClimber(run, player: Player)
+	local climber = run.climbers[player]
+	if not climber then
+		return
+	end
+	for _, c in climber.connections do
+		c:Disconnect()
+	end
+	run.climbers[player] = nil
+	local index = table.find(run.climbersList, climber)
+	if index then
+		table.remove(run.climbersList, index)
+	end
+	-- Their loot simply vanishes.
+	for id, pickup in run.pickups do
+		if pickup.owner == climber then
+			run.pickups[id] = nil
+		end
+	end
+	Party.clear(player)
+	if run.phase == "play" and allDown(run) then
+		run.phase = "ending"
+		task.delay(1, function()
+			RunDirector.finish(run, false)
+		end)
+	end
+end
+
+-- Rooms -----------------------------------------------------------------
+
+local function setRoomDoors(run, room, closed: boolean)
+	for _, portalId in room.doors do
+		WorldBuilder.setDoor(run.world, portalId, closed)
+	end
+end
+
+local function beginFight(run, room, trigger)
+	run.activeRoom = room.id
+	run.roomState[room.id] = "fighting"
+	setRoomDoors(run, room, true)
+	Spells.fx(run, { t = "shake", m = 0.25, p = room.center })
+	-- The whole party fights together: anyone outside is drawn in.
+	local root = Party.root(trigger)
+	for _, climber in run.climbersList do
+		local r = Party.root(climber)
+		if r and root and not WorldBuilder.inside(run.world, room, r.Position, 2) then
+			local character = climber.player.Character
+			if character then
+				character:PivotTo(root.CFrame * CFrame.new(run.rng:float(-4, 4), 2, 4))
+			end
+		end
+		Party.newRoom(climber)
+	end
+	if room.plan.type == "boss" then
+		local boss = run.world.floor.boss
+		RunDirector.announce(run, boss.intro[1], boss.intro[2], Color3.fromHex("ffb38a"))
+		runState:SetAttribute("BossName", boss.name)
+	end
+	Foes.spawnEncounter(run, room)
+end
+
+local function buildStair(run, room)
+	local at = room.center + Vector3.new(0, 0, 0)
+	local column = Instance.new("Part")
+	column.Name = "Stair"
+	column.Anchored = true
+	column.CanCollide = false
+	column.Shape = Enum.PartType.Cylinder
+	column.Size = Vector3.new(Config.WALL_HEIGHT + 30, 7, 7)
+	column.CFrame = CFrame.new(at + Vector3.new(0, (Config.WALL_HEIGHT + 30) / 2, 0)) * CFrame.Angles(0, 0, math.rad(90))
+	column.Material = Enum.Material.Neon
+	column.Color = Color3.fromHex("ffd27a")
+	column.Transparency = 0.55
+	column.Parent = run.world.interact
+	local light = Instance.new("PointLight")
+	light.Color = Color3.fromHex("ffd27a")
+	light.Range = 30
+	light.Brightness = 3
+	light.Parent = column
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.ActionText = if run.floorNumber < Config.FLOORS_IN_BUILD then "Climb the stair" else "Climb to the light"
+	prompt.ObjectText = "The way up"
+	prompt.HoldDuration = 0.6
+	prompt.MaxActivationDistance = 12
+	prompt.RequiresLineOfSight = false
+	prompt.Parent = column
+	prompt.Triggered:Connect(function(player)
+		if not run.climbers[player] or run.phase ~= "play" then
+			return
+		end
+		run.phase = "ending"
+		RunDirector.announce(run, "The way up", `{player.DisplayName} climbs toward the light`, Color3.fromHex("ffd27a"))
+		task.delay(2.5, function()
+			if run.floorNumber < Config.FLOORS_IN_BUILD then
+				RunDirector.nextFloor(run)
+			else
+				RunDirector.finish(run, true)
+			end
+		end)
+	end)
+end
+
+local function clearRoom(run, room)
+	run.activeRoom = nil
+	run.roomState[room.id] = "cleared"
+	run.roomsCleared += 1
+	setRoomDoors(run, room, false)
+	Spells.clearAll(run)
+	Loot.roomCleared(run, room)
+	if room.plan.type == "boss" then
+		Loot.reliquary(run, room.center + Vector3.new(0, 0, -12), 3, 2.5, `boss:{run.floorNumber}`)
+		buildStair(run, room)
+		runState:SetAttribute("BossName", nil)
+	elseif room.plan.awardsRelic then
+		Loot.reliquary(run, room.center, 2, 1, `fight:{run.floorNumber}:{room.id}`)
+		RunDirector.announce(run, "A relic waits", "The room offers each of you a relic.", Color3.fromHex("ffd27a"))
+	end
+	for _, climber in run.climbersList do
+		if climber.downed then
+			Party.revive(climber) -- a won fight rekindles the fallen
+		end
+	end
+end
+
+function RunDirector.bossDefeated(run, _foe)
+	run.bossKilled = true
+	RunDirector.announce(run, "The Hearth Warden falls", "Its lantern's light is yours.", Color3.fromHex("ffd27a"))
+end
+
+local function tickRooms(run)
+	if run.phase ~= "play" then
+		return
+	end
+	if run.activeRoom then
+		local room = run.world.rooms[run.activeRoom]
+		if Foes.aliveIn(run, room) == 0 then
+			clearRoom(run, room)
+		end
+		return
+	end
+	for _, climber in run.climbersList do
+		if climber.downed or not climber.book then
+			continue
+		end
+		local root = Party.root(climber)
+		if not root then
+			continue
+		end
+		local id = WorldBuilder.roomAt(run.world, root.Position)
+		local room = id and run.world.rooms[id]
+		if room and not run.roomState[id] and (room.plan.type == "combat" or room.plan.type == "boss") then
+			if WorldBuilder.inside(run.world, room, root.Position, 6) then
+				beginFight(run, room, climber)
+				return
+			end
+		end
+	end
+end
+
+local function tickRekindle(run, dt: number)
+	for _, climber in run.climbersList do
+		if not climber.downed then
+			continue
+		end
+		local root = Party.root(climber)
+		local helped = false
+		if root then
+			for _, other in run.climbersList do
+				local r = Party.root(other)
+				if other ~= climber and not other.downed and r and (r.Position - root.Position).Magnitude < Config.REKINDLE_RANGE then
+					helped = true
+				end
+			end
+		end
+		local before = climber.rekindle
+		climber.rekindle = math.clamp(climber.rekindle + (if helped then dt / Config.REKINDLE_SECONDS else -dt * 0.2), 0, 1)
+		if climber.rekindle >= 1 then
+			Party.revive(climber)
+			RunDirector.announce(run, `{climber.player.DisplayName} is rekindled`, "", Color3.fromHex("ffd27a"))
+			Spells.fx(run, { t = "ring", p = root and root.Position or Vector3.zero, r = 6, c = Color3.fromHex("ffd27a") })
+		elseif climber.rekindle ~= before then
+			climber.player:SetAttribute("Rekindle", climber.rekindle)
+		end
+	end
+end
+
+-- Floors ----------------------------------------------------------------
+
+local function buildFloor(run)
+	if run.world then
+		run.world.folder:Destroy()
+	end
+	if run.spawn then
+		run.spawn:Destroy()
+		run.spawn = nil
+	end
+	run.rayParams = nil
+	local plan = FloorGen.generate(run.seed, run.floorNumber)
+	run.world = WorldBuilder.build(plan, Config.FLOOR_ORIGIN, Workspace)
+	run.roomState = {}
+	run.activeRoom = nil
+	for id, room in run.world.rooms do
+		local kind = room.plan.type
+		if kind == "start" or kind == "treasure" or kind == "shop" then
+			run.roomState[id] = "cleared"
+		end
+		if kind == "treasure" then
+			Loot.reliquary(run, room.anchor, 3, 1, `treasure:{run.floorNumber}`)
+		elseif kind == "shop" then
+			Loot.shop(run, room)
+		end
+	end
+	if not run.studio then
+		-- In a climb server, anyone who respawns comes back at the start.
+		local spawn = Instance.new("SpawnLocation")
+		spawn.Name = "ClimbSpawn"
+		spawn.Anchored = true
+		spawn.Neutral = true
+		spawn.Duration = 0
+		spawn.Size = Vector3.new(8, 1, 8)
+		spawn.Transparency = 1
+		spawn.CanCollide = false
+		spawn.CFrame = CFrame.new(run.world.startPosition - Vector3.new(0, 3.4, 0))
+		spawn.Parent = Workspace
+		run.spawn = spawn
+	end
+	local floor = run.world.floor
+	runState:SetAttribute("FloorName", floor.name)
+	runState:SetAttribute("FloorNumber", run.floorNumber)
+	runState:SetAttribute("Twist", plan.twist)
+	runState:SetAttribute("Seed", run.seed)
+end
+
+function RunDirector.nextFloor(run)
+	run.floorNumber += 1
+	Foes.clearAll(run)
+	Spells.clearAll(run)
+	Loot.clearAll(run)
+	buildFloor(run)
+	run.phase = "play"
+	for _, climber in run.climbersList do
+		if climber.downed then
+			Party.revive(climber)
+		end
+		placeCharacter(run, climber)
+		local floor = run.world.floor
+		notify:FireClient(climber.player, { title = floor.name, line = floor.epigraph, color = Color3.fromHex("ffd9a0"), kind = "floor" })
+	end
+end
+
+-- Results ---------------------------------------------------------------
+
+function RunDirector.finish(run, won: boolean)
+	if run.phase == "results" or active ~= run then
+		return
+	end
+	run.phase = "results"
+	runState:SetAttribute("Phase", "results")
+	runState:SetAttribute("BossName", nil)
+	Spells.clearAll(run)
+	Foes.clearAll(run)
+	local seconds = os.clock() - run.startedAt
+	for _, climber in table.clone(run.climbersList) do
+		local player = climber.player
+		if not player.Parent then
+			continue
+		end
+		local summary: Progression.RunSummary = {
+			won = won,
+			floorsCleared = if won then run.floorNumber else run.floorNumber - 1,
+			roomsCleared = run.roomsCleared,
+			kills = climber.summary.kills,
+			bossKilled = run.bossKilled,
+			reactions = climber.summary.reactions,
+			crossReactions = climber.summary.crossReactions,
+			relights = climber.summary.relights,
+			newDiscoveries = #climber.summary.newDiscoveries,
+			seconds = seconds,
+		}
+		local reward = Progression.reward(summary)
+		task.spawn(function()
+			local before, after = Profiles.grant(player, reward, function(profile)
+				profile.runs += 1
+				profile.kills += summary.kills
+				if won then
+					profile.wins += 1
+					if not profile.bestWinSeconds or seconds < profile.bestWinSeconds then
+						profile.bestWinSeconds = math.floor(seconds)
+					end
+				end
+				if run.bossKilled then
+					profile.bossKills += 1
+				end
+				profile.deepest = math.max(profile.deepest, summary.floorsCleared)
+				for _, id in climber.summary.newDiscoveries do
+					profile.discovered[id] = true
+				end
+			end)
+			local unlocks = {}
+			for level = before + 1, after do
+				for _, line in Progression.unlocksAt(level) do
+					table.insert(unlocks, line)
+				end
+			end
+			local discoveries = {}
+			for _, id in climber.summary.newDiscoveries do
+				local relic = Relics.byId[id]
+				if relic then
+					table.insert(discoveries, relic.name)
+				end
+			end
+			resultsEvent:FireClient(player, {
+				won = won,
+				seconds = math.floor(seconds),
+				cause = climber.lastHarm,
+				xp = reward.xp,
+				embers = reward.embers,
+				lines = reward.lines,
+				levelBefore = before,
+				levelAfter = after,
+				unlocks = unlocks,
+				discoveries = discoveries,
+				floor = run.world.floor.name,
+				autoReturn = Config.RESULTS_SECONDS,
+			})
+		end)
+	end
+	task.delay(Config.RESULTS_SECONDS, function()
+		if active == run then
+			for _, climber in table.clone(run.climbersList) do
+				RunDirector.leave(run, climber.player, "lobby")
+			end
+		end
+	end)
+end
+
+function RunDirector.destroy(run)
+	if active == run then
+		active = nil
+	end
+	if run.heartbeat then
+		run.heartbeat:Disconnect()
+	end
+	run.alive = false
+	Foes.clearAll(run)
+	Spells.clearAll(run)
+	Loot.clearAll(run)
+	if run.world then
+		run.world.folder:Destroy()
+	end
+	if run.spawn then
+		run.spawn:Destroy()
+	end
+	for _, name in { "Active", "FloorName", "FloorNumber", "Twist", "Seed", "Phase", "BossName", "BossHP", "BossMaxHP" } do
+		runState:SetAttribute(name, nil)
+	end
+end
+
+-- A climber leaves the results: back to the Hearth, or climb again.
+function RunDirector.leave(run, player: Player, action: string)
+	if not run.climbers[player] then
+		return
+	end
+	if action == "again" then
+		run.again = run.again or {}
+		run.again[player] = true
+		local waiting = 0
+		for _, climber in run.climbersList do
+			if not run.again[climber.player] then
+				waiting += 1
+			end
+		end
+		if waiting > 0 then
+			notify:FireClient(
+				player,
+				{ title = "Waiting for the party", line = `{waiting} still deciding`, color = Color3.fromHex("ffd9a0"), kind = "small" }
+			)
+			return
+		end
+		local party = {}
+		for _, climber in run.climbersList do
+			table.insert(party, climber.player)
+		end
+		local seed = Random.new():NextInteger(1, 2147483646)
+		if run.studio then
+			RunDirector.destroy(run)
+			RunDirector.start(party, seed, { studio = true })
+		else
+			Teleport.toNewRun(party, seed)
+		end
+		return
+	end
+	RunDirector.removeClimber(run, player)
+	if run.studio then
+		if returnToLobby then
+			returnToLobby(player)
+		end
+		if #run.climbersList == 0 then
+			RunDirector.destroy(run)
+		end
+	else
+		Teleport.toLobby({ player })
+	end
+end
+
+-- The loop ------------------------------------------------------------
+
+local function flush(run)
+	if #run.endedShots > 0 then
+		shotEndEvent:FireAllClients(run.endedShots)
+		run.endedShots = {}
+	end
+	if #run.hitQueue > 0 then
+		hitsEvent:FireAllClients(run.hitQueue)
+		run.hitQueue = {}
+	end
+	if #run.fxQueue > 0 then
+		fxEvent:FireAllClients(run.fxQueue)
+		run.fxQueue = {}
+	end
+end
+
+function RunDirector.start(players: { Player }, seed: number, opts)
+	if active then
+		RunDirector.destroy(active)
+	end
+	local run = {
+		seed = seed,
+		floorNumber = 1,
+		studio = opts and opts.studio or false,
+		rng = Rng.derive("run", seed),
+		climbers = {},
+		climbersList = {},
+		foes = {},
+		shots = {},
+		pickups = {},
+		endedShots = {},
+		hitQueue = {},
+		fxQueue = {},
+		nextShotId = 0,
+		nextFoeId = 0,
+		nextPickupId = 0,
+		roomsCleared = 0,
+		bossKilled = false,
+		phase = "play",
+		startedAt = os.clock(),
+		alive = true,
+		noise = nil,
+		Director = RunDirector,
+		Foes = Foes,
+		Spells = Spells,
+		Loot = Loot,
+	}
+	active = run
+	buildFloor(run)
+	runState:SetAttribute("Active", true)
+	runState:SetAttribute("Phase", "play")
+	for _, player in players do
+		if player.Parent then
+			RunDirector.addClimber(run, player)
+		end
+	end
+	local slow = 0
+	run.heartbeat = RunService.Heartbeat:Connect(function(dt)
+		if not run.alive then
+			return
+		end
+		dt = math.min(dt, 0.1)
+		if run.phase == "play" or run.phase == "ending" then
+			Spells.step(run, dt)
+			Foes.step(run, dt)
+		end
+		slow += dt
+		if slow >= 0.1 then
+			local step = slow
+			slow = 0
+			for _, climber in run.climbersList do
+				Party.tick(climber, step)
+			end
+			if run.phase == "play" then
+				tickRooms(run)
+				tickRekindle(run, step)
+				Loot.step(run)
+			end
+		end
+		flush(run)
+	end)
+	print(
+		`[Emberkeep] Climb started: seed {seed}, {#run.climbersList} climber(s), {if run.world.plan.fallback
+			then "fallback layout"
+			else "generated layout"}`
+	)
+	return run
+end
+
+-- Remote handlers -----------------------------------------------------
+
+function RunDirector.bindRemotes(onReturn: ((Player) -> ())?)
+	returnToLobby = onReturn
+	Net.event("Cast").OnServerEvent:Connect(function(player, aim, assisted)
+		local run = active
+		local climber = run and run.climbers[player]
+		if climber and typeof(aim) == "Vector3" then
+			Spells.cast(run, climber, aim, assisted == true)
+		end
+	end)
+	Net.event("Dash").OnServerEvent:Connect(function(player)
+		local run = active
+		local climber = run and run.climbers[player]
+		if not climber or climber.downed then
+			return
+		end
+		local now = os.clock()
+		if now + 0.08 < climber.dashReadyAt then
+			return
+		end
+		climber.dashReadyAt = now + Party.dashCooldown(climber)
+		climber.dashUntil = now + Config.DASH_GRACE
+		local root = Party.root(climber)
+		if root then
+			Spells.makeNoise(run, root.Position, 0.6)
+		end
+	end)
+	Net.event("Choose").OnServerEvent:Connect(function(player, payload)
+		local run = active
+		local climber = run and run.climbers[player]
+		if not climber or type(payload) ~= "table" then
+			return
+		end
+		local kind, key, index = payload.kind, payload.key, payload.index
+		if kind == "book" and type(index) == "number" and not climber.book then
+			local books = Forge.starters(run.seed)
+			local book = books[math.floor(index)]
+			if book then
+				Party.setBook(climber, book)
+			end
+		elseif kind == "relic" and type(key) == "string" and type(index) == "number" then
+			Loot.choose(run, climber, key, math.floor(index))
+		elseif kind == "results" and run.phase == "results" and (key == "lobby" or key == "again") then
+			RunDirector.leave(run, player, key)
+		end
+	end)
+	Players.PlayerRemoving:Connect(function(player)
+		if active then
+			RunDirector.removeClimber(active, player)
+		end
+	end)
+end
+
+-- A published climb server: the first arrival's ticket names the seed.
+function RunDirector.serveReserved()
+	local function arrive(player: Player)
+		if not active then
+			local ticket = Teleport.ticketOf(player)
+			local seed = if ticket then ticket.seed else Random.new():NextInteger(1, 2147483646)
+			RunDirector.start({}, seed, { studio = false })
+		end
+		local run = active
+		if run.phase == "results" then
+			Teleport.toLobby({ player })
+			return
+		end
+		if not player.Character then
+			player.CharacterAdded:Wait()
+		end
+		RunDirector.addClimber(run, player)
+	end
+	Players.PlayerAdded:Connect(function(player)
+		task.spawn(arrive, player)
+	end)
+	for _, player in Players:GetPlayers() do
+		task.spawn(arrive, player)
+	end
+end
+
+return RunDirector

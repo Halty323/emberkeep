@@ -1,0 +1,351 @@
+-- Unit tests for the pure shared modules, run outside Roblox with Lune:
+--
+--     lune run tests/run.luau        (from the roblox/ folder)
+--
+-- The shared modules use require(script.Parent.X) like any Roblox module,
+-- so this file gives each one a stand-in `script` whose Parent finds its
+-- siblings, and Roblox datatypes (Color3, Vector3, Enum) from @lune/roblox.
+-- It also compiles every .luau file in src/ to catch syntax errors.
+
+local fs = require("@lune/fs")
+local luau = require("@lune/luau")
+local process = require("@lune/process")
+local roblox = require("@lune/roblox")
+
+local SHARED = "src/shared"
+
+-- Module loading -------------------------------------------------------------
+
+local loaded: { [string]: any } = {}
+local folder = {}
+local load: (name: string) -> any
+
+local function fakeScript(name: string)
+	return { Name = name, Parent = folder, __module = name }
+end
+
+-- Lune's file calls cannot run inside a metamethod, so list the folder now.
+for _, entry in fs.readDir(SHARED) do
+	local name = string.match(entry, "^(.+)%.luau$")
+	if name then
+		folder[name] = fakeScript(name)
+	end
+end
+
+local function fakeRequire(target: any)
+	if type(target) == "table" and target.__module then
+		return load(target.__module)
+	end
+	return require(target)
+end
+
+function load(name: string): any
+	if loaded[name] == nil then
+		local source = fs.readFile(`{SHARED}/{name}.luau`)
+		local env = {
+			script = fakeScript(name),
+			require = fakeRequire,
+			Color3 = roblox.Color3,
+			Vector3 = roblox.Vector3,
+			Enum = roblox.Enum,
+		}
+		local chunk = luau.load(source, { debugName = name, environment = env })
+		loaded[name] = chunk()
+	end
+	return loaded[name]
+end
+
+-- A tiny test harness ---------------------------------------------------------
+
+local passed, failed = 0, 0
+
+local function test(name: string, body: () -> ())
+	local ok, problem = pcall(body)
+	if ok then
+		passed += 1
+	else
+		failed += 1
+		print(`FAIL  {name}\n      {problem}`)
+	end
+end
+
+local function check(condition: any, message: string)
+	if not condition then
+		error(message, 2)
+	end
+end
+
+local function equal(actual: any, expected: any, message: string)
+	if actual ~= expected then
+		error(`{message}: expected {tostring(expected)}, got {tostring(actual)}`, 2)
+	end
+end
+
+-- Compile every source file ----------------------------------------------------
+
+local function walk(dir: string, into: { string })
+	for _, entry in fs.readDir(dir) do
+		local path = `{dir}/{entry}`
+		if fs.isDir(path) then
+			walk(path, into)
+		elseif string.match(entry, "%.luau$") then
+			table.insert(into, path)
+		end
+	end
+	return into
+end
+
+test("every source file compiles", function()
+	local files = walk("src", {})
+	check(#files > 20, `expected the whole project, found {#files} files`)
+	for _, path in files do
+		local ok, problem = pcall(luau.compile, fs.readFile(path))
+		check(ok, `{path}: {problem}`)
+	end
+end)
+
+-- Rng --------------------------------------------------------------------------
+
+local Rng = load("Rng")
+
+test("Rng.hash matches the Godot game's FNV-1a", function()
+	-- Reference values from Content.stable_hash's algorithm.
+	equal(Rng.hash(""), 2166136261, "empty string")
+	equal(Rng.hash("a"), 3826002220, "'a'")
+	equal(Rng.hash("forge:2:12345:0:1"), 2067544782, "forge id")
+	equal(Rng.hash("floor:777:1"), 1190218953, "floor id")
+end)
+
+test("Rng is deterministic and stays in range", function()
+	local a, b = Rng.derive("test", 42), Rng.derive("test", 42)
+	for _ = 1, 1000 do
+		local x = a:next()
+		equal(x, b:next(), "same seed, same numbers")
+		check(x >= 0 and x < 1, `float out of range: {x}`)
+		local n = a:int(3, 7)
+		b:int(3, 7)
+		check(n >= 3 and n <= 7 and n == math.floor(n), `int out of range: {n}`)
+	end
+	check(Rng.derive("test", 43):next() ~= Rng.derive("test", 42):next(), "different seeds should differ")
+end)
+
+test("Rng.shuffle keeps every item", function()
+	local list = { 1, 2, 3, 4, 5, 6, 7, 8 }
+	local shuffled = Rng.new(9):shuffle(table.clone(list))
+	table.sort(shuffled)
+	for i, v in list do
+		equal(shuffled[i], v, "item kept")
+	end
+end)
+
+-- FloorGen ---------------------------------------------------------------------
+
+local FloorGen = load("FloorGen")
+
+test("FloorGen builds valid floors for 500 seeds", function()
+	local fallbacks = 0
+	for seed = 1, 500 do
+		local plan = FloorGen.generate(seed * 7919, 1)
+		local problems = FloorGen.validate(plan)
+		check(#problems == 0, `seed {seed * 7919}: {table.concat(problems, "; ")}`)
+		if plan.fallback then
+			fallbacks += 1
+		end
+		local relicRooms = 0
+		for _, room in plan.rooms do
+			if room.awardsRelic then
+				relicRooms += 1
+				equal(room.type, "combat", "the relic room is a fight")
+			end
+		end
+		equal(relicRooms, 1, `seed {seed}: one fight awards a relic`)
+	end
+	check(fallbacks < 25, `too many fallback layouts: {fallbacks} of 500`)
+end)
+
+test("FloorGen is deterministic", function()
+	local a, b = FloorGen.generate(123456, 1), FloorGen.generate(123456, 1)
+	equal(#a.order, #b.order, "room count")
+	for i, id in a.order do
+		equal(b.order[i], id, "room order")
+		equal(a.rooms[id].type, b.rooms[id].type, "room type")
+		equal(a.rooms[id].template, b.rooms[id].template, "room template")
+	end
+	equal(a.twist, b.twist, "twist")
+end)
+
+test("FloorGen puts the boss deepest among dead ends", function()
+	for seed = 1, 100 do
+		local plan = FloorGen.generate(seed, 1)
+		local depth = FloorGen.distances(plan)
+		local bossDepth
+		for id, room in plan.rooms do
+			if room.type == "boss" then
+				bossDepth = depth[id]
+			end
+		end
+		check(bossDepth and bossDepth >= 2, `seed {seed}: boss too close to the start ({bossDepth})`)
+	end
+end)
+
+test("Some first floors get a twist, not all", function()
+	local twisted = 0
+	for seed = 1, 400 do
+		if FloorGen.generate(seed, 1).twist then
+			twisted += 1
+		end
+	end
+	check(twisted > 60 and twisted < 220, `about 35% expected, got {twisted} of 400`)
+end)
+
+-- Forge ------------------------------------------------------------------------
+
+local Forge = load("Forge")
+
+test("Forge starters: four books, no shared element or pattern, one flies", function()
+	for seed = 1, 300 do
+		local books = Forge.starters(seed)
+		equal(#books, 4, "four starters")
+		local elements, patterns, flying, rays = {}, {}, 0, 0
+		for _, book in books do
+			check(not elements[book.element], `seed {seed}: element {book.element} repeats`)
+			elements[book.element] = true
+			if book.pattern == "ray" then
+				rays += 1
+			else
+				check(not patterns[book.pattern], `seed {seed}: pattern {book.pattern} repeats`)
+				patterns[book.pattern] = true
+				flying += 1
+			end
+			check(book.damage > 0 and book.cooldown > 0, `seed {seed}: {book.name} has bad numbers`)
+			check(type(book.name) == "string" and #book.name > 0, "book has a name")
+		end
+		check(flying >= 1, `seed {seed}: no flying book`)
+		check(rays <= 2, `seed {seed}: too many rays`)
+	end
+end)
+
+test("Forge rebuilds the same book from its id", function()
+	local id = Forge.idFor(98765, 2, 0)
+	local a = Forge.make(98765, 2, 0)
+	local b = Forge.lookup(id)
+	check(b ~= nil, "lookup finds a forged id")
+	equal(b.name, a.name, "name")
+	equal(b.damage, a.damage, "damage")
+	equal(b.element, a.element, "element")
+	equal(Forge.lookup("forged:999:1:1:0"), nil, "unknown version")
+	equal(Forge.lookup("not a book"), nil, "junk id")
+end)
+
+-- Relics, Stats, Reactions -------------------------------------------------------
+
+local Relics = load("Relics")
+local Stats = load("Stats")
+local Reactions = load("Reactions")
+
+test("Relics: unique ids, pools grow with level", function()
+	local seen = {}
+	for _, relic in Relics.list do
+		check(not seen[relic.id], `duplicate relic {relic.id}`)
+		seen[relic.id] = true
+		check(Relics.RARITY_WEIGHT[relic.rarity], `{relic.id} has unknown rarity {relic.rarity}`)
+	end
+	check(#Relics.list >= 25, "about 25 relics or more")
+	check(#Relics.poolFor(1) >= 12, "a new player has a real pool")
+	check(#Relics.poolFor(1) < #Relics.poolFor(10), "levels unlock more relics")
+	equal(#Relics.poolFor(100), #Relics.list, "everything unlocks eventually")
+	for _, pairing in Relics.pairings do
+		for _, id in pairing.relics do
+			check(seen[id], `pairing {pairing.id} names missing relic {id}`)
+		end
+		local found = Relics.pairingsOf(pairing.relics)
+		check(found[pairing.id], `pairing {pairing.id} is detected`)
+	end
+end)
+
+test("Stats from relics stay within sane bounds", function()
+	local all = {}
+	for _, relic in Relics.list do
+		table.insert(all, relic.id)
+		table.insert(all, relic.id)
+		table.insert(all, relic.id)
+	end
+	local stats = Stats.fromRelics(all)
+	for key, value in stats do
+		check(value == value and value < math.huge, `{key} is not a number: {value}`)
+	end
+	check(stats.cooldown_mult == nil or stats.cooldown_mult > 0, "cooldowns never reach zero")
+	local elements = Stats.elementsOf("ember", { "winter_mint" })
+	check(table.find(elements, "ember") and table.find(elements, "frost"), "winter mint adds frost")
+end)
+
+test("Reactions pair the right elements, in either order", function()
+	equal(Reactions.between("ember", "frost").id, "shatter", "ember + frost")
+	equal(Reactions.between("storm", "ember").id, "overload", "storm + ember")
+	equal(Reactions.between("venom", "ember").id, "blight", "venom + ember")
+	equal(Reactions.between("venom", "frost").id, "brittle", "venom + frost")
+	equal(Reactions.between("storm", "frost"), nil, "storm + frost has none")
+	local reaction, used = Reactions.find({ frost = 10, storm = 2 }, 5, { "ember" })
+	equal(reaction and reaction.id, "shatter", "live mark reacts")
+	equal(used, "frost", "the carried mark is used up")
+	equal((Reactions.find({ frost = 4 }, 5, { "ember" })), nil, "expired marks do not react")
+	equal((Reactions.find({ ember = 10 }, 5, { "ember", "frost" })), nil, "the same blow never reacts with itself")
+end)
+
+-- Progression --------------------------------------------------------------------
+
+local Progression = load("Progression")
+
+test("Progression levels and XP curve", function()
+	local level, into, need = Progression.levelOf(0)
+	equal(level, 1, "start at level 1")
+	equal(into, 0, "no progress")
+	equal(need, 100, "100 XP to level 2")
+	level = Progression.levelOf(100)
+	equal(level, 2, "100 XP is level 2")
+	level, into = Progression.levelOf(100 + 160 + 5)
+	equal(level, 3, "level 3")
+	equal(into, 5, "5 into level 3")
+	equal(Progression.titleFor(1), "Captive Spark", "first title")
+	equal(Progression.titleFor(9), "Cellar Breaker", "level 9 title")
+end)
+
+test("Progression rewards: a win pays well, a quick fall still pays", function()
+	local zero = {
+		won = false,
+		floorsCleared = 0,
+		roomsCleared = 0,
+		kills = 0,
+		bossKilled = false,
+		reactions = 0,
+		crossReactions = 0,
+		relights = 0,
+		newDiscoveries = 0,
+		seconds = 30,
+	}
+	equal(Progression.reward(zero).xp, 15, "minimum XP")
+	local win = table.clone(zero)
+	win.won, win.bossKilled, win.roomsCleared, win.kills = true, true, 7, 40
+	local reward = Progression.reward(win)
+	equal(reward.xp, 7 * 12 + 40 * 2 + 80 + 120, "win XP")
+	equal(reward.embers, math.floor(reward.xp / 4 + 0.5), "Embers are a quarter of XP")
+	check(reward.xp >= Progression.xpToNext(1), "one win levels up a new player")
+end)
+
+test("Progression.migrate repairs broken saves", function()
+	local fresh = Progression.migrate(nil, 100)
+	equal(fresh.xp, 0, "nil save")
+	local repaired = Progression.migrate({ xp = 250, embers = "lots", discovered = 5 }, 100)
+	equal(repaired.xp, 250, "keeps good fields")
+	equal(repaired.embers, 0, "fixes bad fields")
+	equal(type(repaired.discovered), "table", "fixes tables")
+	local lines = Progression.unlocksAt(3)
+	check(#lines > 0, "level 3 unlocks something")
+end)
+
+-- Report -------------------------------------------------------------------------
+
+print(`{passed} passed, {failed} failed`)
+if failed > 0 then
+	process.exit(1)
+end

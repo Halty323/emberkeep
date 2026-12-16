@@ -1,0 +1,5 @@
+std = "roblox"
+
+[lints]
+# Data tables and long UI builders are easier to read in one place.
+high_cyclomatic_complexity = "allow"

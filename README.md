@@ -6,6 +6,8 @@ A cozy, first-person 3D dungeon roguelike built in Godot for Android, iOS, Linux
 
 **Climb together:** two to four players on the same network can share a climb, each on their own device with their own loot. See [co-op](docs/COOP.md).
 
+**Roblox port:** a Luau version for Roblox, built with Rojo, lives in [`roblox/`](roblox/README.md). It is separate from the Godot game and does not change it.
+
 You wake as a captive at the bottom of a tower, remembering nothing, with only a little light of your own. Each run climbs five floors toward the hearth at the top, and no two seeds climb the same tower or carry the same weapons. The tower's story is in [docs/LORE.md](docs/LORE.md).
 
 ## Play from source

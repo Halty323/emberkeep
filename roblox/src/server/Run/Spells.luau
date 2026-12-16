@@ -1,0 +1,778 @@
+--!nonstrict
+-- Spells on the server: casting, flying spells, rays, the foes' embers,
+-- and what a hit does (crits, statuses, chains, bursts, splits, reactions).
+--
+-- The server decides every hit. Clients get a message per cast and draw the
+-- same flight themselves, so spells feel instant; the server says when a
+-- spell ends and what it struck.
+
+local Workspace = game:GetService("Workspace")
+
+local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local Config = require(Shared.Config)
+local Net = require(Shared.Net)
+local Reactions = require(Shared.Reactions)
+local Stats = require(Shared.Stats)
+
+local Party = require(script.Parent.Party)
+local WorldBuilder = require(script.Parent.WorldBuilder)
+
+local Spells = {}
+
+local S = Config.STUDS_PER_METRE
+local spellEvent = Net.event("Spell")
+
+local FRIENDLY_RADIUS = 0.7
+local HOSTILE_RADIUS = 0.9
+
+local function flat(v: Vector3): Vector3
+	local f = Vector3.new(v.X, 0, v.Z)
+	return if f.Magnitude > 1e-4 then f.Unit else Vector3.new(0, 0, -1)
+end
+
+-- Turns a direction around the vertical axis, keeping its pitch.
+local function yaw(dir: Vector3, angle: number): Vector3
+	local c, s = math.cos(angle), math.sin(angle)
+	return Vector3.new(dir.X * c - dir.Z * s, dir.Y, dir.X * s + dir.Z * c)
+end
+Spells.yaw = yaw
+
+local function geometryParams(run): RaycastParams
+	if not run.rayParams then
+		local params = RaycastParams.new()
+		params.FilterType = Enum.RaycastFilterType.Include
+		params.FilterDescendantsInstances = { run.world.geometry }
+		run.rayParams = params
+	end
+	return run.rayParams
+end
+
+function Spells.wallHit(run, from: Vector3, to: Vector3): RaycastResult?
+	local delta = to - from
+	if delta.Magnitude < 1e-4 then
+		return nil
+	end
+	return Workspace:Raycast(from, delta, geometryParams(run))
+end
+
+-- Where along a segment a sphere at `center` (radius r, a standing body of
+-- `height`) is touched first: the fraction 0..1, or nil.
+local function touch(a: Vector3, b: Vector3, center: Vector3, r: number, bottom: number, top: number): number?
+	local ab = b - a
+	local len2 = ab:Dot(ab)
+	local t = if len2 > 0 then math.clamp((center - a):Dot(ab) / len2, 0, 1) else 0
+	local q = a + ab * t
+	local dx, dz = q.X - center.X, q.Z - center.Z
+	if dx * dx + dz * dz > r * r then
+		return nil
+	end
+	if q.Y < bottom - r * 0.5 or q.Y > top + r * 0.5 then
+		return nil
+	end
+	return t
+end
+
+function Spells.makeNoise(run, at: Vector3, loudness: number)
+	run.noise = { position = at, at = os.clock(), loudness = loudness }
+end
+
+function Spells.fx(run, entry)
+	table.insert(run.fxQueue, entry)
+end
+
+-- Bends an aim a few degrees onto a visible foe (touch and gamepad only).
+local function assist(run, origin: Vector3, dir: Vector3): Vector3
+	local best, bestDot = nil, math.cos(math.rad(Config.AIM_ASSIST_DEGREES))
+	for _, foe in run.foes do
+		if foe.alive and foe.targetable then
+			local to = run.Foes.center(foe) - origin
+			if to.Magnitude < 120 then
+				local d = to.Unit:Dot(dir)
+				if d > bestDot then
+					best, bestDot = to.Unit, d
+				end
+			end
+		end
+	end
+	return if best then dir:Lerp(best, 0.75).Unit else dir
+end
+
+local function newShot(
+	run,
+	owner,
+	friendly: boolean,
+	pos: Vector3,
+	dir: Vector3,
+	speed: number,
+	life: number,
+	radius: number,
+	damage: number,
+	stats,
+	elements,
+	color: Color3
+)
+	run.nextShotId += 1
+	local shot = {
+		id = run.nextShotId,
+		owner = owner,
+		friendly = friendly,
+		pos = pos,
+		dir = dir.Unit,
+		speed = speed,
+		age = 0,
+		life = life,
+		radius = radius,
+		damage = damage,
+		stats = stats,
+		elements = elements,
+		pierce = if stats then math.floor(stats.pierce or 0) else 0,
+		bounce = if stats then math.floor(stats.bounce or 0) else 0,
+		homing = if stats then stats.homing or 0 else 0,
+		returning = stats ~= nil and (stats.returning or 0) > 0,
+		hit = {},
+		color = color,
+		alive = true,
+	}
+	table.insert(run.shots, shot)
+	return shot
+end
+
+local function broadcastShots(kind: string, shots, extra)
+	if #shots == 0 then
+		return
+	end
+	local list = table.create(#shots)
+	for _, shot in shots do
+		table.insert(list, { shot.id, shot.pos, shot.dir })
+	end
+	local first = shots[1]
+	local message = {
+		k = kind,
+		o = if first.owner then first.owner.player.UserId else 0,
+		c = first.color,
+		sp = first.speed,
+		l = first.life,
+		r = first.radius,
+		h = first.homing,
+		b = first.bounce,
+		rt = first.returning,
+		shots = list,
+	}
+	if extra then
+		for k, v in extra do
+			message[k] = v
+		end
+	end
+	spellEvent:FireAllClients(message)
+end
+
+-- Damage a climber's spell deals before the foe's own modifiers.
+local function spellDamage(climber, book, stats): number
+	local damage = book.damage * stats.damage * Party.kindleDamage(climber)
+	if (stats.kindled or 0) > 0 then
+		damage *= 1 + 0.12 * Party.kindleLevel(climber) * stats.kindled
+	end
+	if climber.hp <= climber.stats.max_hp / 2 and (stats.low_hp or 0) > 0 then
+		damage *= 1 + stats.low_hp
+	end
+	return damage
+end
+
+-- The directions of one volley.
+local function volley(book, stats, climber, dir: Vector3): { { dir: Vector3, offset: Vector3 } }
+	local out = {}
+	local count = book.count + math.floor(stats.shots or 0)
+	if book.radial then
+		for i = 0, count - 1 do
+			table.insert(out, { dir = yaw(flat(dir), climber.spiral + i * math.pi * 2 / count), offset = Vector3.zero })
+		end
+		climber.spiral += book.spin * book.cooldown
+	elseif book.twin > 0 then
+		local side = flat(dir):Cross(Vector3.yAxis)
+		local width = book.twin * S
+		table.insert(out, { dir = dir, offset = side * width })
+		table.insert(out, { dir = dir, offset = -side * width })
+		for i = 3, count do
+			local angle = (if i % 2 == 0 then 1 else -1) * 0.12 * math.floor((i - 1) / 2)
+			table.insert(out, { dir = yaw(dir, angle), offset = Vector3.zero })
+		end
+	else
+		local spread = math.max(book.spread, if count > 1 then 0.12 * (count - 1) else 0)
+		for i = 0, count - 1 do
+			local t = if count > 1 then i / (count - 1) - 0.5 else 0
+			table.insert(out, { dir = yaw(dir, t * spread), offset = Vector3.zero })
+		end
+	end
+	if (stats.backshot or 0) > 0 then
+		table.insert(out, { dir = yaw(dir, math.pi), offset = Vector3.zero })
+	end
+	if (stats.side_shot or 0) > 0 then
+		table.insert(out, { dir = yaw(dir, math.pi / 2), offset = Vector3.zero })
+		table.insert(out, { dir = yaw(dir, -math.pi / 2), offset = Vector3.zero })
+	end
+	return out
+end
+
+function Spells.fireProjectiles(run, climber, origin: Vector3, dir: Vector3)
+	local book = climber.book
+	local stats = Stats.forSpell(climber.stats, book.effects)
+	local speed = book.speed * S * stats.shot_speed
+	local life = Config.SHOT_LIFETIME * stats.range * (if book.pattern == "lob" then 1.6 else 1)
+	local radius = FRIENDLY_RADIUS * stats.size
+	local damage = spellDamage(climber, book, stats)
+	local shots = {}
+	for _, v in volley(book, stats, climber, dir) do
+		if #run.shots >= Config.MAX_FRIENDLY_SHOTS then
+			break
+		end
+		table.insert(
+			shots,
+			newShot(run, climber, true, origin + v.offset, v.dir, speed, life, radius, damage, stats, climber.elements, book.color)
+		)
+	end
+	broadcastShots("p", shots, { f = book.form })
+end
+
+-- Caught sparks fly out with the next cast as seeking embers.
+local function releaseSparks(run, climber, origin: Vector3, dir: Vector3)
+	if climber.sparks <= 0 then
+		return
+	end
+	local stats = Stats.forSpell(climber.stats, { homing = 4 })
+	local shots = {}
+	for i = 1, climber.sparks do
+		local angle = (i - (climber.sparks + 1) / 2) * 0.35
+		table.insert(
+			shots,
+			newShot(
+				run,
+				climber,
+				true,
+				origin,
+				yaw(dir, angle),
+				14 * S,
+				1.6,
+				0.8,
+				6 * climber.stats.damage,
+				stats,
+				climber.elements,
+				Color3.fromHex("fff3c4")
+			)
+		)
+	end
+	climber.sparks = 0
+	Party.publish(climber)
+	broadcastShots("p", shots, { f = "comet" })
+end
+
+function Spells.cast(run, climber, aim: Vector3, assisted: boolean)
+	local now = os.clock()
+	local book = climber.book
+	if not book or climber.downed or run.phase ~= "play" then
+		return
+	end
+	if now + 0.05 < climber.nextCastAt then
+		return
+	end
+	local root = Party.root(climber)
+	if not root then
+		return
+	end
+	if typeof(aim) ~= "Vector3" or aim.Magnitude < 0.5 or aim.Magnitude ~= aim.Magnitude then
+		return
+	end
+	local dir = aim.Unit
+	dir = Vector3.new(dir.X, math.clamp(dir.Y, -0.4, 0.4), dir.Z).Unit
+	climber.nextCastAt = now + Party.cooldown(climber)
+	climber.casts += 1
+	local origin = root.Position + Vector3.new(0, 1.4, 0) + flat(dir) * 2
+	if assisted then
+		dir = assist(run, origin, dir)
+	end
+	Spells.makeNoise(run, origin, 1)
+	releaseSparks(run, climber, origin, dir)
+	if book.kind == "ray" then
+		local stats = Stats.forSpell(climber.stats, book.effects)
+		local damage = spellDamage(climber, book, stats)
+		local count = book.count + math.floor(stats.shots or 0)
+		local dirs = {}
+		for i = 0, count - 1 do
+			local t = if count > 1 then i / (count - 1) - 0.5 else 0
+			table.insert(dirs, yaw(dir, t * 0.12 * (count - 1)))
+		end
+		if (stats.backshot or 0) > 0 then
+			table.insert(dirs, yaw(dir, math.pi))
+		end
+		if (stats.side_shot or 0) > 0 then
+			table.insert(dirs, yaw(dir, math.pi / 2))
+			table.insert(dirs, yaw(dir, -math.pi / 2))
+		end
+		for _, d in dirs do
+			Spells.ray(run, climber, origin, d, damage, stats, book.color)
+		end
+		return
+	end
+	Spells.fireProjectiles(run, climber, origin, dir)
+	for b = 2, book.burst do
+		task.delay(book.burstGap * (b - 1), function()
+			local r = Party.root(climber)
+			if r and not climber.downed and run.phase == "play" then
+				local o = r.Position + Vector3.new(0, 1.4, 0) + flat(dir) * 2
+				Spells.fireProjectiles(run, climber, o, dir)
+			end
+		end)
+	end
+end
+
+-- A ray: instant, stops at walls, pierces, glances off walls with ricochet.
+function Spells.ray(run, climber, origin: Vector3, dir: Vector3, damage: number, stats, color: Color3)
+	local reach = Config.RAY_REACH * stats.range
+	local pierce = math.floor(stats.pierce or 0)
+	local bounces = math.floor(stats.bounce or 0)
+	local segments = {}
+	local hitIds = {}
+	local p = origin
+	local d = dir
+	local safety = 0
+	while reach > 1 and safety < 8 do
+		safety += 1
+		local target = p + d * reach
+		local wall = Spells.wallHit(run, p, target)
+		local stop = if wall then wall.Position else target
+		local hits = {}
+		for _, foe in run.foes do
+			if foe.alive and foe.targetable and not hitIds[foe.id] then
+				local t = touch(p, stop, run.Foes.center(foe), foe.radius + 0.9 * stats.size, foe.position.Y, foe.position.Y + foe.height)
+				if t then
+					table.insert(hits, { t = t, foe = foe })
+				end
+			end
+		end
+		table.sort(hits, function(a, b)
+			return a.t < b.t
+		end)
+		local ended = false
+		for _, h in hits do
+			hitIds[h.foe.id] = true
+			local at = p:Lerp(stop, h.t)
+			Spells.strike(run, climber, h.foe, damage, stats, climber.elements, d, at, "ray", color)
+			if pierce > 0 then
+				pierce -= 1
+			else
+				stop = at
+				ended = true
+				break
+			end
+		end
+		Spells.touchWorld(run, climber, p, stop)
+		table.insert(segments, { p, stop })
+		reach -= (stop - p).Magnitude
+		if ended or not wall or bounces <= 0 then
+			if wall and not ended and (stats.explosion or 0) > 0 then
+				Spells.blast(run, climber, stop, math.min(3.5, stats.explosion) * S, damage * 0.5, nil)
+			end
+			break
+		end
+		bounces -= 1
+		local n = wall.Normal
+		d = (d - 2 * d:Dot(n) * n)
+		d = Vector3.new(d.X, d.Y * 0.5, d.Z).Unit
+		p = wall.Position + n * 0.3
+	end
+	Spells.makeNoise(run, origin, 1.2)
+	spellEvent:FireAllClients({ k = "ray", o = climber.player.UserId, c = color, w = 0.5 * stats.size, segs = segments })
+end
+
+-- Dead lanterns relit and crates broken along a spell's path.
+function Spells.touchWorld(run, climber, a: Vector3, b: Vector3)
+	local room = run.world.rooms[run.activeRoom or ""] or run.world.rooms[WorldBuilder.roomAt(run.world, a) or ""]
+	if not room then
+		return
+	end
+	for _, lantern in room.lanterns do
+		if not lantern.burning then
+			local at = lantern.position + Vector3.new(0, 8.2, 0)
+			if touch(a, b, at, 2.6, at.Y - 1, at.Y + 1) then
+				run.Director.relight(run, room, lantern, climber)
+			end
+		end
+	end
+	for _, prop in room.props do
+		if prop.hp > 0 and touch(a, b, prop.position, prop.radius, prop.position.Y - 2, prop.position.Y + 2) then
+			run.Loot.breakProp(run, prop, climber)
+		end
+	end
+end
+
+-- An area burst from a climber's spell.
+function Spells.blast(run, climber, at: Vector3, radius: number, damage: number, excluded)
+	Spells.fx(run, { t = "ring", p = at, r = radius, c = Color3.fromHex("edbd7b") })
+	Spells.makeNoise(run, at, 2.5)
+	for _, foe in table.clone(run.foes) do
+		if foe ~= excluded and foe.alive and foe.targetable then
+			local c = run.Foes.center(foe)
+			if (c - at).Magnitude < radius + foe.radius then
+				run.Foes.damage(run, foe, damage, { owner = climber, cause = "blast", dir = (c - at).Unit })
+			end
+		end
+	end
+end
+
+local function nearestFoe(run, from: Vector3, range: number, skip)
+	local best, bestDist = nil, range
+	for _, foe in run.foes do
+		if foe.alive and foe.targetable and not skip[foe.id] then
+			local dist = (run.Foes.center(foe) - from).Magnitude
+			if dist < bestDist then
+				best, bestDist = foe, dist
+			end
+		end
+	end
+	return best
+end
+Spells.nearestFoe = nearestFoe
+
+-- Two elements meeting on a foe.
+function Spells.react(run, foe, reaction, climber, holder)
+	local now = os.clock()
+	foe.reactionWait = now + (if foe.boss then Config.BOSS_REACTION_COOLDOWN else Config.REACTION_COOLDOWN)
+	local power = 10 * climber.stats.damage
+	local at = run.Foes.center(foe)
+	local cross = holder ~= nil and holder ~= climber
+	table.insert(run.hitQueue, { p = at + Vector3.new(0, 3, 0), r = reaction.name .. (if cross then "!" else ""), c = reaction.color })
+	climber.summary.reactions += 1
+	if cross then
+		climber.summary.crossReactions += 1
+		holder.summary.crossReactions += 1
+	end
+	if reaction.id == "shatter" then
+		run.Foes.damage(run, foe, power * 2, { owner = climber, cause = "reaction" })
+		for _, other in table.clone(run.foes) do
+			if other ~= foe and other.alive and other.targetable and (run.Foes.center(other) - at).Magnitude < 11 then
+				run.Foes.damage(run, other, power, { owner = climber, cause = "reaction" })
+			end
+		end
+		Spells.fx(run, { t = "burst", p = at, c = reaction.color, n = 16 })
+	elseif reaction.id == "overload" then
+		Spells.blast(run, climber, at, 13, power * 1.5, nil)
+		Spells.fx(run, { t = "burst", p = at, c = reaction.color, n = 20 })
+	elseif reaction.id == "blight" then
+		for _, other in table.clone(run.foes) do
+			if other.alive and other.targetable and (run.Foes.center(other) - at).Magnitude < 15 then
+				run.Foes.applyStatus(run, other, { burn = 1.5, poison = 1.5, chill = 0 }, climber)
+				run.Foes.damage(run, other, power * 0.5, { owner = climber, cause = "reaction" })
+				Spells.fx(run, { t = "beam", a = at, b = run.Foes.center(other), c = reaction.color })
+			end
+		end
+	elseif reaction.id == "brittle" then
+		foe.brittleUntil = now + 5
+		Spells.fx(run, { t = "ring", p = at, r = 5, c = reaction.color })
+	end
+end
+
+-- One spell hit on a foe, with everything that answers a hit.
+function Spells.strike(
+	run,
+	climber,
+	foe,
+	base: number,
+	stats,
+	elements,
+	dir: Vector3,
+	at: Vector3,
+	cause: string,
+	color: Color3,
+	isChild: boolean?
+)
+	local damage = base
+	local crit = false
+	if run.rng:next() < (stats.crit or 0) then
+		damage *= stats.crit_damage or 2
+		crit = true
+	end
+	if (stats.execute or 0) > 0 and foe.hp < foe.maxHp * 0.5 then
+		damage *= 1 + stats.execute
+	end
+	-- Icicle: piercing spells shatter chilled foes as they pass through.
+	if climber.pairings.icicle and (stats.pierce or 0) > 0 and foe.chillUntil > os.clock() and not foe.boss then
+		damage *= 1.6
+	end
+	-- Statuses and reactions land before the blow, so a reaction's burst can kill.
+	run.Foes.applyStatus(run, foe, stats, climber)
+	if os.clock() >= (foe.reactionWait or 0) then
+		local reaction, used = Reactions.find(foe.marks, os.clock(), elements)
+		if reaction and used then
+			local holder = foe.markOwners[used]
+			foe.marks[used] = nil
+			Spells.react(run, foe, reaction, climber, holder)
+		end
+	end
+	if foe.alive then
+		for _, element in elements do
+			foe.marks[element] = os.clock() + Config.REACTION_MEMORY
+			foe.markOwners[element] = climber
+		end
+	end
+	if foe.alive then
+		run.Foes.damage(run, foe, damage, { owner = climber, cause = cause, crit = crit, dir = dir, knockback = stats.knockback or 1 })
+	end
+	if run.rng:next() < math.min(0.25, stats.lifesteal or 0) then
+		Party.heal(climber, 1)
+	end
+	if isChild then
+		return
+	end
+	-- Chains leap from foe to foe.
+	local chain = math.min(6, math.floor(stats.chain or 0))
+	if chain > 0 then
+		local skip = { [foe.id] = true }
+		local from = run.Foes.center(foe)
+		for _ = 1, chain do
+			local target = nearestFoe(run, from, 4.5 * S * 1.4, skip)
+			if not target then
+				break
+			end
+			skip[target.id] = true
+			local to = run.Foes.center(target)
+			Spells.fx(run, { t = "beam", a = from, b = to, c = Color3.fromHex("c4c2ff") })
+			run.Foes.applyStatus(run, target, stats, climber)
+			run.Foes.damage(run, target, damage * 0.6, { owner = climber, cause = "chain" })
+			from = to
+		end
+	end
+	if (stats.explosion or 0) > 0 then
+		Spells.blast(run, climber, at, math.min(3.5, stats.explosion) * S, damage * 0.5, foe)
+	end
+	if (stats.split or 0) > 0 and cause == "shot" then
+		local child = table.clone(stats)
+		child.split = 0
+		child.chain = 0
+		child.size = (child.size or 1) * 0.65
+		local shots = {}
+		local n = math.max(2, math.floor(stats.split))
+		for i = 1, n do
+			local angle = (i - (n + 1) / 2) * 0.65 * (if n > 2 then 0.8 else 1)
+			local shot = newShot(
+				run,
+				climber,
+				true,
+				at,
+				yaw(dir, angle),
+				14 * S * 0.85,
+				0.7,
+				FRIENDLY_RADIUS * child.size,
+				base * 0.45,
+				child,
+				elements,
+				color
+			)
+			shot.hit[foe.id] = true
+			shot.child = true
+			table.insert(shots, shot)
+		end
+		broadcastShots("p", shots, { f = "shard" })
+	end
+end
+
+-- Foes' embers, always crimson with a dark rim.
+function Spells.hostile(run, origin: Vector3, dir: Vector3, speed: number?)
+	local shot =
+		newShot(run, nil, false, origin, dir, speed or Config.HOSTILE_SHOT_SPEED, 4.0, HOSTILE_RADIUS, 1, nil, {}, Color3.fromHex("f29d8c"))
+	broadcastShots("h", { shot }, nil)
+	return shot
+end
+
+function Spells.hostileFan(run, origin: Vector3, dir: Vector3, count: number, spread: number, speed: number?)
+	local shots = {}
+	for i = 0, count - 1 do
+		local angle = (if count > 1 then i / (count - 1) - 0.5 else 0) * spread
+		table.insert(
+			shots,
+			newShot(
+				run,
+				nil,
+				false,
+				origin,
+				yaw(dir, angle),
+				speed or Config.HOSTILE_SHOT_SPEED,
+				4.0,
+				HOSTILE_RADIUS,
+				1,
+				nil,
+				{},
+				Color3.fromHex("f29d8c")
+			)
+		)
+	end
+	broadcastShots("h", shots, nil)
+end
+
+local function endShot(run, shot)
+	if shot.alive then
+		shot.alive = false
+		table.insert(run.endedShots, shot.id)
+	end
+end
+Spells.endShot = endShot
+
+local function stepFriendly(run, shot, dt: number)
+	-- Returning spells turn home halfway through their flight.
+	if shot.returning and shot.age > shot.life * 0.48 then
+		local root = Party.root(shot.owner)
+		if root then
+			local to = root.Position + Vector3.new(0, 1.4, 0) - shot.pos
+			if to.Magnitude < 3 and shot.age > shot.life * 0.6 then
+				endShot(run, shot)
+				return
+			end
+			shot.dir = shot.dir:Lerp(to.Unit, math.min(0.85, dt * 8)).Unit
+		end
+	elseif shot.homing > 0 then
+		local target = nearestFoe(run, shot.pos, 45, shot.hit)
+		if target then
+			local desired = run.Foes.center(target) - shot.pos
+			shot.dir = shot.dir:Lerp(desired.Unit, math.min(0.5, dt * shot.homing * 1.6)).Unit
+		end
+	end
+	local from = shot.pos
+	local to = from + shot.dir * shot.speed * dt
+	local wall = Spells.wallHit(run, from, to)
+	local stop = if wall then wall.Position else to
+	local hits = {}
+	for _, foe in run.foes do
+		if foe.alive and foe.targetable and not shot.hit[foe.id] then
+			local t = touch(from, stop, run.Foes.center(foe), foe.radius + shot.radius, foe.position.Y, foe.position.Y + foe.height)
+			if t then
+				table.insert(hits, { t = t, foe = foe })
+			end
+		end
+	end
+	table.sort(hits, function(a, b)
+		return a.t < b.t
+	end)
+	for _, h in hits do
+		shot.hit[h.foe.id] = true
+		local at = from:Lerp(stop, h.t)
+		Spells.strike(run, shot.owner, h.foe, shot.damage, shot.stats, shot.elements, shot.dir, at, "shot", shot.color, shot.child)
+		if shot.pierce > 0 then
+			shot.pierce -= 1
+		else
+			shot.pos = at
+			endShot(run, shot)
+			Spells.touchWorld(run, shot.owner, from, at)
+			return
+		end
+	end
+	-- The Warden's swinging lantern can be shot apart.
+	if run.boss and run.boss.lanternShootable then
+		local lantern = run.boss.lanternPosition
+		if touch(from, stop, lantern, 2.4 + shot.radius, lantern.Y - 2, lantern.Y + 2) then
+			run.Foes.hitBossLantern(run, run.boss, shot.damage)
+			endShot(run, shot)
+			return
+		end
+	end
+	Spells.touchWorld(run, shot.owner, from, stop)
+	shot.pos = stop
+	if wall then
+		if shot.bounce > 0 and math.abs(wall.Normal.Y) < 0.7 then
+			shot.bounce -= 1
+			local n = wall.Normal
+			local d = shot.dir - 2 * shot.dir:Dot(n) * n
+			shot.dir = Vector3.new(d.X, d.Y * 0.5, d.Z).Unit
+			shot.pos = wall.Position + n * 0.3
+			-- Ricochet Arc: every ricochet throws lightning at the nearest foe.
+			if shot.owner.pairings.ricochet_arc then
+				local target = nearestFoe(run, shot.pos, 30, {})
+				if target then
+					Spells.fx(run, { t = "beam", a = shot.pos, b = run.Foes.center(target), c = Color3.fromHex("c4c2ff") })
+					run.Foes.damage(run, target, shot.damage * 0.6, { owner = shot.owner, cause = "chain" })
+				end
+			end
+		else
+			if (shot.stats.explosion or 0) > 0 then
+				Spells.blast(run, shot.owner, stop, math.min(3.5, shot.stats.explosion) * S, shot.damage * 0.5, nil)
+			end
+			endShot(run, shot)
+			return
+		end
+	end
+	shot.age += dt
+	if shot.age >= shot.life * (if shot.returning then 1.8 else 1) then
+		if (shot.stats.explosion or 0) > 0 and not shot.returning then
+			Spells.blast(run, shot.owner, shot.pos, math.min(3.5, shot.stats.explosion) * S, shot.damage * 0.5, nil)
+		end
+		endShot(run, shot)
+	end
+end
+
+local function stepHostile(run, shot, dt: number)
+	local now = os.clock()
+	local from = shot.pos
+	local to = from + shot.dir * shot.speed * dt
+	local wall = Spells.wallHit(run, from, to)
+	local stop = if wall then wall.Position else to
+	for _, climber in run.climbersList do
+		if not climber.downed then
+			local root = Party.root(climber)
+			if root then
+				local p = root.Position
+				-- A dash that grazes an ember catches it as a spark.
+				if now < climber.dashUntil and climber.sparks < Config.MAX_SPARKS then
+					local q = touch(from, stop, p, Config.SPARK_CATCH_RANGE, p.Y - 3, p.Y + 3)
+					if q then
+						climber.sparks += 1
+						Party.publish(climber)
+						Spells.fx(run, { t = "burst", p = from:Lerp(stop, q), c = Color3.fromHex("fff3c4"), n = 6 })
+						table.insert(run.hitQueue, { p = p + Vector3.new(0, 4, 0), r = "Spark!", c = Color3.fromHex("fff3c4") })
+						endShot(run, shot)
+						return
+					end
+				end
+				if touch(from, stop, p, 1.6 + shot.radius, p.Y - 3, p.Y + 2.5) then
+					run.Director.hurtClimber(run, climber, 1, "an ember")
+					endShot(run, shot)
+					return
+				end
+			end
+		end
+	end
+	shot.pos = stop
+	shot.age += dt
+	if wall or shot.age >= shot.life then
+		endShot(run, shot)
+	end
+end
+
+function Spells.step(run, dt: number)
+	for _, shot in run.shots do
+		if shot.alive then
+			if shot.friendly then
+				if shot.owner and shot.owner.player.Parent then
+					stepFriendly(run, shot, dt)
+				else
+					endShot(run, shot)
+				end
+			else
+				stepHostile(run, shot, dt)
+			end
+		end
+	end
+	-- Drop finished shots.
+	local kept = {}
+	for _, shot in run.shots do
+		if shot.alive then
+			table.insert(kept, shot)
+		end
+	end
+	run.shots = kept
+end
+
+function Spells.clearAll(run)
+	for _, shot in run.shots do
+		endShot(run, shot)
+	end
+	run.shots = {}
+end
+
+return Spells

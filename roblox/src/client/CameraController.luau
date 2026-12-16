@@ -1,0 +1,228 @@
+--!strict
+-- The climb's camera: over the shoulder in third person by default, first
+-- person as a toggle (V, gamepad Y, or the VIEW button on touch). Your
+-- character always faces where the camera looks, like shift-lock, so
+-- spells go where the crosshair is.
+--
+-- In the Hearth the normal Roblox camera is used.
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
+
+local CameraController = {}
+
+local player = Players.LocalPlayer
+local camera = Workspace.CurrentCamera
+
+local MOUSE_SENSITIVITY = 0.0035
+local TOUCH_SENSITIVITY = 0.006
+local GAMEPAD_SPEED = 3.2
+local DISTANCE = 14
+local SHOULDER = 2.4
+local HEIGHT = 1.6
+local MIN_PITCH, MAX_PITCH = math.rad(-70), math.rad(60)
+
+local yaw = 0
+local pitch = math.rad(-12)
+local firstPerson = false
+local active = false
+local cursorFree: () -> boolean = function()
+	return false
+end
+local gamepadLook = Vector2.zero
+local lookTouch: InputObject? = nil
+local lookTouchLast: Vector3? = nil
+local shake = 0
+
+function CameraController.setCursorCheck(fn: () -> boolean)
+	cursorFree = fn
+end
+
+function CameraController.isFirstPerson(): boolean
+	return firstPerson
+end
+
+function CameraController.toggleView()
+	firstPerson = not firstPerson
+end
+
+function CameraController.shake(amount: number)
+	shake = math.max(shake, amount)
+end
+
+local function character(): (Model?, BasePart?, Humanoid?)
+	local c = player.Character
+	if not c then
+		return nil, nil, nil
+	end
+	return c, c:FindFirstChild("HumanoidRootPart") :: BasePart?, c:FindFirstChildOfClass("Humanoid")
+end
+
+local function setActive(on: boolean)
+	if on == active then
+		return
+	end
+	active = on
+	local _, root, humanoid = character()
+	if on then
+		camera.CameraType = Enum.CameraType.Scriptable
+		if root then
+			local look = root.CFrame.LookVector
+			yaw = math.atan2(-look.X, -look.Z)
+		end
+	else
+		camera.CameraType = Enum.CameraType.Custom
+		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+		UserInputService.MouseIconEnabled = true
+		if humanoid then
+			humanoid.AutoRotate = true
+			camera.CameraSubject = humanoid
+		end
+		local c = player.Character
+		if c then
+			for _, d in c:GetDescendants() do
+				if d:IsA("BasePart") then
+					d.LocalTransparencyModifier = 0
+				end
+			end
+		end
+	end
+end
+
+-- Where the crosshair points, as a direction from where spells leave.
+function CameraController.aim(origin: Vector3): Vector3
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	local exclude: { Instance } = {}
+	for _, p in Players:GetPlayers() do
+		if p.Character then
+			table.insert(exclude, p.Character)
+		end
+	end
+	local fx = Workspace:FindFirstChild("SpellFx")
+	if fx then
+		table.insert(exclude, fx)
+	end
+	params.FilterDescendantsInstances = exclude
+	local from = camera.CFrame.Position
+	local look = camera.CFrame.LookVector
+	local hit = Workspace:Raycast(from, look * 400, params)
+	local point = if hit then hit.Position else from + look * 400
+	local dir = point - origin
+	-- A wall right at your shoulder: just shoot where the camera looks.
+	if dir.Magnitude < 6 or dir.Unit:Dot(look) < 0.2 then
+		return look
+	end
+	return dir.Unit
+end
+
+function CameraController.flatLook(): Vector3
+	return Vector3.new(-math.sin(yaw), 0, -math.cos(yaw))
+end
+
+local function update(dt: number)
+	local inRun = player:GetAttribute("InRun") == true
+	setActive(inRun)
+	if not active then
+		return
+	end
+	local c, root, humanoid = character()
+	if not c or not root or not humanoid then
+		return
+	end
+	local free = cursorFree()
+	UserInputService.MouseBehavior = if free then Enum.MouseBehavior.Default else Enum.MouseBehavior.LockCenter
+	UserInputService.MouseIconEnabled = free
+	-- Gamepad right stick.
+	if gamepadLook.Magnitude > 0.15 then
+		yaw -= gamepadLook.X * GAMEPAD_SPEED * dt
+		pitch = math.clamp(pitch + gamepadLook.Y * GAMEPAD_SPEED * 0.7 * dt, MIN_PITCH, MAX_PITCH)
+	end
+	humanoid.AutoRotate = false
+	local rotation = CFrame.Angles(0, yaw, 0) * CFrame.Angles(pitch, 0, 0)
+	-- The character faces the camera's heading.
+	root.CFrame = CFrame.new(root.Position) * CFrame.Angles(0, yaw, 0)
+	local focus = root.Position + Vector3.new(0, HEIGHT, 0)
+	local position: Vector3
+	local hide = 0
+	if firstPerson then
+		local head = c:FindFirstChild("Head") :: BasePart?
+		position = if head then head.Position + Vector3.new(0, 0.3, 0) else focus + Vector3.new(0, 1, 0)
+		hide = 1
+	else
+		local desired = focus + rotation:VectorToWorldSpace(Vector3.new(SHOULDER, HEIGHT * 0.6, DISTANCE))
+		local params = RaycastParams.new()
+		params.FilterType = Enum.RaycastFilterType.Exclude
+		local exclude: { Instance } = { c }
+		for _, name in { "SpellFx", "Pickups" } do
+			local f = Workspace:FindFirstChild(name)
+			if f then
+				table.insert(exclude, f)
+			end
+		end
+		local run = Workspace:FindFirstChild("Run")
+		local foes = run and run:FindFirstChild("Foes")
+		if foes then
+			table.insert(exclude, foes)
+		end
+		params.FilterDescendantsInstances = exclude
+		local hit = Workspace:Raycast(focus, desired - focus, params)
+		position = if hit then hit.Position + hit.Normal * 0.6 else desired
+		-- Fade the character when the camera is pushed right up to it.
+		local closeness = (position - focus).Magnitude
+		hide = if closeness < 4 then 0.7 else 0
+	end
+	for _, d in c:GetDescendants() do
+		if d:IsA("BasePart") then
+			d.LocalTransparencyModifier = hide
+		end
+	end
+	local shakeOffset = Vector3.zero
+	if shake > 0 then
+		shake = math.max(0, shake - dt * 2.5)
+		shakeOffset = Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * shake
+	end
+	camera.CFrame = CFrame.new(position + shakeOffset) * rotation
+	camera.Focus = CFrame.new(focus)
+end
+
+function CameraController.start()
+	UserInputService.InputChanged:Connect(function(input)
+		if not active then
+			return
+		end
+		if input.UserInputType == Enum.UserInputType.MouseMovement and not cursorFree() then
+			yaw -= input.Delta.X * MOUSE_SENSITIVITY
+			pitch = math.clamp(pitch - input.Delta.Y * MOUSE_SENSITIVITY, MIN_PITCH, MAX_PITCH)
+		elseif input.UserInputType == Enum.UserInputType.Gamepad1 and input.KeyCode == Enum.KeyCode.Thumbstick2 then
+			gamepadLook = Vector2.new(input.Position.X, input.Position.Y)
+		elseif input.UserInputType == Enum.UserInputType.Touch and input == lookTouch then
+			local last = lookTouchLast or input.Position
+			local delta = input.Position - last
+			lookTouchLast = input.Position
+			yaw -= delta.X * TOUCH_SENSITIVITY
+			pitch = math.clamp(pitch - delta.Y * TOUCH_SENSITIVITY, MIN_PITCH, MAX_PITCH)
+		end
+	end)
+	-- Touch: a swipe that starts on the right of the screen turns the camera.
+	UserInputService.TouchStarted:Connect(function(input, processed)
+		if not active or processed or lookTouch then
+			return
+		end
+		if input.Position.X > camera.ViewportSize.X * 0.4 then
+			lookTouch = input
+			lookTouchLast = input.Position
+		end
+	end)
+	UserInputService.TouchEnded:Connect(function(input)
+		if input == lookTouch then
+			lookTouch = nil
+			lookTouchLast = nil
+		end
+	end)
+	RunService:BindToRenderStep("EmberkeepCamera", Enum.RenderPriority.Camera.Value + 1, update)
+end
+
+return CameraController

@@ -1,0 +1,78 @@
+{
+  "name": "Emberkeep",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "Shared": {
+        "$path": "src/shared"
+      }
+    },
+    "ServerScriptService": {
+      "Server": {
+        "$path": "src/server"
+      }
+    },
+    "StarterPlayer": {
+      "$properties": {
+        "EnableMouseLockOption": false,
+        "CameraMaxZoomDistance": 40,
+        "CharacterWalkSpeed": 18
+      },
+      "StarterPlayerScripts": {
+        "Client": {
+          "$path": "src/client"
+        }
+      }
+    },
+    "Lighting": {
+      "$properties": {
+        "Technology": "Future",
+        "ClockTime": 0,
+        "Brightness": 0,
+        "Ambient": [0.13, 0.12, 0.14],
+        "OutdoorAmbient": [0.06, 0.06, 0.08],
+        "EnvironmentDiffuseScale": 0.2,
+        "EnvironmentSpecularScale": 0.6,
+        "GlobalShadows": true
+      },
+      "Atmosphere": {
+        "$className": "Atmosphere",
+        "$properties": {
+          "Density": 0.38,
+          "Offset": 0,
+          "Color": [0.11, 0.09, 0.08],
+          "Decay": [0.05, 0.04, 0.04],
+          "Glare": 0,
+          "Haze": 1.4
+        }
+      },
+      "Bloom": {
+        "$className": "BloomEffect",
+        "$properties": {
+          "Intensity": 0.9,
+          "Size": 28,
+          "Threshold": 0.92
+        }
+      },
+      "Grade": {
+        "$className": "ColorCorrectionEffect",
+        "$properties": {
+          "Saturation": -0.05,
+          "Contrast": 0.08,
+          "TintColor": [1.0, 0.97, 0.93]
+        }
+      }
+    },
+    "Workspace": {
+      "$properties": {
+        "Gravity": 150,
+        "FallenPartsDestroyHeight": -200
+      }
+    },
+    "Players": {
+      "$properties": {
+        "CharacterAutoLoads": true
+      }
+    }
+  }
+}
