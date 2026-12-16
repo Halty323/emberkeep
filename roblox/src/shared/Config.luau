@@ -1,0 +1,68 @@
+--!strict
+-- Tunables in one place. Distances are studs; the Godot game used metres,
+-- and STUDS_PER_METRE converts its numbers (a Roblox avatar is about 5 studs).
+
+local Config = {}
+
+Config.STUDS_PER_METRE = 3.4
+
+-- The tower
+Config.CELL = 48 -- a room cell is CELL x CELL studs
+Config.WALL_HEIGHT = 18
+Config.WALL_THICKNESS = 2
+Config.DOOR_WIDTH = 12
+Config.DOOR_HEIGHT = 13
+Config.FLOOR_ORIGIN = Vector3.new(0, 0, 3000) -- where a run's floor is built
+Config.ROOMS_PER_FLOOR = 7 -- plus one on floors 3 and up (design doc: 7 to 8)
+Config.FLOORS_IN_BUILD = 1 -- milestone 1 ships the Waking Cellar only
+
+-- Party
+Config.MAX_PARTY = 4
+Config.QUEUE_SECONDS = 15
+Config.PARTY_FOE_COUNT = 0.35 -- +35% foes per extra player
+Config.PARTY_FOE_HEALTH = 0.3 -- +30% foe health per extra player
+Config.REKINDLE_SECONDS = 3
+Config.REKINDLE_RANGE = 9
+
+-- The player
+Config.WALK_SPEED = 18
+Config.START_HALF_HEARTS = 6
+Config.START_COINS = 4
+Config.HURT_GRACE = 1.0 -- seconds of invulnerability after a hit
+Config.DASH_SPEED = 85
+Config.DASH_TIME = 0.17
+Config.DASH_COOLDOWN = 1.1
+Config.DASH_GRACE = 0.3
+Config.SPARK_CATCH_RANGE = 6
+Config.MAX_SPARKS = 3
+
+-- Kindle: quick kills stoke your flame, one hit gutters it (scripts/main.gd)
+Config.KINDLE_STEPS = { 3, 6, 10 }
+Config.KINDLE_DAMAGE = { 1.0, 1.15, 1.3, 1.5 }
+Config.KINDLE_FADE_AFTER = 3.5
+Config.KINDLE_MAX = 12
+
+-- Light
+Config.LANTERN_REACH = 17 -- foes inside a burning lantern's pool are exposed
+Config.EXPOSED_DAMAGE = 1.25
+Config.DEAD_LANTERN_SHARE = 0.55 -- the Waking Cellar keeps many lanterns dead
+
+-- Spells
+Config.SHOT_LIFETIME = 1.15 -- seconds, times the range stat
+Config.RAY_REACH = 95
+Config.HOSTILE_SHOT_SPEED = 5.0 * 3.4
+Config.MAX_FRIENDLY_SHOTS = 260
+Config.AIM_ASSIST_DEGREES = 6
+
+-- Foes
+Config.FOE_SPAWN_GRACE = 0.8
+Config.FOE_FLOOR_HEALTH = 0.3 -- +30% health a floor
+Config.FOE_FLOOR_SPEED = 0.08
+Config.REACTION_MEMORY = 4
+Config.REACTION_COOLDOWN = 1
+Config.BOSS_REACTION_COOLDOWN = 2
+
+-- Results
+Config.RESULTS_SECONDS = 60
+
+return Config

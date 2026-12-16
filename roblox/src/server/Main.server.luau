@@ -1,0 +1,37 @@
+--!strict
+-- Emberkeep's server entry point. One place plays two parts:
+--   * a public server is the Hearth (the lobby with queue pads);
+--   * a reserved server, made by a queue pad, is one party's climb.
+-- In Studio there is no teleporting, so the Hearth starts the climb in the
+-- same server, built away from the lobby, and sends players back after.
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+
+local Lobby = require(script.Parent.Lobby)
+local Profiles = require(script.Parent.Profiles)
+local RunDirector = require(script.Parent.Run.RunDirector) :: any
+local Teleport = require(script.Parent.Teleport)
+
+Players.CharacterAutoLoads = true
+Profiles.start()
+
+if Teleport.isRunServer() then
+	RunDirector.bindRemotes(nil)
+	RunDirector.serveReserved()
+	print("[Emberkeep] Climb server ready")
+elseif RunService:IsStudio() then
+	RunDirector.bindRemotes(Lobby.returnPlayer)
+	Lobby.start(function(players, seed)
+		if RunDirector.current() then
+			return false -- one test climb at a time in Studio
+		end
+		RunDirector.start(players, seed, { studio = true })
+		return true
+	end)
+	print("[Emberkeep] Studio: the Hearth starts climbs in this server")
+else
+	RunDirector.bindRemotes(nil)
+	Lobby.start(Lobby.teleportLauncher)
+	print("[Emberkeep] Hearth server ready")
+end

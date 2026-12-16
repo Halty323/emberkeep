@@ -1,0 +1,396 @@
+--!nonstrict
+-- Draws what the server says happened: flying spells (simulated here for
+-- instant feel), rays, foes' embers, hits and damage numbers, reaction
+-- names, rings, bursts, chain beams, wind-up warnings and screen shake.
+-- Nothing here changes the game; it only shows it.
+
+local Debris = game:GetService("Debris")
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local Workspace = game:GetService("Workspace")
+
+local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local Net = require(Shared.Net)
+
+local CameraController = require(script.Parent.CameraController)
+local Sounds = require(script.Parent.Sounds)
+
+local SpellFx = {}
+
+local player = Players.LocalPlayer
+local folder = Instance.new("Folder")
+folder.Name = "SpellFx"
+folder.Parent = Workspace
+
+local HOSTILE = Color3.fromHex("f29d8c")
+local MAX_LIGHTS = 24
+
+local shots = {} -- id -> visual
+local lights = 0
+local geometryParams = RaycastParams.new()
+geometryParams.FilterType = Enum.RaycastFilterType.Include
+
+local onHurt: (() -> ())? = nil
+function SpellFx.setHurtHandler(fn: () -> ())
+	onHurt = fn
+end
+
+local function basePart(name: string, size: Vector3, color: Color3, material: Enum.Material?): Part
+	local p = Instance.new("Part")
+	p.Name = name
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.CastShadow = false
+	p.Size = size
+	p.Color = color
+	p.Material = material or Enum.Material.Neon
+	p.Parent = folder
+	return p
+end
+
+local function runGeometry(): Instance?
+	local run = Workspace:FindFirstChild("Run")
+	return run and run:FindFirstChild("Geometry")
+end
+
+local function foeBodies(): { BasePart }
+	local list = {}
+	local run = Workspace:FindFirstChild("Run")
+	local foes = run and run:FindFirstChild("Foes")
+	if foes then
+		for _, model in foes:GetChildren() do
+			if model:IsA("Model") and model.PrimaryPart and model.PrimaryPart.Transparency < 0.9 then
+				table.insert(list, model.PrimaryPart)
+			end
+		end
+	end
+	return list
+end
+
+-- A spell's heart: a shape for its form, a trail, and a little light.
+local function makeShotVisual(message, hostile: boolean)
+	local color = message.c
+	local r = message.r or 0.7
+	local form = message.f or "orb"
+	local p: Part
+	if hostile then
+		p = basePart("Ember", Vector3.one * r * 1.6, HOSTILE)
+		p.Shape = Enum.PartType.Ball
+		local rim = basePart("Rim", Vector3.one * r * 2.3, Color3.fromHex("2a0d0a"), Enum.Material.SmoothPlastic)
+		rim.Shape = Enum.PartType.Ball
+		rim.Transparency = 0.45
+		rim.Parent = p
+	elseif form == "needle" then
+		p = basePart("Spell", Vector3.new(r * 0.7, r * 0.7, r * 3.2), color)
+	elseif form == "shard" then
+		p = basePart("Spell", Vector3.new(r * 1.1, r * 1.1, r * 2.2), color)
+	elseif form == "comet" then
+		p = basePart("Spell", Vector3.one * r * 2.4, color)
+		p.Shape = Enum.PartType.Ball
+	elseif form == "mote" then
+		p = basePart("Spell", Vector3.one * r * 1.3, color)
+		p.Shape = Enum.PartType.Ball
+	else
+		p = basePart("Spell", Vector3.one * r * 1.9, color)
+		p.Shape = Enum.PartType.Ball
+	end
+	local a0 = Instance.new("Attachment")
+	a0.Position = Vector3.new(0, r * 0.5, 0)
+	a0.Parent = p
+	local a1 = Instance.new("Attachment")
+	a1.Position = Vector3.new(0, -r * 0.5, 0)
+	a1.Parent = p
+	local trail = Instance.new("Trail")
+	trail.Attachment0 = a0
+	trail.Attachment1 = a1
+	trail.Color = ColorSequence.new(if hostile then HOSTILE else color)
+	trail.LightEmission = 1
+	trail.Lifetime = if form == "comet" or form == "needle" then 0.3 else 0.16
+	trail.Transparency = NumberSequence.new(0.2, 1)
+	trail.WidthScale = NumberSequence.new(1, 0)
+	trail.FaceCamera = true
+	trail.Parent = p
+	local light: PointLight? = nil
+	if lights < MAX_LIGHTS then
+		lights += 1
+		light = Instance.new("PointLight")
+		light.Color = if hostile then HOSTILE else color
+		light.Range = if hostile then 6 else 9
+		light.Brightness = 1.2
+		light.Parent = p
+	end
+	return p, light
+end
+
+local function removeVisual(v, burst: boolean)
+	if v.removed then
+		return
+	end
+	v.removed = true
+	if v.light then
+		lights -= 1
+	end
+	if burst then
+		SpellFx.burst(v.pos, v.color, 3, 0.5)
+	end
+	v.part:Destroy()
+end
+
+local function addShots(message)
+	local hostile = message.k == "h"
+	local mine = message.o == player.UserId
+	for _, entry in message.shots do
+		local id, pos, dir = entry[1], entry[2], entry[3]
+		local part, light = makeShotVisual(message, hostile)
+		local v = {
+			id = id,
+			part = part,
+			light = light,
+			pos = pos,
+			dir = dir,
+			speed = message.sp,
+			life = message.l,
+			age = 0,
+			homing = message.h or 0,
+			bounce = message.b or 0,
+			returning = message.rt,
+			owner = message.o,
+			color = if hostile then HOSTILE else message.c,
+		}
+		part.CFrame = CFrame.lookAt(pos, pos + dir)
+		shots[id] = v
+	end
+	if mine and not hostile then
+		Sounds.play("cast", 0.35, 1 + math.random() * 0.15)
+	end
+end
+
+local function step(dt: number)
+	local geometry = runGeometry()
+	if geometry then
+		geometryParams.FilterDescendantsInstances = { geometry }
+	end
+	local bodies = nil
+	for id, v in shots do
+		if v.removed then
+			shots[id] = nil
+			continue
+		end
+		v.age += dt
+		if v.returning and v.age > v.life * 0.48 then
+			local owner = Players:GetPlayerByUserId(v.owner)
+			local root = owner and owner.Character and owner.Character:FindFirstChild("HumanoidRootPart")
+			if root then
+				local to = root.Position + Vector3.new(0, 1.4, 0) - v.pos
+				v.dir = v.dir:Lerp(to.Unit, math.min(0.85, dt * 8)).Unit
+			end
+		elseif v.homing > 0 then
+			bodies = bodies or foeBodies()
+			local best, bestDist = nil, 45
+			for _, body in bodies do
+				local d = (body.Position - v.pos).Magnitude
+				if d < bestDist then
+					best, bestDist = body, d
+				end
+			end
+			if best then
+				v.dir = v.dir:Lerp((best.Position - v.pos).Unit, math.min(0.5, dt * v.homing * 1.6)).Unit
+			end
+		end
+		local to = v.pos + v.dir * v.speed * dt
+		if geometry then
+			local hit = Workspace:Raycast(v.pos, to - v.pos, geometryParams)
+			if hit then
+				if v.bounce > 0 and math.abs(hit.Normal.Y) < 0.7 then
+					v.bounce -= 1
+					local d = v.dir - 2 * v.dir:Dot(hit.Normal) * hit.Normal
+					v.dir = Vector3.new(d.X, d.Y * 0.5, d.Z).Unit
+					to = hit.Position + hit.Normal * 0.3
+				else
+					v.pos = hit.Position
+					removeVisual(v, true)
+					shots[id] = nil
+					continue
+				end
+			end
+		end
+		v.pos = to
+		v.part.CFrame = CFrame.lookAt(to, to + v.dir)
+		if v.age > v.life * (if v.returning then 1.9 else 1.05) + 0.3 then
+			removeVisual(v, false)
+			shots[id] = nil
+		end
+	end
+end
+
+function SpellFx.burst(at: Vector3, color: Color3, count: number, size: number?)
+	local holder = basePart("Burst", Vector3.one * 0.2, color)
+	holder.Transparency = 1
+	holder.CFrame = CFrame.new(at)
+	local emitter = Instance.new("ParticleEmitter")
+	emitter.Color = ColorSequence.new(color)
+	emitter.LightEmission = 1
+	emitter.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, size or 0.6), NumberSequenceKeypoint.new(1, 0) })
+	emitter.Lifetime = NumberRange.new(0.25, 0.5)
+	emitter.Speed = NumberRange.new(8, 18)
+	emitter.SpreadAngle = Vector2.new(180, 180)
+	emitter.Drag = 4
+	emitter.Rate = 0
+	emitter.Parent = holder
+	emitter:Emit(count)
+	Debris:AddItem(holder, 0.8)
+end
+
+function SpellFx.ring(at: Vector3, radius: number, color: Color3, duration: number?)
+	local ring = basePart("Ring", Vector3.new(0.3, 1, 1), color)
+	ring.Shape = Enum.PartType.Cylinder
+	ring.Transparency = 0.25
+	ring.CFrame = CFrame.new(at.X, at.Y + 0.2, at.Z) * CFrame.Angles(0, 0, math.rad(90))
+	local time = duration or 0.35
+	TweenService:Create(ring, TweenInfo.new(time, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Size = Vector3.new(0.3, radius * 2, radius * 2),
+		Transparency = 1,
+	}):Play()
+	Debris:AddItem(ring, time + 0.05)
+end
+
+-- A wind-up: the area fills in red before it strikes.
+function SpellFx.warn(at: Vector3, radius: number, color: Color3, duration: number)
+	local floorY = at.Y + 0.15
+	local edge = basePart("WarnEdge", Vector3.new(0.12, radius * 2, radius * 2), color)
+	edge.Shape = Enum.PartType.Cylinder
+	edge.Transparency = 0.6
+	edge.CFrame = CFrame.new(at.X, floorY, at.Z) * CFrame.Angles(0, 0, math.rad(90))
+	local fill = basePart("WarnFill", Vector3.new(0.14, 0.5, 0.5), color)
+	fill.Shape = Enum.PartType.Cylinder
+	fill.Transparency = 0.45
+	fill.CFrame = edge.CFrame
+	TweenService:Create(fill, TweenInfo.new(duration, Enum.EasingStyle.Linear), { Size = Vector3.new(0.14, radius * 2, radius * 2) }):Play()
+	Debris:AddItem(edge, duration + 0.05)
+	Debris:AddItem(fill, duration + 0.05)
+end
+
+function SpellFx.beam(a: Vector3, b: Vector3, color: Color3, width: number?, time: number?)
+	local length = (b - a).Magnitude
+	if length < 0.1 then
+		return
+	end
+	local w = width or 0.35
+	local beam = basePart("Beam", Vector3.new(w, w, length), color)
+	beam.CFrame = CFrame.lookAt((a + b) / 2, b)
+	local core = basePart("BeamCore", Vector3.new(w * 0.4, w * 0.4, length), Color3.new(1, 1, 1))
+	core.CFrame = beam.CFrame
+	local t = time or 0.16
+	TweenService:Create(beam, TweenInfo.new(t), { Transparency = 1, Size = Vector3.new(w * 0.2, w * 0.2, length) }):Play()
+	TweenService:Create(core, TweenInfo.new(t), { Transparency = 1 }):Play()
+	Debris:AddItem(beam, t + 0.05)
+	Debris:AddItem(core, t + 0.05)
+end
+
+-- Damage numbers and reaction names float up from where they land.
+local function floatText(at: Vector3, text: string, color: Color3, size: number, rise: number)
+	local holder = basePart("Text", Vector3.one * 0.1, color)
+	holder.Transparency = 1
+	holder.CFrame = CFrame.new(at)
+	local gui = Instance.new("BillboardGui")
+	gui.Size = UDim2.fromOffset(200, size + 10)
+	gui.AlwaysOnTop = true
+	gui.LightInfluence = 0
+	gui.MaxDistance = 120
+	local label = Instance.new("TextLabel")
+	label.Size = UDim2.fromScale(1, 1)
+	label.BackgroundTransparency = 1
+	label.Font = Enum.Font.FredokaOne
+	label.TextSize = size
+	label.TextColor3 = color
+	label.TextStrokeTransparency = 0.3
+	label.Text = text
+	label.Parent = gui
+	gui.Parent = holder
+	TweenService:Create(
+		holder,
+		TweenInfo.new(0.8, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		{ CFrame = CFrame.new(at + Vector3.new(math.random() - 0.5, rise, 0)) }
+	):Play()
+	TweenService
+		:Create(
+			label,
+			TweenInfo.new(0.8, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+			{ TextTransparency = 1, TextStrokeTransparency = 1 }
+		)
+		:Play()
+	Debris:AddItem(holder, 0.85)
+end
+
+function SpellFx.start()
+	Net.event("Spell").OnClientEvent:Connect(function(message)
+		if message.k == "ray" then
+			for _, seg in message.segs do
+				SpellFx.beam(seg[1], seg[2], message.c, message.w, 0.14)
+			end
+			if message.o == player.UserId then
+				Sounds.play("ray", 0.35, 1 + math.random() * 0.1)
+			end
+		else
+			addShots(message)
+		end
+	end)
+	Net.event("ShotEnd").OnClientEvent:Connect(function(ids)
+		for _, id in ids do
+			local v = shots[id]
+			if v then
+				removeVisual(v, true)
+				shots[id] = nil
+			end
+		end
+	end)
+	local hitSoundAt = 0
+	Net.event("Hits").OnClientEvent:Connect(function(list)
+		for _, hit in list do
+			if hit.r then
+				floatText(hit.p, hit.r, hit.c, 34, 5)
+				Sounds.play("reaction", 0.6, 1)
+			elseif hit.d then
+				if hit.g then
+					floatText(hit.p, `{hit.d}`, Color3.fromHex("8f8578"), 16, 3)
+				else
+					floatText(hit.p, `{hit.d}{if hit.x then "!" else ""}`, hit.c, if hit.x then 28 else 20, 4)
+				end
+				if os.clock() - hitSoundAt > 0.05 then
+					hitSoundAt = os.clock()
+					Sounds.play("hit", 0.25, 0.9 + math.random() * 0.3)
+				end
+			end
+		end
+	end)
+	Net.event("Fx").OnClientEvent:Connect(function(list)
+		for _, fx in list do
+			if fx.t == "ring" then
+				SpellFx.ring(fx.p, fx.r, fx.c)
+			elseif fx.t == "burst" then
+				SpellFx.burst(fx.p, fx.c, fx.n or 8)
+			elseif fx.t == "beam" then
+				SpellFx.beam(fx.a, fx.b, fx.c, 0.3, 0.2)
+			elseif fx.t == "warn" then
+				SpellFx.warn(fx.p, fx.r, fx.c, fx.d)
+			elseif fx.t == "shake" then
+				local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+				if root and (root.Position - fx.p).Magnitude < 80 then
+					CameraController.shake(fx.m)
+				end
+			elseif fx.t == "hurt" then
+				CameraController.shake(0.35)
+				Sounds.play("hurt", 0.6, 1)
+				if onHurt then
+					onHurt()
+				end
+			end
+		end
+	end)
+	RunService.RenderStepped:Connect(step)
+end
+
+return SpellFx

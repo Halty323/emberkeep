@@ -1,0 +1,58 @@
+--!strict
+-- Remote events, made by the server and found by clients.
+--
+-- Client to server: Cast, Dash, Choose, Lobby
+-- Server to client: Spell, ShotEnd, Hits, Fx, Notify, Offer, Results,
+--                   Pickups, Profile
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Net = {}
+
+Net.NAMES = {
+	"Cast",
+	"Dash",
+	"Choose",
+	"Lobby",
+	"Spell",
+	"ShotEnd",
+	"Hits",
+	"Fx",
+	"Notify",
+	"Offer",
+	"Results",
+	"Pickups",
+	"Profile",
+}
+
+local folder: Folder
+if RunService:IsServer() then
+	local existing = ReplicatedStorage:FindFirstChild("Remotes")
+	if existing then
+		folder = existing :: Folder
+	else
+		folder = Instance.new("Folder")
+		folder.Name = "Remotes"
+		for _, name in Net.NAMES do
+			local event = Instance.new("RemoteEvent")
+			event.Name = name
+			event.Parent = folder
+		end
+		folder.Parent = ReplicatedStorage
+	end
+	-- Run-wide numbers the HUD reads (floor name, boss health...).
+	if not ReplicatedStorage:FindFirstChild("RunState") then
+		local state = Instance.new("Folder")
+		state.Name = "RunState"
+		state.Parent = ReplicatedStorage
+	end
+else
+	folder = ReplicatedStorage:WaitForChild("Remotes") :: Folder
+end
+
+function Net.event(name: string): RemoteEvent
+	return folder:WaitForChild(name) :: RemoteEvent
+end
+
+return Net
