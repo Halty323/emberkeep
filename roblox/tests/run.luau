@@ -163,6 +163,51 @@ test("FloorGen builds valid floors for 500 seeds", function()
 	check(fallbacks < 25, `too many fallback layouts: {fallbacks} of 500`)
 end)
 
+test("FloorGen doorways have one id from either side (no sealed doorways)", function()
+	local dirs = { { x = 1, z = 0 }, { x = -1, z = 0 }, { x = 0, z = 1 }, { x = 0, z = -1 } }
+	for seed = 1, 300 do
+		local plan = FloorGen.generate(seed * 104729, 1)
+		-- Walk every room edge the way the world builder does.
+		for id, room in plan.rooms do
+			for _, c in room.cells do
+				for _, d in dirs do
+					local neighbour = plan.owners[FloorGen.key(c.x + d.x, c.z + d.z)]
+					if neighbour and neighbour ~= id then
+						local here = FloorGen.portalId(c, d)
+						-- The opposite direction as written in the table, as the
+						-- world builder sees it from the neighbouring room.
+						local back
+						for _, o in dirs do
+							if o.x == -d.x and o.z == -d.z then
+								back = o
+							end
+						end
+						local there = FloorGen.portalId({ x = c.x + d.x, z = c.z + d.z }, back)
+						equal(here, there, `seed {seed}: doorway id differs by side`)
+					end
+				end
+			end
+			for _, pid in room.portals do
+				check(plan.portals[pid], `seed {seed}: room {id} lists unknown doorway {pid}`)
+			end
+		end
+		-- Every doorway, looked up from the room on its far side, is found.
+		for pid, portal in plan.portals do
+			local far = { x = portal.cell.x + portal.dir.x, z = portal.cell.z + portal.dir.z }
+			local back
+			for _, o in dirs do
+				if o.x == -portal.dir.x and o.z == -portal.dir.z then
+					back = o
+				end
+			end
+			equal(FloorGen.portalId(far, back), pid, `seed {seed}: doorway seen from its far side`)
+		end
+		local start = plan.rooms[FloorGen.key(0, 0)]
+		check(#start.portals >= 1, `seed {seed}: the start room has no way out`)
+	end
+	check(not string.find(FloorGen.portalId({ x = 0, z = 0 }, { x = 0, z = -1 }), "-0", 1, true), "doorway ids never contain -0")
+end)
+
 test("FloorGen is deterministic", function()
 	local a, b = FloorGen.generate(123456, 1), FloorGen.generate(123456, 1)
 	equal(#a.order, #b.order, "room count")

@@ -43,8 +43,14 @@ FloorGen.EXTRA_PORTAL_CHANCE = 0.3
 
 local DIRS: { Cell } = { { x = 1, z = 0 }, { x = -1, z = 0 }, { x = 0, z = 1 }, { x = 0, z = -1 } }
 
+-- Negating zero gives -0, which prints as "-0"; adding 0 turns it back
+-- into 0 so the same cell or doorway always gets the same id.
+local function n(value: number): number
+	return value + 0
+end
+
 local function key(x: number, z: number): string
-	return `{x},{z}`
+	return `{n(x)},{n(z)}`
 end
 FloorGen.key = key
 
@@ -61,8 +67,8 @@ function FloorGen.rotateCells(cells: { { number } }, quarterTurns: number): { Ce
 		minX, minZ = math.min(minX, x), math.min(minZ, z)
 	end
 	for _, c in out do
-		c.x -= minX
-		c.z -= minZ
+		c.x = n(c.x - minX)
+		c.z = n(c.z - minZ)
 	end
 	return out
 end
@@ -70,9 +76,9 @@ end
 -- The id of the doorway across one cell edge, the same from either side.
 function FloorGen.portalId(cell: Cell, dir: Cell): string
 	if dir.x < 0 or dir.z < 0 then
-		return `{cell.x + dir.x},{cell.z + dir.z}>{-dir.x},{-dir.z}`
+		return `{n(cell.x + dir.x)},{n(cell.z + dir.z)}>{n(-dir.x)},{n(-dir.z)}`
 	end
-	return `{cell.x},{cell.z}>{dir.x},{dir.z}`
+	return `{n(cell.x)},{n(cell.z)}>{n(dir.x)},{n(dir.z)}`
 end
 
 local function newPlan(seed: number, number: number): FloorPlan
