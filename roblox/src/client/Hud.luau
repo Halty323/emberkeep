@@ -232,8 +232,7 @@ local function build()
 		AutomaticSize = Enum.AutomaticSize.Y,
 		BackgroundTransparency = 0.2,
 	})
-	Ui.corner(slab, 12)
-	Ui.stroke(slab)
+	Ui.slab(slab)
 	Ui.padding(slab, 10)
 	Ui.list(slab, Enum.FillDirection.Vertical, 6)
 	heartsRow = Ui.frame(slab, { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 24), LayoutOrder = 1 })
@@ -334,8 +333,7 @@ local function build()
 		BackgroundTransparency = 0.25,
 		Visible = false,
 	})
-	Ui.corner(downed, 12)
-	Ui.stroke(downed, Ui.colors.danger)
+	Ui.slab(downed, Ui.colors.danger)
 	Ui.padding(downed, 10)
 	Ui.text(
 		downed,
@@ -375,8 +373,7 @@ local function build()
 		AutomaticSize = Enum.AutomaticSize.Y,
 		BackgroundTransparency = 0.2,
 	})
-	Ui.corner(lobbyPanel, 12)
-	Ui.stroke(lobbyPanel)
+	Ui.slab(lobbyPanel)
 	Ui.padding(lobbyPanel, 12)
 	Ui.list(lobbyPanel, Enum.FillDirection.Vertical, 4)
 	titleLabel = Ui.text(lobbyPanel, "Captive Spark", 16, Ui.colors.muted, { LayoutOrder = 1 })
@@ -403,8 +400,7 @@ local function build()
 		BackgroundTransparency = 0.15,
 		Visible = false,
 	})
-	Ui.corner(padPanel, 12)
-	Ui.stroke(padPanel, Ui.colors.warm)
+	Ui.slab(padPanel, Ui.colors.warm)
 	Ui.padding(padPanel, 10)
 	padLabel = Ui.text(padPanel, "", 22, Ui.colors.gold, { TextXAlignment = Enum.TextXAlignment.Center })
 	local go = Ui.button(padPanel, "Climb now", nil, { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, 0) })

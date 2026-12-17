@@ -1,8 +1,9 @@
 --!strict
 -- Builds a floor plan into parts: stone floors, walls with doorways, doors
 -- that slam shut during fights, pillars, lanterns, breakable crates and
--- drifting motes. Everything is made from plain parts so the climb works
--- before any art is imported; Studio models can replace pieces later.
+-- drifting motes. Ceilings, furniture and other dressing come from Decor.
+-- Everything is made from plain parts so the climb works before any art is
+-- imported; Studio models can replace pieces later.
 
 local TweenService = game:GetService("TweenService")
 
@@ -11,6 +12,8 @@ local Config = require(Shared.Config)
 local FloorGen = require(Shared.FloorGen)
 local Floors = require(Shared.Floors)
 local Rng = require(Shared.Rng)
+
+local Decor = require(script.Parent.Decor)
 
 export type Lantern = { id: number, position: Vector3, burning: boolean, flame: BasePart, light: PointLight }
 export type Prop = { id: number, part: BasePart, position: Vector3, radius: number, hp: number, room: string }
@@ -120,35 +123,17 @@ function WorldBuilder.randomPoint(world: World, room: RoomWorld, rng: Rng.Rng, m
 end
 
 local function buildLantern(world: World, parent: Instance, position: Vector3, burning: boolean, color: Color3): Lantern
-	local post = part(
-		parent,
-		"LanternPost",
-		Vector3.new(0.8, 7, 0.8),
-		CFrame.new(position + Vector3.new(0, 3.5, 0)),
-		Color3.fromHex("2b241d"),
-		Enum.Material.Wood
-	)
-	post.CanQuery = false
-	local cage = part(
-		parent,
-		"LanternCage",
-		Vector3.new(2.2, 2.6, 2.2),
-		CFrame.new(position + Vector3.new(0, 8.2, 0)),
-		Color3.fromHex("3a3128"),
-		Enum.Material.Metal
-	)
-	cage.Transparency = 0.55
-	cage.CanCollide = false
-	cage.CanQuery = false
+	Decor.lantern(parent, position, world.floor.look)
 	local flame =
-		part(parent, "LanternFlame", Vector3.new(1.1, 1.5, 1.1), CFrame.new(position + Vector3.new(0, 8.2, 0)), color, Enum.Material.Neon)
+		part(parent, "LanternFlame", Vector3.new(1.1, 1.5, 1.1), CFrame.new(position + Vector3.new(0, 8.4, 0)), color, Enum.Material.Neon)
 	flame.Shape = Enum.PartType.Ball
 	flame.CanCollide = false
 	flame.CanQuery = false
+	flame.CastShadow = false
 	local light = Instance.new("PointLight")
 	light.Color = color
-	light.Range = Config.LANTERN_REACH + 8
-	light.Brightness = 1.7
+	light.Range = Config.LANTERN_REACH + 10
+	light.Brightness = 1.5
 	light.Shadows = true
 	light.Parent = flame
 	local lantern: Lantern = { id = #world.lanterns + 1, position = position, burning = true, flame = flame, light = light }
@@ -211,11 +196,12 @@ local function buildEdge(world: World, cell: FloorGen.Cell, dir: FloorGen.Cell, 
 			base.CanQuery = false
 		end
 		if bottom + height >= H - 0.01 then
+			-- A cornice where the wall meets the ceiling.
 			local cap = part(
 				world.geometry,
 				"WallCap",
 				capSize,
-				CFrame.new(edge + shift + Vector3.new(0, H + 0.4, 0)),
+				CFrame.new(edge + shift + Vector3.new(0, H - 0.4, 0)),
 				look.cap,
 				Enum.Material.Slate
 			)
@@ -368,6 +354,14 @@ function WorldBuilder.build(plan: FloorGen.FloorPlan, origin: Vector3, parent: I
 			anchor = WorldBuilder.cellCenter(origin, first.x, first.z),
 		}
 		world.rooms[id] = roomWorld
+		-- Dressing has its own stream so it never shifts the layout's rolls.
+		local decorRng = Rng.new(room.seed + 7919)
+		local calm = room.type ~= "combat" and room.type ~= "boss"
+		-- The boss room keeps an open well in its ceiling over the stair.
+		local hole: Decor.Hole? = if room.type == "boss" then { center = roomWorld.center, half = 6 } else nil
+		if hole then
+			Decor.lightWell(geometry, hole, look)
+		end
 		local floorColor = rng:pick(look.floor)
 		if room.type == "boss" then
 			floorColor = floorColor:Lerp(Color3.fromHex("5a3a2a"), 0.35)
@@ -394,6 +388,23 @@ function WorldBuilder.build(plan: FloorGen.FloorPlan, origin: Vector3, parent: I
 				builtEdges[pid] = true
 				buildEdge(world, c, d, plan.portals[pid], look)
 			end
+			-- This room's side of each of its walls.
+			for _, d in { { x = 1, z = 0 }, { x = -1, z = 0 }, { x = 0, z = 1 }, { x = 0, z = -1 } } do
+				if not cells[FloorGen.key(c.x + d.x, c.z + d.z)] then
+					local portal = plan.portals[FloorGen.portalId(c, d)]
+					Decor.wallSide(geometry, centre, d, portal ~= nil, room.type, decorRng, look)
+				end
+			end
+			Decor.ceiling(geometry, centre, look, hole)
+			if
+				not hole
+				or (Vector3.new(centre.X, 0, centre.Z) - Vector3.new(hole.center.X, 0, hole.center.Z)).Magnitude > hole.half + 4
+			then
+				Decor.chandelier(geometry, centre, decorRng)
+			end
+			if calm then
+				Decor.rug(geometry, centre, decorRng)
+			end
 			-- Lanterns stand near the corners; the cellar keeps many dead.
 			local corner = CELL / 2 - 5
 			for _, offset in
@@ -419,15 +430,26 @@ function WorldBuilder.build(plan: FloorGen.FloorPlan, origin: Vector3, parent: I
 						s *= 1.35
 					end
 					local at = centre + s
-					local pillar = part(
+					-- A square stone column with a plinth and a capital, up
+					-- to the ceiling joists.
+					part(
 						geometry,
 						"Pillar",
-						Vector3.new(H, 5, 5),
-						CFrame.new(at + Vector3.new(0, H / 2, 0)) * CFrame.Angles(0, 0, math.rad(90)),
+						Vector3.new(4, H, 4),
+						CFrame.new(at + Vector3.new(0, H / 2, 0)),
 						look.wall:Lerp(look.cap, 0.3),
-						Enum.Material.Slate
+						look.wallMaterial
 					)
-					pillar.Shape = Enum.PartType.Cylinder
+					for _, trim in { { y = 0.8, h = 1.6 }, { y = H - 2.6, h = 1.2 } } do
+						Decor.bit(
+							geometry,
+							"PillarTrim",
+							Vector3.new(5.2, trim.h, 5.2),
+							CFrame.new(at + Vector3.new(0, trim.y, 0)),
+							look.cap,
+							Enum.Material.Slate
+						)
+					end
 					table.insert(roomWorld.pillars, { position = at, radius = 2.5 })
 				end
 				if room.type == "combat" then
@@ -446,6 +468,14 @@ function WorldBuilder.build(plan: FloorGen.FloorPlan, origin: Vector3, parent: I
 		end
 		buildMotes(geometry, roomWorld.center, Vector3.new(maxP.X - minP.X + CELL - 6, H - 2, maxP.Z - minP.Z + CELL - 6), look.motes)
 	end
+	Decor.applyLighting(look)
+	-- RunDirector raises the stair after the boss falls; dress it once its
+	-- light is attached.
+	interact.ChildAdded:Connect(function(child)
+		if child.Name == "Stair" and child:IsA("BasePart") then
+			task.defer(Decor.dressStair, child)
+		end
+	end)
 	folder.Parent = parent
 	return world
 end

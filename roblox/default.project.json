@@ -29,37 +29,39 @@
         "Technology": "Future",
         "ClockTime": 0,
         "Brightness": 0,
-        "Ambient": [0.13, 0.12, 0.14],
-        "OutdoorAmbient": [0.06, 0.06, 0.08],
-        "EnvironmentDiffuseScale": 0.2,
-        "EnvironmentSpecularScale": 0.6,
+        "Ambient": [0.31, 0.33, 0.38],
+        "OutdoorAmbient": [0.23, 0.25, 0.29],
+        "EnvironmentDiffuseScale": 0.3,
+        "EnvironmentSpecularScale": 0.5,
+        "ExposureCompensation": 0.3,
         "GlobalShadows": true
       },
       "Atmosphere": {
         "$className": "Atmosphere",
         "$properties": {
-          "Density": 0.38,
+          "Density": 0.3,
           "Offset": 0,
-          "Color": [0.11, 0.09, 0.08],
-          "Decay": [0.05, 0.04, 0.04],
+          "Color": [0.106, 0.133, 0.169],
+          "Decay": [0.2, 0.22, 0.26],
           "Glare": 0,
-          "Haze": 1.4
+          "Haze": 0.8
         }
       },
       "Bloom": {
         "$className": "BloomEffect",
         "$properties": {
-          "Intensity": 0.9,
-          "Size": 28,
-          "Threshold": 0.92
+          "Intensity": 0.6,
+          "Size": 26,
+          "Threshold": 1.3
         }
       },
       "Grade": {
         "$className": "ColorCorrectionEffect",
         "$properties": {
-          "Saturation": -0.05,
-          "Contrast": 0.08,
-          "TintColor": [1.0, 0.97, 0.93]
+          "Saturation": 0,
+          "Contrast": 0.12,
+          "Brightness": 0.02,
+          "TintColor": [0.98, 0.99, 1.0]
         }
       }
     },

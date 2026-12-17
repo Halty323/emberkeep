@@ -1,24 +1,25 @@
 --!strict
--- Small helpers for building the interface in code: warm parchment on dark
--- wood, the palette of the Godot game's HUD slab.
+-- Small helpers for building the interface in code: warm parchment text on
+-- dark stone slabs edged in old brass, after the Godot game's HUD slab.
 
 local Players = game:GetService("Players")
 
 local Ui = {}
 
 Ui.colors = {
-	panel = Color3.fromHex("1c1612"),
-	panelEdge = Color3.fromHex("6b4f33"),
-	text = Color3.fromHex("f3e3c4"),
-	muted = Color3.fromHex("b8a586"),
-	warm = Color3.fromHex("ffbf73"),
-	gold = Color3.fromHex("ffd27a"),
+	panel = Color3.fromHex("1f1d1b"),
+	panelEdge = Color3.fromHex("8a7752"),
+	text = Color3.fromHex("f3e9d6"),
+	muted = Color3.fromHex("b3a68e"),
+	warm = Color3.fromHex("ffc27f"),
+	gold = Color3.fromHex("ffd47e"),
 	heart = Color3.fromHex("e8524a"),
 	heartEmpty = Color3.fromHex("4a2e2a"),
 	danger = Color3.fromHex("e0a18b"),
 }
 
-Ui.font = Enum.Font.FredokaOne
+-- Clean sans like the original's Open Sans, rather than a cartoon face.
+Ui.font = Enum.Font.GothamBold
 Ui.bodyFont = Enum.Font.Gotham
 
 function Ui.screen(name: string, order: number?): ScreenGui
@@ -57,6 +58,16 @@ function Ui.stroke(parent: Instance, color: Color3?, thickness: number?)
 	s.Thickness = thickness or 2
 	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	s.Parent = parent
+end
+
+-- A HUD slab: rounded stone with a brass edge, lit from above.
+function Ui.slab(parent: GuiObject, edge: Color3?)
+	Ui.corner(parent, 8)
+	Ui.stroke(parent, edge, 1.5)
+	local shade = Instance.new("UIGradient")
+	shade.Rotation = 90
+	shade.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(160, 155, 150))
+	shade.Parent = parent
 end
 
 function Ui.padding(parent: Instance, px: number)
@@ -107,8 +118,12 @@ function Ui.button(parent: Instance, text: string, color: Color3?, props: { [str
 	b.TextColor3 = Ui.colors.text
 	b.Text = text
 	b.Size = UDim2.fromOffset(220, 48)
-	Ui.corner(b, 10)
-	Ui.stroke(b, Ui.colors.warm, 2)
+	Ui.corner(b, 8)
+	Ui.stroke(b, Ui.colors.warm, 1.5)
+	local shade = Instance.new("UIGradient")
+	shade.Rotation = 90
+	shade.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(175, 165, 155))
+	shade.Parent = b
 	if props then
 		for k, v in props do
 			(b :: any)[k] = v

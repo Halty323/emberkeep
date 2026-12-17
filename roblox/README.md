@@ -66,6 +66,7 @@ downed teammate by standing near them for 3 seconds.
 - **Lanterns.** Foes standing in lit pools should take more damage. Snuffers should put lanterns out, and your spells should relight them.
 - **The Warden fight.** It has a lantern cone. In phase 2, shoot its lantern to stun it.
 - **Feel.** Is anything too dark, too fast, too slow or too punishing? The numbers are all in `src/shared/Config.luau`.
+- **Look.** Global light, fog, bloom and colour grade are in `default.project.json` (under `Lighting`). Each floor's colours, materials and ambient tint are in `src/shared/Floors.luau` (`look`), and ceilings, lanterns, furniture and other dressing are built in `src/server/Run/Decor.luau`.
 
 ## Publishing (real teleports)
 
