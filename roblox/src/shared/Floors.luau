@@ -4,6 +4,21 @@
 -- Cellar; the other floors get added here as they are ported.
 
 export type RosterEntry = { kind: string, weight: number, cap: number }
+export type Look = {
+	floor: { Color3 },
+	wall: Color3,
+	cap: Color3,
+	base: Color3,
+	motes: Color3,
+	lamp: Color3,
+	ambient: Color3, -- Lighting.Ambient while the floor is played
+	fog: Color3, -- Atmosphere colour
+	floorMaterial: Enum.Material,
+	wallMaterial: Enum.Material,
+	ceiling: Color3,
+	ceilingMaterial: Enum.Material,
+	beam: Color3, -- ceiling joists
+}
 export type Floor = {
 	id: string,
 	name: string,
@@ -11,18 +26,7 @@ export type Floor = {
 	arrival: { string },
 	boss: { kind: string, name: string, intro: { string } },
 	roster: { RosterEntry },
-	look: {
-		floor: { Color3 },
-		wall: Color3,
-		cap: Color3,
-		base: Color3,
-		motes: Color3,
-		lamp: Color3,
-		ambient: Color3,
-		fog: Color3,
-		floorMaterial: Enum.Material,
-		wallMaterial: Enum.Material,
-	},
+	look: Look,
 }
 export type RoomTemplate = {
 	id: string,
@@ -59,17 +63,24 @@ Floors.list = {
 			{ kind = "drip", weight = 1.4, cap = 3 },
 			{ kind = "shackled", weight = 0.7, cap = 1 },
 		},
+		-- Cool stone in shadow, warm pools under the lanterns, a plank
+		-- ceiling on heavy joists (content/floors.json: ceiling "wood").
+		-- Colours are a little lighter than Godot's because Roblox
+		-- materials darken the colour they are given.
 		look = {
-			floor = { hex("49433d"), hex("45413b"), hex("4d463e"), hex("413e39"), hex("50473e") },
-			wall = hex("394148"),
-			cap = hex("656358"),
-			base = hex("242d31"),
+			floor = { hex("57514a"), hex("524d47"), hex("5b544b"), hex("4e4a44"), hex("5e554b") },
+			wall = hex("5c6166"),
+			cap = hex("7a7466"),
+			base = hex("2f3539"),
 			motes = hex("efbc78"),
-			lamp = hex("ffbf73"),
-			ambient = hex("2a2a33"),
-			fog = hex("0b0d12"),
-			floorMaterial = Enum.Material.Cobblestone,
-			wallMaterial = Enum.Material.Brick,
+			lamp = hex("ffc68a"),
+			ambient = hex("4e5462"),
+			fog = hex("1b222b"),
+			floorMaterial = Enum.Material.Slate,
+			wallMaterial = Enum.Material.Cobblestone,
+			ceiling = hex("3a2e24"),
+			ceilingMaterial = Enum.Material.WoodPlanks,
+			beam = hex("4f3f2e"),
 		},
 	},
 } :: { Floor }

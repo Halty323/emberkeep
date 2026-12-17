@@ -12,6 +12,9 @@ local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Config = require(Shared.Config)
 local Net = require(Shared.Net)
 
+local Decor = require(script.Parent.Run.Decor)
+local Floors = require(Shared.Floors)
+local Rng = require(Shared.Rng)
 local Teleport = require(script.Parent.Teleport)
 
 local Lobby = {}
@@ -32,6 +35,7 @@ local hub: Model? = nil
 
 local PAD_RADIUS = 8
 local WARM = Color3.fromHex("ffbf73")
+local ROOF = 26 -- the hall's ceiling height
 
 local function part(parent: Instance, name: string, size: Vector3, cframe: CFrame, color: Color3, material: Enum.Material): Part
 	local p = Instance.new("Part")
@@ -63,23 +67,44 @@ local function cylinder(
 end
 
 local function lamp(parent: Instance, at: Vector3)
-	part(
-		parent,
-		"LampPost",
-		Vector3.new(0.8, 9, 0.8),
-		CFrame.new(at + Vector3.new(0, 4.5, 0)),
-		Color3.fromHex("2b241d"),
-		Enum.Material.Wood
-	)
-	local flame = part(parent, "LampFlame", Vector3.new(1.4, 1.8, 1.4), CFrame.new(at + Vector3.new(0, 9.8, 0)), WARM, Enum.Material.Neon)
+	Decor.lantern(parent, at, Floors.byId.cellar.look)
+	local flame = part(parent, "LampFlame", Vector3.new(1.1, 1.5, 1.1), CFrame.new(at + Vector3.new(0, 8.4, 0)), WARM, Enum.Material.Neon)
 	flame.Shape = Enum.PartType.Ball
 	flame.CanCollide = false
+	flame.CastShadow = false
 	local light = Instance.new("PointLight")
-	light.Color = WARM
-	light.Range = 26
+	light.Color = Color3.fromHex("ffc68a")
+	light.Range = 28
 	light.Brightness = 1.5
 	light.Shadows = true
 	light.Parent = flame
+end
+
+-- A plank roof on radial beams over the round hall, with candle rings.
+local function roof(model: Model)
+	local planks = cylinder(model, "Roof", 152, 2, Vector3.new(0, ROOF + 1, 0), Color3.fromHex("3a2e24"), Enum.Material.WoodPlanks)
+	planks.CastShadow = false
+	for i = 0, 11 do
+		local angle = i / 12 * math.pi * 2
+		local mid = Vector3.new(math.cos(angle) * 37, ROOF - 0.9, math.sin(angle) * 37)
+		local beam = part(
+			model,
+			"RoofBeam",
+			Vector3.new(1.6, 1.8, 72),
+			CFrame.lookAt(mid, Vector3.new(0, ROOF - 0.9, 0)),
+			Color3.fromHex("4f3f2e"),
+			Enum.Material.Wood
+		)
+		beam.CanCollide = false
+	end
+	local ring = cylinder(model, "RoofBoss", 10, 2.4, Vector3.new(0, ROOF - 1, 0), Color3.fromHex("2f251c"), Enum.Material.Wood)
+	ring.CanCollide = false
+	local rng = Rng.new("hearth-chandeliers")
+	for _, at in
+		{ Vector3.new(0, 0, 0), Vector3.new(-36, 0, -12), Vector3.new(36, 0, -12), Vector3.new(-30, 0, 34), Vector3.new(30, 0, 34) }
+	do
+		Decor.chandelier(model, at, rng, ROOF)
+	end
 end
 
 local function buildHub(): Model
@@ -88,19 +113,29 @@ local function buildHub(): Model
 	local floorWood = Color3.fromHex("5a3f2a")
 	cylinder(model, "Floor", 150, 2, Vector3.new(0, -1, 0), floorWood, Enum.Material.WoodPlanks)
 	cylinder(model, "Rug", 38, 0.2, Vector3.new(0, 0.1, 6), Color3.fromHex("7a2e24"), Enum.Material.Fabric)
-	-- A ring of stone wall with gaps for the view.
+	-- A ring of stone wall up to the roof.
 	for i = 0, 23 do
 		local angle = i / 24 * math.pi * 2
-		local at = Vector3.new(math.cos(angle) * 73, 7, math.sin(angle) * 73)
+		local at = Vector3.new(math.cos(angle) * 73, ROOF / 2, math.sin(angle) * 73)
 		part(
 			model,
 			"Wall",
-			Vector3.new(19.5, 14, 3),
-			CFrame.lookAt(at, Vector3.new(0, 7, 0)),
-			Color3.fromHex("4a4540"),
-			Enum.Material.Brick
+			Vector3.new(19.5, ROOF, 3),
+			CFrame.lookAt(at, Vector3.new(0, ROOF / 2, 0)),
+			Color3.fromHex("5c5852"),
+			Enum.Material.Cobblestone
+		)
+		local base = Vector3.new(math.cos(angle) * 71.6, 1, math.sin(angle) * 71.6)
+		part(
+			model,
+			"WallBase",
+			Vector3.new(19.5, 2, 1),
+			CFrame.lookAt(base, Vector3.new(0, 1, 0)),
+			Color3.fromHex("2f3539"),
+			Enum.Material.Slate
 		)
 	end
+	roof(model)
 	-- The hearth itself.
 	local hearthAt = Vector3.new(0, 0, 52)
 	part(
