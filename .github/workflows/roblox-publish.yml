@@ -1,0 +1,149 @@
+name: Roblox build and publish
+
+# Builds the Roblox place in roblox/ with Rojo on every change, and uploads it
+# to Roblox only when started by hand from the Actions tab.
+#
+# Needs two repository secrets (Settings > Secrets and variables > Actions):
+#   ROBLOX_API_KEY   Open Cloud API key owned by your user account, with the
+#                    universe:publish permission (and universe-places:write
+#                    for "save" runs), limited to the Emberkeep experience.
+#   ROBLOX_PLACE_ID  The start place's ID (the number in its roblox.com URL).
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'publish = live for players, save = new version without going live'
+        type: choice
+        options: [publish, save]
+        default: publish
+  push:
+    branches: [main]
+    paths:
+      - 'roblox/**'
+      - '.github/workflows/roblox-publish.yml'
+  pull_request:
+    paths:
+      - 'roblox/**'
+      - '.github/workflows/roblox-publish.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: roblox-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  ROJO_VERSION: 7.8.0
+  # SHA-256 of rojo-7.8.0-linux-x86_64.zip from the official v7.8.0 release.
+  ROJO_SHA256: a49c4ea3e0ec04eef8c15a3549e2b601ba4f9225b161729b163f291690931681
+
+jobs:
+  build:
+    name: Build Emberkeep.rbxl
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Rojo
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/rojo"
+          mkdir -p "$dir"
+          curl --fail --location --retry 3 --connect-timeout 30 --max-time 300 \
+            "https://github.com/rojo-rbx/rojo/releases/download/v${ROJO_VERSION}/rojo-${ROJO_VERSION}-linux-x86_64.zip" \
+            -o "$dir/rojo.zip"
+          echo "${ROJO_SHA256}  $dir/rojo.zip" | sha256sum --check
+          unzip -q "$dir/rojo.zip" -d "$dir"
+          chmod +x "$dir/rojo"
+          echo "$dir" >> "$GITHUB_PATH"
+      - name: Build the place
+        working-directory: roblox
+        run: |
+          mkdir -p build
+          rojo build default.project.json -o build/Emberkeep.rbxl
+          ls -l build/Emberkeep.rbxl
+      - name: Keep the place file
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Emberkeep-rbxl
+          path: roblox/build/Emberkeep.rbxl
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    name: Upload to Roblox (${{ inputs.mode }})
+    needs: build
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Get the built place
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: Emberkeep-rbxl
+      - name: Upload with Open Cloud
+        shell: bash
+        env:
+          ROBLOX_API_KEY: ${{ secrets.ROBLOX_API_KEY }}
+          ROBLOX_PLACE_ID: ${{ secrets.ROBLOX_PLACE_ID }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          set -euo pipefail
+          if [ -z "${ROBLOX_API_KEY}" ] || [ -z "${ROBLOX_PLACE_ID}" ]; then
+            echo "::error::Add the ROBLOX_API_KEY and ROBLOX_PLACE_ID repository secrets first."
+            exit 1
+          fi
+          case "${ROBLOX_PLACE_ID}" in
+            *[!0-9]*) echo "::error::ROBLOX_PLACE_ID must be only digits."; exit 1 ;;
+          esac
+          published=false
+          [ "${MODE}" = "publish" ] && published=true
+          request=$(jq -nc --argjson id "${ROBLOX_PLACE_ID}" --argjson pub "${published}" \
+            '{assetId: $id, assetType: "Place", published: $pub}')
+
+          # https://create.roblox.com/docs/cloud/guides/usage-place-publishing
+          status=$(curl --silent --show-error --retry 3 --max-time 300 \
+            -o response.json -w '%{http_code}' \
+            -X PATCH "https://apis.roblox.com/assets/v1/assets/${ROBLOX_PLACE_ID}" \
+            -H "x-api-key: ${ROBLOX_API_KEY}" \
+            --form-string "request=${request}" \
+            -F "fileContent=@Emberkeep.rbxl;type=application/octet-stream")
+          if [ "${status}" -ge 300 ]; then
+            echo "::error::Roblox answered HTTP ${status}"
+            cat response.json; echo
+            exit 1
+          fi
+          operation=$(jq -r '.path // empty' response.json)
+          if [ -z "${operation}" ]; then
+            echo "::error::Roblox gave no operation to follow"
+            cat response.json; echo
+            exit 1
+          fi
+
+          for attempt in $(seq 1 30); do
+            sleep 5
+            curl --silent --show-error --fail-with-body --retry 3 \
+              -H "x-api-key: ${ROBLOX_API_KEY}" \
+              "https://apis.roblox.com/assets/v1/${operation}" -o op.json
+            if [ "$(jq -r '.done // false' op.json)" = "true" ]; then
+              if jq -e '.error' op.json > /dev/null; then
+                echo "::error::Roblox rejected the place: $(jq -c '.error' op.json)"
+                exit 1
+              fi
+              revision=$(jq -r '.response.revisionId // .revisionId // "?"' op.json)
+              live=$(jq -r '.response.isPublished // .isPublished // "?"' op.json)
+              echo "Uploaded place ${ROBLOX_PLACE_ID}: revision ${revision}, published ${live}"
+              {
+                echo "### Emberkeep uploaded to Roblox"
+                echo "- Place: https://www.roblox.com/games/${ROBLOX_PLACE_ID}"
+                echo "- Mode: ${MODE} (revision ${revision}, published ${live})"
+              } >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          done
+          echo "::error::Roblox was still processing after 150 seconds. Check the place's version history in Studio."
+          exit 1

@@ -21,7 +21,6 @@ the Rojo plugin in Studio.
 ```sh
 git clone https://github.com/Halty323/emberkeep.git
 cd emberkeep
-git checkout claude/project-thread-lfzlyq   # until the PR is merged
 cd roblox
 rokit install                 # installs Rojo, Selene, StyLua and Lune at the pinned versions
 rojo build -o Emberkeep.rbxl  # builds the place file once
@@ -70,12 +69,58 @@ downed teammate by standing near them for 3 seconds.
 
 ## Publishing (real teleports)
 
-Teleports only work in a published game. Use **File > Publish to Roblox**.
-Then queue pads reserve a private server and teleport the party there, and
+Teleports only work in a published game. You can publish with **File > Publish
+to Roblox** in Studio, or from GitHub without Studio (below). Either way, queue
+pads then reserve a private server and teleport the party there, and
 the same place runs as a climb server. When the climb ends, the results screen
 sends players back to a public Hearth. Saving uses the DataStore
 `EmberkeepProfiles_v1` with a session lock, so a player cannot load in two
 servers at once.
+
+### Publish from GitHub Actions
+
+The workflow `.github/workflows/roblox-publish.yml` builds the place with Rojo on
+every change to `roblox/`. It uploads to Roblox only when you start it by hand,
+through the [Open Cloud place publishing API](https://create.roblox.com/docs/cloud/guides/usage-place-publishing).
+The API key lives in a GitHub secret, so it never appears in a chat or a commit.
+
+One-time setup:
+
+1. **Make the experience.** On [Creator Hub](https://create.roblox.com/dashboard/creations),
+   press **Create Experience**, or publish any place once from Studio. Open the
+   experience, then its start place, and copy the **place ID** (the number in the
+   place's roblox.com URL). The game uses one place, so you need no second place.
+2. **Make an API key.** Go to [Creator Hub > Open Cloud > API Keys](https://create.roblox.com/dashboard/credentials)
+   and press **Create API Key**. Create it under your own account, because a group
+   key cannot publish. Then set it up as follows:
+   - **Access Permissions:** add the **universe** system, pick the Emberkeep
+     experience, and tick **publish** (`universe:publish`). To use the "save" mode,
+     also add **universe-places** with **write** for the same experience.
+   - **Accepted IP Addresses:** add `0.0.0.0/0`. GitHub's runners have no fixed IP.
+   - **Expiration:** optional. If you set one, you will need to replace the secret when it ends.
+   Copy the key when it is shown. Roblox only shows it once.
+3. **Add two repository secrets.** In GitHub, go to **Settings > Secrets and
+   variables > Actions > New repository secret**. Add `ROBLOX_API_KEY` (the key)
+   and `ROBLOX_PLACE_ID` (the place ID).
+
+To publish, open **Actions > Roblox build and publish > Run workflow** and pick
+a mode. **publish** makes the build live for players. **save** adds a new
+version without making it live, so you can check it in Studio first. The run
+summary links to the place.
+
+The API does not upload `PartOperation`, `EditableImage`, `EditableMesh`,
+`SurfaceAppearance` or `BaseWrap` instances. This place builds its world from
+scripts, so that does not affect it today.
+
+These still need Creator Hub or Studio, because the API does not set them:
+
+- the game icon, thumbnails, description and genre
+- the maturity and compliance questionnaire, which is required before going public
+- the server size (Places > Configure Place). Parties are 1 to 4, and the lobby can hold more.
+- privacy (private, friends or public)
+- *(optional)* **Enable Studio Access to API Services**, so that you can test saving in Studio
+
+Live servers can use DataStores and reserved-server teleports with no extra setting.
 
 ## Layout
 
