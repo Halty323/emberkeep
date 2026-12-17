@@ -8,7 +8,7 @@ the repository is untouched.
 
 - **The Hearth.** A lobby where players gather. Two queue pads each start a climb for 1 to 4 players.
 - **Saved progression.** Level, Embers, titles and a discovery index are saved, and new relics join the pool as you level.
-- **One seeded floor of the Waking Cellar.** It has 7 rooms with a reliquary and a shop. It also has lanterns to relight, and six kinds of foes.
+- **Three seeded floors of the Waking Cellar,** each harder than the last. Each floor has 7 rooms with a reliquary and a shop. It also has lanterns to relight, and six kinds of foes.
 - **A boss.** The Hearth Warden ends the floor.
 - **Results.** A results screen shows XP, Embers, level-ups and unlocks.
 - **Third-person camera.** It sits over your shoulder, and **V** switches to first person.
@@ -163,7 +163,7 @@ rojo build -o Emberkeep.rbxl
 
 ## Not in this milestone
 
-- Floors 2 to 5, and their bosses. `Config.FLOORS_IN_BUILD` is 1, and the stairs after the Warden end the climb as a win.
+- The real floors 2 to 5 and their bosses. For now `Config.FLOORS_IN_BUILD` is 3: the stairs after the Warden lead to a new, harder seeded Cellar twice, and the third Warden's stairs end the climb as a win.
 - Secrets, chests, elites, Death's bargain and the dark store.
 - Real sounds. The sounds are placeholders, and real audio needs uploaded assets.
 - Monetization: the Lantern Pass, the cosmetics shop and daily rewards.

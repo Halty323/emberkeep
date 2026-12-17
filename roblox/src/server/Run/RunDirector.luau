@@ -176,6 +176,12 @@ local function placeCharacter(run, climber)
 	end
 end
 
+-- "Waking Cellar", then "Waking Cellar · Floor 2" once the climb goes deeper.
+local function floorTitle(run): string
+	local name = run.world.floor.name
+	return if run.floorNumber > 1 then `{name} · Floor {run.floorNumber}` else name
+end
+
 function RunDirector.addClimber(run, player: Player)
 	if run.climbers[player] then
 		return
@@ -197,7 +203,7 @@ function RunDirector.addClimber(run, player: Player)
 	Party.rebuild(climber)
 	offerBooks(run, climber)
 	local floor = run.world.floor
-	notify:FireClient(player, { title = floor.name, line = floor.epigraph, color = Color3.fromHex("ffd9a0"), kind = "floor" })
+	notify:FireClient(player, { title = floorTitle(run), line = floor.epigraph, color = Color3.fromHex("ffd9a0"), kind = "floor" })
 	if run.world.plan.twist then
 		for _, twist in Floors.twists do
 			if twist.id == run.world.plan.twist then
@@ -294,7 +300,14 @@ local function buildStair(run, room)
 	prompt.HoldDuration = 0.6
 	prompt.MaxActivationDistance = 12
 	prompt.RequiresLineOfSight = false
-	prompt.Parent = column
+	-- A prompt measures distance from its parent. The column's centre is far
+	-- overhead, out of reach, so the prompt sits on an attachment at chest
+	-- height instead.
+	local reach = Instance.new("Attachment")
+	reach.Name = "PromptPoint"
+	reach.Parent = column
+	reach.WorldPosition = at + Vector3.new(0, 3, 0)
+	prompt.Parent = reach
 	prompt.Triggered:Connect(function(player)
 		if not run.climbers[player] or run.phase ~= "play" then
 			return
@@ -435,8 +448,7 @@ local function buildFloor(run)
 		spawn.Parent = Workspace
 		run.spawn = spawn
 	end
-	local floor = run.world.floor
-	runState:SetAttribute("FloorName", floor.name)
+	runState:SetAttribute("FloorName", floorTitle(run))
 	runState:SetAttribute("FloorNumber", run.floorNumber)
 	runState:SetAttribute("Twist", plan.twist)
 	runState:SetAttribute("Seed", run.seed)
@@ -455,7 +467,10 @@ function RunDirector.nextFloor(run)
 		end
 		placeCharacter(run, climber)
 		local floor = run.world.floor
-		notify:FireClient(climber.player, { title = floor.name, line = floor.epigraph, color = Color3.fromHex("ffd9a0"), kind = "floor" })
+		notify:FireClient(
+			climber.player,
+			{ title = floorTitle(run), line = floor.epigraph, color = Color3.fromHex("ffd9a0"), kind = "floor" }
+		)
 	end
 end
 

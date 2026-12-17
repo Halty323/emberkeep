@@ -282,6 +282,26 @@ test("Forge rebuilds the same book from its id", function()
 	equal(Forge.lookup("not a book"), nil, "junk id")
 end)
 
+test("Forge numbers print cleanly (no 11.600000000000001)", function()
+	for seed = 1, 300 do
+		for _, book in Forge.starters(seed) do
+			check(#tostring(book.damage) <= 6, `seed {seed}: damage prints as {tostring(book.damage)}`)
+			check(#tostring(book.cooldown) <= 5, `seed {seed}: cooldown prints as {tostring(book.cooldown)}`)
+		end
+	end
+end)
+
+local Format = load("Format")
+
+test("Format.number trims and rounds", function()
+	equal(Format.number(11.600000000000001, 1), "11.6", "float noise")
+	equal(Format.number(12, 1), "12", "whole number")
+	equal(Format.number(0.43, 2), "0.43", "two places")
+	equal(Format.number(0.4, 2), "0.4", "trailing zero")
+	equal(Format.number(-0.01, 1), "0", "negative zero")
+	equal(Format.number(7.25, 0), "7", "no places")
+end)
+
 -- Relics, Stats, Reactions -------------------------------------------------------
 
 local Relics = load("Relics")
