@@ -183,7 +183,9 @@ local function softened(cost: number): number
 end
 
 local function snap(value: number, step: number): number
-	return math.floor(value / step + 0.5) * step
+	-- Divide by a whole number so 11.6 stays 11.6, not 11.600000000000001.
+	local per = math.floor(1 / step + 0.5)
+	return math.floor(value * per + 0.5) / per
 end
 
 local function addEffects(into: { [string]: number }, effects: { [string]: number })

@@ -5,6 +5,7 @@
 local Players = game:GetService("Players")
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local Format = require(Shared.Format)
 local Net = require(Shared.Net)
 
 local Sounds = require(script.Parent.Sounds)
@@ -86,7 +87,13 @@ local function card(parent: Instance, option, order: number, onPick: () -> ())
 	body.Font = Ui.bodyFont
 	body.TextYAlignment = Enum.TextYAlignment.Top
 	if option.damage then
-		Ui.text(b, `{option.damage} damage · every {option.cooldown}s`, 13, Ui.colors.muted, { LayoutOrder = 4 })
+		Ui.text(
+			b,
+			`{Format.number(option.damage, 1)} damage · every {Format.number(option.cooldown, 2)}s`,
+			13,
+			Ui.colors.muted,
+			{ LayoutOrder = 4 }
+		)
 	end
 	b.Activated:Connect(function()
 		Sounds.play("click", 0.5, 1)
