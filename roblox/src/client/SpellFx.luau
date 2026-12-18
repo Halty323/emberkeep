@@ -579,6 +579,27 @@ function SpellFx.start()
 						root.AssemblyLinearVelocity += fx.v
 					end
 				end
+			elseif fx.t == "seam" then
+				-- The Miner's Lantern: the hidden doorway glows through the
+				-- wall for its holder alone.
+				if fx.u == player.UserId then
+					local glow = basePart("SeamHint", Vector3.new(12, 13, 12), fx.c)
+					glow.Transparency = 1
+					glow.CFrame = CFrame.new(fx.p + Vector3.new(0, 4.5, 0))
+					local highlight = Instance.new("Highlight")
+					highlight.FillColor = fx.c
+					highlight.OutlineColor = fx.c
+					highlight.FillTransparency = 0.7
+					highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+					highlight.Adornee = glow
+					highlight.Parent = glow
+					TweenService:Create(
+						highlight,
+						TweenInfo.new(0.8, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+						{ FillTransparency = 0.95 }
+					):Play()
+					Debris:AddItem(glow, fx.d)
+				end
 			elseif fx.t == "hurt" then
 				CameraController.shake(0.35)
 				Sounds.play("hurt", 0.6, 1)

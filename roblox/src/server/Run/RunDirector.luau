@@ -24,6 +24,7 @@ local Rng = require(Shared.Rng)
 
 local Profiles = require(script.Parent.Parent.Profiles)
 local Teleport = require(script.Parent.Parent.Teleport)
+local Actives = require(script.Parent.Actives)
 local Foes = require(script.Parent.Foes)
 local Hazards = require(script.Parent.Hazards)
 local Loot = require(script.Parent.Loot)
@@ -508,8 +509,15 @@ local function buildFloor(run)
 	Hazards.build(run)
 	for id, room in run.world.rooms do
 		local kind = room.plan.type
-		if kind == "start" or kind == "treasure" or kind == "shop" or kind == "rest" then
+		if kind == "start" or kind == "treasure" or kind == "shop" or kind == "rest" or kind == "secret" then
 			run.roomState[id] = "cleared"
+		end
+		local chest = room.plan.chest
+		if chest then
+			local spot = WorldBuilder.chestSpot(run.world, room, Rng.derive("chest-spot", run.seed, run.floorNumber, id))
+			if spot then
+				Loot.chest(run, room, chest, spot)
+			end
 		end
 		if kind == "treasure" then
 			Loot.reliquary(run, room.anchor, 3, 1, `treasure:{run.floorNumber}`)
@@ -541,6 +549,7 @@ end
 
 function RunDirector.nextFloor(run)
 	run.floorNumber += 1
+	Actives.clearFloor(run)
 	Foes.clearAll(run)
 	Spells.clearAll(run)
 	Loot.clearAll(run)
@@ -749,6 +758,9 @@ function RunDirector.start(players: { Player }, seed: number, opts)
 		foes = {},
 		shots = {},
 		pickups = {},
+		items = {},
+		bombs = {},
+		moths = {},
 		waves = {},
 		lobs = {},
 		blockers = {},
@@ -772,6 +784,7 @@ function RunDirector.start(players: { Player }, seed: number, opts)
 		Builder = WorldBuilder,
 		Powers = Powers,
 		Relics = Powers,
+		Actives = Actives,
 	}
 	active = run
 	buildFloor(run)
@@ -793,6 +806,7 @@ function RunDirector.start(players: { Player }, seed: number, opts)
 			Foes.step(run, dt)
 			Hazards.step(run, dt)
 			Powers.step(run, dt)
+			Actives.step(run, dt)
 			if run.residue then
 				run.residue:step(dt)
 			end
@@ -852,6 +866,18 @@ function RunDirector.bindRemotes(onReturn: ((Player) -> ())?)
 			if run.phase == "play" then
 				Powers.onDash(run, climber, dir)
 			end
+		end
+	end)
+	Net.event("Act").OnServerEvent:Connect(function(player, what)
+		local run = active
+		local climber = run and run.climbers[player]
+		if not climber then
+			return
+		end
+		if what == "item" then
+			Actives.use(run, climber)
+		elseif what == "bomb" then
+			Actives.placeBomb(run, climber)
 		end
 	end)
 	Net.event("Choose").OnServerEvent:Connect(function(player, payload)

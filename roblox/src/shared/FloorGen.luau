@@ -10,17 +10,20 @@ local Floors = require(script.Parent.Floors)
 local Rng = require(script.Parent.Rng)
 
 export type Cell = { x: number, z: number }
-export type Portal = { id: string, cell: Cell, dir: Cell, a: string, b: string }
+export type Portal = { id: string, cell: Cell, dir: Cell, a: string, b: string, concealed: boolean? }
+export type Chest = { id: string, table: string, locked: boolean }
 export type Room = {
 	id: string,
 	template: string,
 	name: string,
 	cells: { Cell },
-	type: string, -- start, combat, treasure, shop, rest, boss
+	type: string, -- start, combat, treasure, shop, rest, boss, secret
 	depth: number,
 	portals: { string },
 	awardsRelic: boolean,
 	seed: number,
+	variant: string?, -- a secret room's: cache or gallery
+	chest: Chest?,
 }
 export type FloorPlan = {
 	seed: number,
@@ -133,7 +136,7 @@ local function placeRoom(plan: FloorPlan, template: Floors.RoomTemplate, shape: 
 	return room
 end
 
-local function addPortal(plan: FloorPlan, cell: Cell, dir: Cell): boolean
+local function addPortal(plan: FloorPlan, cell: Cell, dir: Cell, concealed: boolean?): boolean
 	local a = plan.owners[key(cell.x, cell.z)]
 	local b = plan.owners[key(cell.x + dir.x, cell.z + dir.z)]
 	if not a or not b or a == b then
@@ -143,7 +146,14 @@ local function addPortal(plan: FloorPlan, cell: Cell, dir: Cell): boolean
 	if plan.portals[id] then
 		return false
 	end
-	plan.portals[id] = { id = id, cell = { x = cell.x, z = cell.z }, dir = { x = dir.x, z = dir.z }, a = a, b = b }
+	plan.portals[id] = {
+		id = id,
+		cell = { x = cell.x, z = cell.z },
+		dir = { x = dir.x, z = dir.z },
+		a = a,
+		b = b,
+		concealed = if concealed then true else nil,
+	}
 	table.insert(plan.rooms[a].portals, id)
 	table.insert(plan.rooms[b].portals, id)
 	return true
@@ -420,6 +430,54 @@ local function fallback(seed: number, number: number): FloorPlan
 	return plan
 end
 
+-- One hidden room per floor, behind a cracked wall a bomb opens: a single
+-- cell off any room but the start or the boss's (floor_generator.gd
+-- add_secret_room). Half hold a cache, half a gallery of paintings.
+local function addSecretRoom(plan: FloorPlan)
+	local rng = Rng.derive("secret", plan.seed, plan.number)
+	local candidates: { { cell: Cell, dir: Cell } } = {}
+	for _, room in sortedRooms(plan) do
+		if room.type == "boss" or room.type == "start" then
+			continue
+		end
+		for _, edge in outline(room) do
+			local x, z = edge.cell.x + edge.dir.x, edge.cell.z + edge.dir.z
+			if math.abs(x) <= FloorGen.BOUNDS and math.abs(z) <= FloorGen.BOUNDS and not plan.owners[key(x, z)] then
+				table.insert(candidates, edge)
+			end
+		end
+	end
+	if #candidates == 0 then
+		return
+	end
+	local edge = rng:pick(candidates)
+	local host = plan.rooms[plan.owners[key(edge.cell.x, edge.cell.z)]]
+	local secret = placeRoom(
+		plan,
+		Floors.roomById.hearth_1x1,
+		{ { x = 0, z = 0 } },
+		{ x = edge.cell.x + edge.dir.x, z = edge.cell.z + edge.dir.z }
+	)
+	secret.type = "secret"
+	secret.variant = if rng:next() < 0.5 then "cache" else "gallery"
+	secret.depth = host.depth + 1
+	addPortal(plan, edge.cell, edge.dir, true)
+end
+
+FloorGen.CHEST_CHANCE = { treasure = 0.6, combat = 0.22 } :: { [string]: number }
+
+-- Chests: the cache's open one, and now and then a locked one that needs a key.
+local function addChests(plan: FloorPlan)
+	for _, room in sortedRooms(plan) do
+		local rng = Rng.derive("chest", plan.seed, plan.number, room.id)
+		if room.type == "secret" and room.variant == "cache" then
+			room.chest = { id = `{room.id}:c0`, table = "secret_cache", locked = false }
+		elseif rng:next() < (FloorGen.CHEST_CHANCE[room.type] or 0) then
+			room.chest = { id = `{room.id}:c0`, table = "locked_chest", locked = true }
+		end
+	end
+end
+
 function FloorGen.generate(seed: number, number: number): FloorPlan
 	local plan: FloorPlan? = nil
 	for try = 0, FloorGen.MAX_ATTEMPTS - 1 do
@@ -429,6 +487,8 @@ function FloorGen.generate(seed: number, number: number): FloorPlan
 		end
 	end
 	local result = plan or fallback(seed, number)
+	addSecretRoom(result)
+	addChests(result)
 	local twist = Floors.climb(seed).twists[number]
 	result.twist = if twist and twist ~= "" then twist else nil
 	return result
@@ -465,9 +525,25 @@ function FloorGen.validate(plan: FloorPlan): { string }
 	if counts.rest ~= 1 then
 		table.insert(problems, "there must be one rest hearth")
 	end
+	if (counts.secret or 0) > 1 then
+		table.insert(problems, "there can be at most one secret room")
+	end
 	for _, room in plan.rooms do
 		if room.type == "boss" and #room.portals ~= 1 then
 			table.insert(problems, "the boss room must have one doorway")
+		end
+		if room.type == "secret" then
+			local way = plan.portals[room.portals[1]]
+			if #room.portals ~= 1 or not way.concealed then
+				table.insert(problems, "the secret room must have one hidden doorway")
+			elseif plan.rooms[other(way, room.id)].type == "start" or plan.rooms[other(way, room.id)].type == "boss" then
+				table.insert(problems, "the secret room must not open off the start or the boss")
+			end
+		end
+	end
+	for id, portal in plan.portals do
+		if portal.concealed and plan.rooms[portal.a].type ~= "secret" and plan.rooms[portal.b].type ~= "secret" then
+			table.insert(problems, `hidden doorway {id} leads to no secret`)
 		end
 	end
 	for id, portal in plan.portals do

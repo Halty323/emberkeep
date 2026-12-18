@@ -961,6 +961,9 @@ function Foes.step(run, dt: number)
 			foe.healthGui.Enabled = false
 		end
 		local slow = if foe.chillUntil > now then math.clamp(1 - 0.22 * foe.chillPower, 0.3, 1) else 1
+		if (foe.slowUntil or 0) > now then
+			slow *= 1 - (foe.slowFactor or 0) -- the Winter Globe
+		end
 		if run.residue and not foe.def.flying then
 			slow *= math.min(1, run.residue:slowAt(foe.position) + (if foe.spec.wades then 1 else 0))
 		end

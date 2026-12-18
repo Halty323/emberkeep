@@ -27,6 +27,7 @@ Config.REKINDLE_RANGE = 9
 Config.WALK_SPEED = 18
 Config.START_HALF_HEARTS = 6
 Config.START_COINS = 4
+Config.START_BOMBS = 1 -- one bomb to find the first floor's secret with
 Config.HURT_GRACE = 1.0 -- seconds of invulnerability after a hit
 Config.DASH_SPEED = 85
 Config.DASH_TIME = 0.17

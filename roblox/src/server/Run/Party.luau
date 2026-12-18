@@ -48,6 +48,13 @@ export type Climber = {
 	spectating: boolean?,
 	kindleCooling: number?, -- a draughty floor cools kindle faster
 	lastHarm: string?,
+	keys: number,
+	bombs: number,
+	wards: number, -- kept between rooms, spent after relic shields
+	active: string?, -- the held item
+	activeWait: number, -- seconds until it is ready
+	kettleUntil: number,
+	shelterUntil: number,
 }
 
 local Party = {}
@@ -79,6 +86,13 @@ function Party.new(player: Player): Climber
 		pairings = {},
 		summary = { kills = 0, reactions = 0, crossReactions = 0, relights = 0, newDiscoveries = {} },
 		takenHere = {},
+		keys = 0,
+		bombs = Config.START_BOMBS,
+		wards = 0,
+		active = nil,
+		activeWait = 0,
+		kettleUntil = 0,
+		shelterUntil = 0,
 	}
 	Party.rebuild(climber)
 	return climber
@@ -130,6 +144,11 @@ function Party.publish(climber: Climber)
 	p:SetAttribute("BookElement", if book then book.element else "")
 	p:SetAttribute("BookCooldown", if book then Party.cooldown(climber) else 0.3)
 	p:SetAttribute("DashCooldown", Party.dashCooldown(climber))
+	p:SetAttribute("Keys", climber.keys)
+	p:SetAttribute("Bombs", climber.bombs)
+	p:SetAttribute("Wards", climber.wards)
+	p:SetAttribute("Active", climber.active or "")
+	p:SetAttribute("ActiveWait", math.ceil(climber.activeWait))
 end
 
 function Party.cooldown(climber: Climber): number
@@ -144,6 +163,9 @@ function Party.cooldown(climber: Climber): number
 	end
 	if ((climber :: any).frenzyUntil or 0) > now then
 		rate *= 2
+	end
+	if climber.kettleUntil > now then
+		rate *= 1.3 -- the Copper Kettle's boil
 	end
 	return book.cooldown / rate
 end
@@ -240,11 +262,16 @@ end
 
 -- Damage in half-hearts. Returns true if it landed.
 function Party.hurt(climber: Climber, amount: number, now: number, onDowned: (Climber) -> ()): boolean
-	if climber.downed or now < climber.graceUntil or now < climber.dashUntil then
+	if climber.downed or now < climber.graceUntil or now < climber.dashUntil or os.clock() < climber.shelterUntil then
 		return false
 	end
-	if climber.shieldLeft > 0 then
-		climber.shieldLeft -= 1
+	-- Relic shields refresh each fight and go first; wards are kept until spent.
+	if climber.shieldLeft > 0 or climber.wards > 0 then
+		if climber.shieldLeft > 0 then
+			climber.shieldLeft -= 1
+		else
+			climber.wards -= 1
+		end
 		climber.graceUntil = now + Config.HURT_GRACE * 0.6
 		notify:FireClient(climber.player, { title = "Blocked", line = "", color = Color3.fromHex("ffe0a0"), kind = "small" })
 		Party.publish(climber)
@@ -322,6 +349,11 @@ function Party.clear(player: Player)
 			"BookCooldown",
 			"DashCooldown",
 			"Orbitals",
+			"Keys",
+			"Bombs",
+			"Wards",
+			"Active",
+			"ActiveWait",
 		}
 	do
 		player:SetAttribute(name, nil)

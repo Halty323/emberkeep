@@ -1,7 +1,7 @@
 --!strict
 -- Remote events, made by the server and found by clients.
 --
--- Client to server: Cast, Dash, Choose, Lobby
+-- Client to server: Cast, Dash, Act (held item, bomb), Choose, Lobby
 -- Server to client: Spell, ShotEnd, Hits, Fx, Notify, Offer, Results,
 --                   Pickups, Profile
 
@@ -13,6 +13,7 @@ local Net = {}
 Net.NAMES = {
 	"Cast",
 	"Dash",
+	"Act",
 	"Choose",
 	"Lobby",
 	"Spell",

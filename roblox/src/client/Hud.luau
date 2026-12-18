@@ -12,6 +12,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared.Net)
+local Items = require(Shared.Items)
 local Relics = require(Shared.Relics)
 
 local Controls = require(script.Parent.Controls)
@@ -33,6 +34,11 @@ local kindleBar: Frame
 local kindleFill: Frame
 local bookLabel: TextLabel
 local relicRow: Frame
+local suppliesLabel: TextLabel
+local itemFrame: Frame
+local itemName: TextLabel
+local itemWait: TextLabel
+local itemKey: TextLabel
 local crosshair: Frame
 local bossFrame: Frame
 local bossName: TextLabel
@@ -125,6 +131,20 @@ local function refreshRun()
 	bookLabel.Text = if book == "" then "Choose a spellbook" else book
 	bookLabel.TextColor3 = player:GetAttribute("BookColor") or Ui.colors.text
 	refreshRelics()
+	local keys, bombs, wards = player:GetAttribute("Keys") or 0, player:GetAttribute("Bombs") or 0, player:GetAttribute("Wards") or 0
+	suppliesLabel.Text = `⚷ {keys}   ● {bombs} bomb{if bombs == 1 then "" else "s"}{if wards > 0
+		then `   ◇ {wards} ward{if wards == 1 then "" else "s"}`
+		else ""}`
+	local held = Items.activeById[player:GetAttribute("Active") or ""]
+	itemFrame.Visible = held ~= nil
+	if held then
+		local wait = player:GetAttribute("ActiveWait") or 0
+		itemName.Text = held.name
+		itemName.TextColor3 = held.color
+		itemWait.Text = if wait > 0 then `{wait}s` else "Ready"
+		itemWait.TextColor3 = if wait > 0 then Ui.colors.muted else Ui.colors.gold
+		itemKey.Text = if UserInputService.TouchEnabled then "ITEM" elseif UserInputService.GamepadEnabled then "RB" else "F"
+	end
 	local isDown = player:GetAttribute("Downed") == true
 	downed.Visible = isDown
 	downedFill.Size = UDim2.fromScale(player:GetAttribute("Rekindle") or 0, 1)
@@ -253,6 +273,26 @@ local function build()
 	bookLabel = Ui.text(slab, "", 18, Ui.colors.text, { LayoutOrder = 3, TextTruncate = Enum.TextTruncate.AtEnd })
 	relicRow =
 		Ui.frame(slab, { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 4, AutomaticSize = Enum.AutomaticSize.Y })
+	suppliesLabel = Ui.text(slab, "", 16, Ui.colors.muted, { LayoutOrder = 5, Size = UDim2.new(1, 0, 0, 20) })
+	itemFrame = Ui.frame(slab, { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 22), LayoutOrder = 6, Visible = false })
+	itemKey = Ui.text(itemFrame, "F", 14, Ui.colors.text, {
+		Size = UDim2.fromOffset(40, 20),
+		BackgroundTransparency = 0.3,
+		BackgroundColor3 = Color3.fromHex("3a2418"),
+		TextXAlignment = Enum.TextXAlignment.Center,
+	})
+	Ui.corner(itemKey, 4)
+	itemName = Ui.text(itemFrame, "", 17, Ui.colors.text, {
+		Position = UDim2.fromOffset(46, 0),
+		Size = UDim2.new(1, -110, 1, 0),
+		TextTruncate = Enum.TextTruncate.AtEnd,
+	})
+	itemWait = Ui.text(itemFrame, "", 15, Ui.colors.gold, {
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.fromScale(1, 0),
+		Size = UDim2.fromOffset(60, 22),
+		TextXAlignment = Enum.TextXAlignment.Right,
+	})
 	local grid = Instance.new("UIGridLayout")
 	grid.CellSize = UDim2.fromOffset(14, 16)
 	grid.CellPadding = UDim2.fromOffset(2, 2)
@@ -353,6 +393,10 @@ local function build()
 	local fire = touchButton(touchButtons, "FIRE", 110, UDim2.new(1, -110, 1, -150))
 	local dash = touchButton(touchButtons, "DASH", 76, UDim2.new(1, -230, 1, -90))
 	local view = touchButton(touchButtons, "VIEW", 56, UDim2.new(1, -60, 0, 140))
+	local item = touchButton(touchButtons, "ITEM", 64, UDim2.new(1, -60, 1, -260))
+	local bomb = touchButton(touchButtons, "BOMB", 56, UDim2.new(1, -150, 1, -250))
+	item.Activated:Connect(Controls.useItem)
+	bomb.Activated:Connect(Controls.bomb)
 	fire.InputBegan:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.Touch then
 			Controls.setFiring(true, true)
@@ -414,7 +458,25 @@ function Hud.start()
 	build()
 	Net.event("Notify").OnClientEvent:Connect(Hud.notify)
 	for _, name in
-		{ "InRun", "HP", "MaxHP", "Coins", "Kindle", "Sparks", "Downed", "Rekindle", "Shield", "Relics", "BookName", "BookColor" }
+		{
+			"InRun",
+			"HP",
+			"MaxHP",
+			"Coins",
+			"Kindle",
+			"Sparks",
+			"Downed",
+			"Rekindle",
+			"Shield",
+			"Relics",
+			"BookName",
+			"BookColor",
+			"Keys",
+			"Bombs",
+			"Wards",
+			"Active",
+			"ActiveWait",
+		}
 	do
 		player:GetAttributeChangedSignal(name):Connect(refreshRun)
 	end

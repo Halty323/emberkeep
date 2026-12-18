@@ -18,6 +18,8 @@ local Decor = require(script.Parent.Decor)
 export type Lantern = { id: number, position: Vector3, burning: boolean, flame: BasePart, light: PointLight }
 export type Prop = { id: number, part: BasePart, position: Vector3, radius: number, hp: number, room: string }
 export type Pillar = { position: Vector3, radius: number }
+export type Seam = { id: string, point: Vector3, parts: { BasePart }, revealed: boolean, rooms: { string } }
+export type Mount = { id: string, position: Vector3, normal: Vector3, canvas: BasePart }
 export type RoomWorld = {
 	id: string,
 	plan: FloorGen.Room,
@@ -28,6 +30,7 @@ export type RoomWorld = {
 	doors: { string },
 	center: Vector3,
 	anchor: Vector3, -- centre of the room's first cell
+	mounts: { Mount }, -- a gallery's paintings
 }
 export type World = {
 	folder: Model,
@@ -41,6 +44,7 @@ export type World = {
 	doors: { [string]: { part: BasePart, closed: boolean, open: CFrame, shut: CFrame } },
 	lanterns: { Lantern },
 	props: { [number]: Prop },
+	seams: { [string]: Seam }, -- hidden doorways, until a bomb opens them
 	startPosition: Vector3,
 }
 
@@ -223,6 +227,142 @@ local function buildEdge(world: World, cell: FloorGen.Cell, dir: FloorGen.Cell, 
 	door.CanCollide = false
 	door.Transparency = 1
 	world.doors[portal.id] = { part = door, closed = false, open = open, shut = shut }
+	if portal.concealed then
+		-- A hidden doorway: walled up like the rest, but the stones are a
+		-- little paler and cracked, for sharp eyes and the Miner's Lantern.
+		local fill = segment(0, Config.DOOR_WIDTH, Config.DOOR_HEIGHT, 0, "Seam")
+		fill.Color = look.wall:Lerp(Color3.fromHex("b8a890"), 0.12)
+		local parts: { BasePart } = { fill }
+		for i, crack in { { 0.35, -0.2, 0.5 }, { 0.6, 0.15, -0.6 }, { 0.2, 0.3, 0.3 } } do
+			for _, face in { -1, 1 } do
+				local along = crack[2] * Config.DOOR_WIDTH
+				local y = crack[1] * Config.DOOR_HEIGHT + 1.5
+				local offset = if alongX then Vector3.new(along, y, face * (T / 2 + 0.05)) else Vector3.new(face * (T / 2 + 0.05), y, along)
+				local line = part(
+					world.geometry,
+					"Crack",
+					if alongX then Vector3.new(3.2, 0.25, 0.1) else Vector3.new(0.1, 0.25, 3.2),
+					CFrame.new(edge + offset) * CFrame.Angles(if alongX then 0 else crack[3], 0, if alongX then crack[3] else 0),
+					Color3.fromHex("2a221c"),
+					Enum.Material.Slate
+				)
+				line.CanCollide = false
+				line.CanQuery = false
+				line.Name = `Crack{i}`
+				table.insert(parts, line)
+			end
+		end
+		world.seams[portal.id] = {
+			id = portal.id,
+			point = edge + Vector3.new(0, 2, 0),
+			parts = parts,
+			revealed = false,
+			rooms = { portal.a, portal.b },
+		}
+	end
+end
+
+-- A bomb breaks a hidden doorway open for good.
+function WorldBuilder.revealSeam(world: World, id: string): boolean
+	local seam = world.seams[id]
+	if not seam or seam.revealed then
+		return false
+	end
+	seam.revealed = true
+	for _, p in seam.parts do
+		p:Destroy()
+	end
+	return true
+end
+
+-- The hidden doorway in a room, if it is still hidden.
+function WorldBuilder.hiddenSeam(world: World, roomId: string): Seam?
+	for _, seam in world.seams do
+		if not seam.revealed and table.find(seam.rooms, roomId) then
+			return seam
+		end
+	end
+	return nil
+end
+
+-- A gallery's frames, one on each wall without a doorway. The paintings in
+-- them are filled in by the collection.
+local function buildGallery(world: World, room: RoomWorld, centre: Vector3, rng: Rng.Rng)
+	for _, d in { { x = 1, z = 0 }, { x = -1, z = 0 }, { x = 0, z = 1 }, { x = 0, z = -1 } } do
+		local first = room.plan.cells[1]
+		if world.plan.portals[FloorGen.portalId(first, d)] then
+			continue
+		end
+		local normal = Vector3.new(-d.x, 0, -d.z)
+		local face = centre - normal * (CELL / 2 - T / 2 - 0.3) + Vector3.new(0, 8.5, 0)
+		local look = CFrame.lookAt(face, face + normal)
+		local frame = part(world.geometry, "Frame", Vector3.new(11, 8, 0.5), look, Color3.fromHex("6b4a22"), Enum.Material.Wood)
+		frame.CanCollide = false
+		local canvas = part(
+			world.geometry,
+			"Canvas",
+			Vector3.new(9.6, 6.6, 0.2),
+			look * CFrame.new(0, 0, -0.3),
+			Color3.fromHSV(rng:next(), 0.25, 0.45),
+			Enum.Material.Fabric
+		)
+		canvas.CanCollide = false
+		local light = Instance.new("SpotLight")
+		light.Face = Enum.NormalId.Front
+		light.Angle = 70
+		light.Range = 12
+		light.Brightness = 1.2
+		light.Color = Color3.fromHex("ffe2b0")
+		light.Parent = canvas
+		table.insert(room.mounts, { id = `{room.id}:m{#room.mounts}`, position = face, normal = normal, canvas = canvas })
+	end
+end
+
+-- Where a chest can sit in a room: a spot near a cell's edge, clear of
+-- pillars and crates (floor_generator.gd CHEST_OFFSETS).
+local CHEST_OFFSETS = {
+	Vector3.new(0, 0, -4.2),
+	Vector3.new(0, 0, 4.2),
+	Vector3.new(-5.6, 0, 0),
+	Vector3.new(5.6, 0, 0),
+	Vector3.new(-5.4, 0, -3.9),
+	Vector3.new(5.4, 0, 3.9),
+	Vector3.new(-5.4, 0, 3.9),
+	Vector3.new(5.4, 0, -3.9),
+}
+function WorldBuilder.chestSpot(world: World, room: RoomWorld, rng: Rng.Rng): Vector3?
+	if room.plan.type == "secret" then
+		return room.center
+	end
+	local S = Config.STUDS_PER_METRE
+	local spots = {}
+	for _, c in room.plan.cells do
+		local centre = WorldBuilder.cellCenter(world.origin, c.x, c.z)
+		for _, offset in CHEST_OFFSETS do
+			local at = centre + offset * S
+			if not WorldBuilder.inside(world, room, at, 1.4 * S) then
+				continue
+			end
+			local clear = true
+			for _, pillar in room.pillars do
+				if (Vector3.new(pillar.position.X, at.Y, pillar.position.Z) - at).Magnitude < 2.2 * S then
+					clear = false
+				end
+			end
+			for _, prop in room.props do
+				if (Vector3.new(prop.position.X, at.Y, prop.position.Z) - at).Magnitude < 2.2 * S then
+					clear = false
+				end
+			end
+			if clear then
+				table.insert(spots, at)
+			end
+		end
+	end
+	if #spots == 0 then
+		return nil
+	end
+	return spots[rng:int(1, #spots)]
 end
 
 function WorldBuilder.setDoor(world: World, portalId: string, closed: boolean)
@@ -326,6 +466,7 @@ function WorldBuilder.build(plan: FloorGen.FloorPlan, origin: Vector3, parent: I
 		doors = {},
 		lanterns = {},
 		props = {},
+		seams = {},
 		startPosition = WorldBuilder.cellCenter(origin, 0, 0) + Vector3.new(0, 4, 0),
 	}
 	local deadShare = floor.deadLanterns + (if plan.twist == "dim" then 0.25 else 0)
@@ -352,6 +493,7 @@ function WorldBuilder.build(plan: FloorGen.FloorPlan, origin: Vector3, parent: I
 			doors = room.portals,
 			center = (minP + maxP) / 2,
 			anchor = WorldBuilder.cellCenter(origin, first.x, first.z),
+			mounts = {},
 		}
 		world.rooms[id] = roomWorld
 		-- Dressing has its own stream so it never shifts the layout's rolls.
@@ -392,7 +534,8 @@ function WorldBuilder.build(plan: FloorGen.FloorPlan, origin: Vector3, parent: I
 			for _, d in { { x = 1, z = 0 }, { x = -1, z = 0 }, { x = 0, z = 1 }, { x = 0, z = -1 } } do
 				if not cells[FloorGen.key(c.x + d.x, c.z + d.z)] then
 					local portal = plan.portals[FloorGen.portalId(c, d)]
-					Decor.wallSide(geometry, centre, d, portal ~= nil, room.type, decorRng, look)
+					local hidden = portal ~= nil and portal.concealed == true
+					Decor.wallSide(geometry, centre, d, portal ~= nil and not hidden, room.type, decorRng, look, hidden)
 				end
 			end
 			Decor.ceiling(geometry, centre, look, hole)
@@ -420,6 +563,7 @@ function WorldBuilder.build(plan: FloorGen.FloorPlan, origin: Vector3, parent: I
 						or room.type == "shop"
 						or room.type == "treasure"
 						or room.type == "rest"
+						or room.type == "secret"
 						or not rng:chance(deadShare)
 					table.insert(roomWorld.lanterns, buildLantern(world, geometry, centre + offset, burning, look.lamp))
 				end
@@ -469,6 +613,9 @@ function WorldBuilder.build(plan: FloorGen.FloorPlan, origin: Vector3, parent: I
 					end
 				end
 			end
+		end
+		if room.type == "secret" and room.variant == "gallery" then
+			buildGallery(world, roomWorld, roomWorld.anchor, decorRng)
 		end
 		buildMotes(geometry, roomWorld.center, Vector3.new(maxP.X - minP.X + CELL - 6, H - 2, maxP.Z - minP.Z + CELL - 6), look.motes)
 	end

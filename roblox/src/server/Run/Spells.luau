@@ -840,6 +840,14 @@ function Spells.strike(
 )
 	local scale, forcedCrit, critBonus = run.Powers.beforeHit(run, climber, foe, stats)
 	local damage = base * scale
+	-- The Copper Kettle's boil: harder hits, and every hit soaks.
+	if (climber.kettleUntil or 0) > os.clock() then
+		damage *= 1.35
+		if not table.find(elements, "tide") then
+			elements = table.clone(elements)
+			table.insert(elements, "tide")
+		end
+	end
 	local crit = false
 	if forcedCrit or run.rng:next() < (stats.crit or 0) + critBonus then
 		damage *= stats.crit_damage or 2

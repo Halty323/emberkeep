@@ -141,6 +141,7 @@ end)
 -- FloorGen ---------------------------------------------------------------------
 
 local FloorGen = load("FloorGen")
+local Items = load("Items")
 
 test("FloorGen builds valid floors for 500 seeds", function()
 	local fallbacks = 0
@@ -549,6 +550,104 @@ test("Progression.migrate repairs broken saves", function()
 	equal(type(repaired.discovered), "table", "fixes tables")
 	local lines = Progression.unlocksAt(3)
 	check(#lines > 0, "level 3 unlocks something")
+end)
+
+test("Secret rooms: most floors hide one, behind one hidden doorway", function()
+	local secrets, caches = 0, 0
+	for seed = 1, 300 do
+		for floor = 1, 5 do
+			local plan = FloorGen.generate(seed * 104729, floor)
+			local problems = FloorGen.validate(plan)
+			check(#problems == 0, `seed {seed} floor {floor}: {table.concat(problems, "; ")}`)
+			for _, room in plan.rooms do
+				if room.type == "secret" then
+					secrets += 1
+					check(room.variant == "cache" or room.variant == "gallery", "a secret is a cache or a gallery")
+					equal(#room.cells, 1, "a secret room is one cell")
+					if room.variant == "cache" then
+						caches += 1
+						check(room.chest and room.chest.table == "secret_cache" and not room.chest.locked, "a cache holds an open chest")
+					end
+				end
+			end
+		end
+	end
+	check(secrets > 1400, `secret rooms on most floors: {secrets} of 1500`)
+	check(caches > secrets * 0.4 and caches < secrets * 0.6, `about half are caches: {caches} of {secrets}`)
+end)
+
+test("Locked chests turn up in some fights and most reliquaries", function()
+	local counts = { combat = { 0, 0 }, treasure = { 0, 0 } }
+	for seed = 1, 300 do
+		local plan = FloorGen.generate(seed * 31, 2)
+		for _, room in plan.rooms do
+			local c = counts[room.type]
+			if c then
+				c[2] += 1
+				if room.chest then
+					c[1] += 1
+					check(room.chest.locked and room.chest.table == "locked_chest", "fights and reliquaries get locked chests")
+				end
+			end
+		end
+	end
+	local fight, treasure = counts.combat[1] / counts.combat[2], counts.treasure[1] / counts.treasure[2]
+	check(fight > 0.15 and fight < 0.3, `about 22% of fights: {fight}`)
+	check(treasure > 0.5 and treasure < 0.7, `about 60% of reliquaries: {treasure}`)
+end)
+
+test("Drop tables: deterministic, coins split, held items only from chests", function()
+	equal(#Items.coins(13), 2 + 3, "13 coins are two silver and three copper")
+	local a = Items.roll("locked_chest", Rng.new(42), 0, 0, nil, "chest")
+	local b = Items.roll("locked_chest", Rng.new(42), 0, 0, nil, "chest")
+	equal(#a, #b, "same stream, same drops")
+	for i = 1, #a do
+		equal(a[i].def, b[i].def, "same drop")
+	end
+	local heldFromChest, heldFromFoe = 0, 0
+	for seed = 1, 2000 do
+		for _, d in Items.roll("secret_cache", Rng.new(seed), 0, 0, nil, "chest") do
+			if d.active then
+				heldFromChest += 1
+				check(Items.activeById[d.active], "a real held item")
+			end
+		end
+		for _, d in Items.roll("secret_cache", Rng.new(seed), 0, 0, nil, "foe") do
+			if d.active then
+				heldFromFoe += 1
+			end
+		end
+		for _, d in Items.roll("enemy_common", Rng.new(seed), 3, 0.5) do
+			check(d.def and Items.pickups[d.def], `a real pickup: {tostring(d.def)}`)
+		end
+		local boss = Items.roll("boss", Rng.new(seed), 0, 0)
+		local coins = 0
+		for _, d in boss do
+			if d.def == "silver_coin" then
+				coins += 5
+			elseif d.def == "copper_coin" then
+				coins += 1
+			end
+		end
+		check(coins >= 3, "a boss pays at least three coins")
+	end
+	equal(heldFromFoe, 0, "a table alone never grants a held item")
+	check(heldFromChest > 300 and heldFromChest < 600, `about 22% of caches hold an item: {heldFromChest}`)
+	for _, item in Items.actives do
+		local skip = 0
+		for seed = 1, 200 do
+			for _, d in Items.roll("secret_cache", Rng.new(seed), 0, 0, item.id, "chest") do
+				if d.active == item.id then
+					skip += 1
+				end
+			end
+		end
+		equal(skip, 0, `never the item already in hand ({item.id})`)
+	end
+	equal(#Items.actives, 8, "eight held items")
+	for id, pickup in Items.pickups do
+		check(pickup.visual and pickup.kind, `pickup {id} is complete`)
+	end
 end)
 
 -- Report -------------------------------------------------------------------------

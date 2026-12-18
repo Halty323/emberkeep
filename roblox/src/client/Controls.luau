@@ -1,8 +1,10 @@
 --!strict
 -- Casting, dashing and switching view during a climb.
---   Mouse and keyboard: hold left click to cast, Shift or Q to dash, V for view.
---   Gamepad: right trigger casts, left shoulder dashes, Y switches view.
---   Touch: FIRE, DASH and VIEW buttons; swipe on the right to look.
+--   Mouse and keyboard: hold left click to cast, Shift or Q to dash, F to use
+--   your held item, B to light a bomb, V for view.
+--   Gamepad: right trigger casts, left shoulder dashes, right shoulder uses
+--   the item, d-pad down lights a bomb, Y switches view.
+--   Touch: FIRE, DASH, ITEM, BOMB and VIEW buttons; swipe on the right to look.
 -- The server checks every cast and dash; this side only asks, and moves you
 -- at once so a dash never waits for the network.
 
@@ -24,6 +26,7 @@ local Controls = {}
 local player = Players.LocalPlayer
 local castEvent = Net.event("Cast")
 local dashEvent = Net.event("Dash")
+local actEvent = Net.event("Act")
 
 local firing = false
 local nextCast = 0
@@ -89,6 +92,18 @@ function Controls.dash()
 	Sounds.play("dash", 0.4, 1.1)
 end
 
+function Controls.useItem()
+	if canAct() and (player:GetAttribute("Active") or "") ~= "" then
+		actEvent:FireServer("item")
+	end
+end
+
+function Controls.bomb()
+	if canAct() then
+		actEvent:FireServer("bomb")
+	end
+end
+
 function Controls.setFiring(on: boolean, assisted: boolean?)
 	firing = on
 	lastInputAssisted = assisted == true
@@ -144,6 +159,16 @@ function Controls.start()
 			Controls.dash()
 		end
 	end, Enum.KeyCode.LeftShift, Enum.KeyCode.Q, Enum.KeyCode.ButtonL1)
+	bind("EmberkeepItem", function(state)
+		if state == Enum.UserInputState.Begin then
+			Controls.useItem()
+		end
+	end, Enum.KeyCode.F, Enum.KeyCode.ButtonR1)
+	bind("EmberkeepBomb", function(state)
+		if state == Enum.UserInputState.Begin then
+			Controls.bomb()
+		end
+	end, Enum.KeyCode.B, Enum.KeyCode.DPadDown)
 	bind("EmberkeepView", function(state)
 		if state == Enum.UserInputState.Begin then
 			CameraController.toggleView()
