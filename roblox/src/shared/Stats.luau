@@ -66,8 +66,9 @@ function Stats.base(): Stats
 	}
 end
 
--- Stats from a relic inventory (ids, duplicates stack).
-function Stats.fromRelics(inventory: { string }): Stats
+-- Stats from a relic inventory (ids, duplicates stack), less any of
+-- Death's curses ({ stat, amount } pairs, amounts negative).
+function Stats.fromRelics(inventory: { string }, curses: { { stat: string, amount: number } }?): Stats
 	local stats = Stats.base()
 	for _, id in inventory do
 		local relic = Relics.byId[id]
@@ -77,6 +78,10 @@ function Stats.fromRelics(inventory: { string }): Stats
 			end
 		end
 	end
+	for _, curse in curses or {} do
+		stats[curse.stat] = (stats[curse.stat] or 0) + curse.amount
+	end
+	stats.dash_cd = math.max(-0.7, stats.dash_cd)
 	stats.max_hp = math.max(2, stats.max_hp)
 	stats.range = math.max(0.35, stats.range)
 	stats.damage = math.max(0.3, stats.damage)

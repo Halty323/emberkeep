@@ -368,7 +368,7 @@ end
 -- A climber's pick from an offer.
 function Loot.choose(run, climber, key: string, index: number)
 	local offer = climber.offers and climber.offers[key]
-	if not offer or climber.takenHere[key] then
+	if not offer or not offer.ids or climber.takenHere[key] then
 		return
 	end
 	local id = offer.ids[index]

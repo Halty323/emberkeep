@@ -17,7 +17,7 @@ export type Room = {
 	template: string,
 	name: string,
 	cells: { Cell },
-	type: string, -- start, combat, treasure, shop, rest, boss, secret
+	type: string, -- start, combat, treasure, shop, rest, boss, secret, dark
 	depth: number,
 	portals: { string },
 	awardsRelic: boolean,
@@ -303,6 +303,16 @@ local function assignRoles(plan: FloorPlan, rng: Rng.Rng): boolean
 			roleRng:pick(shops).type = "shop"
 		end
 	end
+	-- From the second floor up, Death keeps an altar a third of the time,
+	-- in the deepest room left that can hold it.
+	if plan.number > 1 and roleRng:chance(0.35) then
+		for _, room in rooms do
+			if room.type == "combat" and canHold(room, "dark") then
+				room.type = "dark"
+				break
+			end
+		end
+	end
 	-- One ordinary fight per floor also awards a relic (expedition balance).
 	local fights: { Room } = {}
 	for _, room in rooms do
@@ -524,6 +534,9 @@ function FloorGen.validate(plan: FloorPlan): { string }
 	end
 	if counts.rest ~= 1 then
 		table.insert(problems, "there must be one rest hearth")
+	end
+	if (counts.dark or 0) > 1 then
+		table.insert(problems, "there can be at most one altar")
 	end
 	if (counts.secret or 0) > 1 then
 		table.insert(problems, "there can be at most one secret room")

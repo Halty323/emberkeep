@@ -1,6 +1,7 @@
 --!nonstrict
 -- Choices that pause your hands but not the game: picking a spellbook at
--- the start, a relic at a reliquary, and the results screen at the end.
+-- the start, a relic at a reliquary, Death's bargain at a dark altar, and
+-- the results screen at the end.
 
 local Players = game:GetService("Players")
 
@@ -102,9 +103,61 @@ local function card(parent: Instance, option, order: number, onPick: () -> ())
 	return b
 end
 
+local DEATH = Color3.fromHex("cdb6ef")
+
+-- One of Death's offers: what you take, and the two ways to pay for it.
+local function bargainCard(parent: Instance, option, order: number, onPay: (string) -> ())
+	local f = Ui.frame(parent, { BackgroundColor3 = Color3.fromHex("1c1622"), Size = UDim2.fromOffset(260, 380), LayoutOrder = order })
+	Ui.corner(f, 12)
+	Ui.stroke(f, option.color or DEATH, 2)
+	Ui.padding(f, 12)
+	Ui.list(f, Enum.FillDirection.Vertical, 6)
+	local name =
+		Ui.text(f, option.name, 22, option.color or Ui.colors.text, { TextWrapped = true, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 1 })
+	name.TextYAlignment = Enum.TextYAlignment.Top
+	Ui.text(f, string.upper(option.tag or option.rarity or ""), 13, Ui.colors.muted, { LayoutOrder = 2 })
+	local body = Ui.text(f, option.description, 15, Ui.colors.text, { TextWrapped = true, Size = UDim2.new(1, 0, 0, 74), LayoutOrder = 3 })
+	body.Font = Ui.bodyFont
+	body.TextYAlignment = Enum.TextYAlignment.Top
+	for i, price in { { "curse", option.curse, "Pay with the curse" }, { "trial", option.trial, "Face the trial" } } do
+		local line = Ui.text(f, price[2], 13, DEATH, { TextWrapped = true, Size = UDim2.new(1, 0, 0, 52), LayoutOrder = 2 + i * 2 })
+		line.Font = Ui.bodyFont
+		line.TextYAlignment = Enum.TextYAlignment.Top
+		local pay = Ui.button(f, price[3], Color3.fromHex("3a2a3e"), { LayoutOrder = 3 + i * 2, Size = UDim2.new(1, 0, 0, 34) })
+		pay.TextSize = 16
+		pay.Activated:Connect(function()
+			Sounds.play("click", 0.5, 0.8)
+			onPay(price[1])
+		end)
+	end
+	return f
+end
+
 function Menus.offer(message)
 	if message.kind == "close" then
 		close()
+		return
+	end
+	if message.kind == "bargain" then
+		local _, panel = overlay(message.title or "Death's bargain")
+		local intro = Ui.text(
+			panel,
+			"Take one thing. A curse lasts the rest of the climb; a trial holds the curse back, if you win it.",
+			16,
+			DEATH,
+			{ TextXAlignment = Enum.TextXAlignment.Center, TextWrapped = true, Size = UDim2.new(1, 0, 0, 40), LayoutOrder = 2 }
+		)
+		intro.Font = Ui.bodyFont
+		local row = Ui.frame(panel, { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 380), LayoutOrder = 3 })
+		Ui.list(row, Enum.FillDirection.Horizontal, 12, Enum.HorizontalAlignment.Center)
+		for i, option in message.options do
+			bargainCard(row, option, i, function(price)
+				chooseEvent:FireServer({ kind = "bargain", key = message.key, index = i, price = price })
+				close()
+			end)
+		end
+		local leave = Ui.button(panel, "Walk away", Color3.fromHex("3a2a1e"), { LayoutOrder = 4 })
+		leave.Activated:Connect(close)
 		return
 	end
 	local _, panel = overlay(message.title or "Choose")

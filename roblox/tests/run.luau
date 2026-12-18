@@ -650,6 +650,68 @@ test("Drop tables: deterministic, coins split, held items only from chests", fun
 	end
 end)
 
+test("Death's altar: from the second floor, about a third of floors", function()
+	local altars, floors = 0, 0
+	for seed = 1, 400 do
+		for _, room in FloorGen.generate(seed * 13, 1).rooms do
+			check(room.type ~= "dark", "never on the first floor")
+		end
+		for floor = 2, 5 do
+			floors += 1
+			for _, room in FloorGen.generate(seed * 13, floor).rooms do
+				if room.type == "dark" then
+					altars += 1
+				end
+			end
+		end
+	end
+	local share = altars / floors
+	check(share > 0.25 and share < 0.4, `about 35% of floors: {share}`)
+end)
+
+test("Death's offers: three, priced by power, each with a curse and a trial", function()
+	local Death = load("Death")
+	local a = Death.offers(77, 2, "1,0", 123, {}, 10)
+	local b = Death.offers(77, 2, "1,0", 123, {}, 10)
+	equal(#a, 3, "three offers")
+	for i = 1, 3 do
+		equal(a[i].id, b[i].id, "the same climber gets the same offers")
+		equal(a[i].curse.id, b[i].curse.id, "and the same terms")
+	end
+	local books, curses, trials = 0, {}, {}
+	for user = 1, 600 do
+		local offers = Death.offers(5, 3, "2,1", user, {}, 20)
+		check(Relics.byId[offers[1].id].rarity == "dark", "the first is a dark relic")
+		check(Relics.byId[offers[3].id].rarity == "dark", "the third is a dark relic")
+		check(offers[1].id ~= offers[3].id, "two different dark relics")
+		if offers[2].kind == "book" then
+			books += 1
+			check(Forge.lookup(offers[2].id) ~= nil, "a dark-forged book that rebuilds")
+		end
+		for _, offer in offers do
+			check(offer.price >= 2 and offer.price <= 5, "power 2 to 5")
+			local weight = Death.CURSES[offer.curse.id].weight
+			local expected = Death.STEP * offer.price * weight
+			check(math.abs(offer.curse.amount - expected) < 0.001, "the curse weighs as much as the offer")
+			check(offer.curse.amount < 0, "a curse takes away")
+			curses[offer.curse.id] = true
+			trials[offer.trial] = true
+			check(Death.trialText(offer.trial) ~= "", "every trial has its words")
+		end
+	end
+	check(books > 260 and books < 400, `about 55% offer a book: {books}`)
+	for _, id in Death.CURSE_ORDER do
+		check(curses[id], `curse {id} turns up`)
+	end
+	for _, id in Death.TRIAL_ORDER do
+		check(trials[id], `trial {id} turns up`)
+	end
+	local cursed = Stats.fromRelics({}, Death.statChanges({ { id = "withering", amount = -0.3 }, { id = "heavy_chains", amount = -0.45 } }))
+	check(math.abs(cursed.damage - 0.7) < 1e-9, "Withering weakens spells")
+	check(cursed.dash_cd < 0, "Heavy Chains slows the dash")
+	equal(Death.curseText({ id = "slow_hand", amount = -0.18 }), "You cast 18% slower.", "curse words")
+end)
+
 -- Report -------------------------------------------------------------------------
 
 print(`{passed} passed, {failed} failed`)

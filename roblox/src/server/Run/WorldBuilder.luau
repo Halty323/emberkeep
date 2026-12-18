@@ -508,6 +508,9 @@ function WorldBuilder.build(plan: FloorGen.FloorPlan, origin: Vector3, parent: I
 		if room.type == "boss" then
 			floorColor = floorColor:Lerp(Color3.fromHex("5a3a2a"), 0.35)
 		end
+		if room.type == "dark" then
+			floorColor = floorColor:Lerp(Color3.fromHex("2a1a26"), 0.55)
+		end
 		for _, c in room.cells do
 			local centre = WorldBuilder.cellCenter(origin, c.x, c.z)
 			part(
@@ -559,12 +562,16 @@ function WorldBuilder.build(plan: FloorGen.FloorPlan, origin: Vector3, parent: I
 				}
 			do
 				if rng:chance(0.75) or #roomWorld.lanterns == 0 then
-					local burning = room.type == "start"
-						or room.type == "shop"
-						or room.type == "treasure"
-						or room.type == "rest"
-						or room.type == "secret"
-						or not rng:chance(deadShare)
+					-- Death keeps its room dark: every lantern there is cold.
+					local burning = room.type ~= "dark"
+						and (
+							room.type == "start"
+							or room.type == "shop"
+							or room.type == "treasure"
+							or room.type == "rest"
+							or room.type == "secret"
+							or not rng:chance(deadShare)
+						)
 					table.insert(roomWorld.lanterns, buildLantern(world, geometry, centre + offset, burning, look.lamp))
 				end
 			end

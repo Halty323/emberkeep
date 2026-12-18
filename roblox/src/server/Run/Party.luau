@@ -7,6 +7,7 @@
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Config = require(Shared.Config)
+local Death = require(Shared.Death)
 local Forge = require(Shared.Forge)
 local Relics = require(Shared.Relics)
 local Stats = require(Shared.Stats)
@@ -149,6 +150,11 @@ function Party.publish(climber: Climber)
 	p:SetAttribute("Wards", climber.wards)
 	p:SetAttribute("Active", climber.active or "")
 	p:SetAttribute("ActiveWait", math.ceil(climber.activeWait))
+	local curses = {}
+	for _, curse in (climber :: any).curses or {} do
+		table.insert(curses, `{Death.curseName(curse)}: {Death.curseText(curse)}`)
+	end
+	p:SetAttribute("Curses", table.concat(curses, "\n"))
 end
 
 function Party.cooldown(climber: Climber): number
@@ -177,7 +183,7 @@ end
 -- Recomputes stats from relics and applies walk speed.
 function Party.rebuild(climber: Climber)
 	local oldMax = climber.stats.max_hp
-	climber.stats = Stats.fromRelics(climber.relics)
+	climber.stats = Stats.fromRelics(climber.relics, Death.statChanges((climber :: any).curses))
 	if climber.stats.max_hp > oldMax then
 		climber.hp = math.min(climber.stats.max_hp, climber.hp + climber.stats.max_hp - oldMax)
 	end
@@ -261,7 +267,9 @@ function Party.gutter(climber: Climber)
 end
 
 -- Damage in half-hearts. Returns true if it landed.
-function Party.hurt(climber: Climber, amount: number, now: number, onDowned: (Climber) -> ()): boolean
+-- `onFall`, when given, may catch a fall (a trial of Death's): it returns
+-- true and the climber is not downed.
+function Party.hurt(climber: Climber, amount: number, now: number, onDowned: (Climber) -> (), onFall: ((Climber) -> boolean)?): boolean
 	if climber.downed or now < climber.graceUntil or now < climber.dashUntil or os.clock() < climber.shelterUntil then
 		return false
 	end
@@ -280,6 +288,10 @@ function Party.hurt(climber: Climber, amount: number, now: number, onDowned: (Cl
 	climber.hp = math.max(0, climber.hp - amount)
 	climber.graceUntil = now + Config.HURT_GRACE
 	Party.gutter(climber)
+	if climber.hp <= 0 and onFall and onFall(climber) then
+		Party.publish(climber)
+		return true
+	end
 	if climber.hp <= 0 then
 		climber.downed = true
 		climber.rekindle = 0
@@ -354,6 +366,8 @@ function Party.clear(player: Player)
 			"Wards",
 			"Active",
 			"ActiveWait",
+			"Curses",
+			"TrialLine",
 		}
 	do
 		player:SetAttribute(name, nil)

@@ -65,7 +65,7 @@ end
 local function hostileShots(run, at: Vector3, radius: number)
 	local out = {}
 	for _, shot in run.shots do
-		if shot.alive and not shot.friendly and flat(shot.position - at).Magnitude < radius then
+		if shot.alive and not shot.friendly and flat(shot.pos - at).Magnitude < radius then
 			table.insert(out, shot)
 		end
 	end

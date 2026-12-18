@@ -1284,6 +1284,26 @@ function Foes.clearAll(run)
 	run.boss = nil
 end
 
+-- Sent back into the dark: gone without a death, a drop or a credit.
+function Foes.banish(run, foe)
+	if not foe.alive then
+		return
+	end
+	foe.alive = false
+	foe.targetable = false
+	Spells.fx(run, { t = "burst", p = Foes.center(foe), c = Color3.fromHex("cdb6ef"), n = 8 })
+	if foe.model then
+		foe.model:Destroy()
+	end
+	if foe.cleanup then
+		for _, thing in foe.cleanup do
+			if typeof(thing) == "Instance" then
+				thing:Destroy()
+			end
+		end
+	end
+end
+
 -- Foes still holding a room shut (scenery does not).
 function Foes.aliveIn(run, room): number
 	local count = 0

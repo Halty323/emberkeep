@@ -13,7 +13,12 @@ What is in so far:
 - **All eight bosses,** one for each theme, each with its own rules: the Hearth Warden, the Sluice Mother, the Mosskeeper, the Chandler, the Hoarfrost Archivist, the Kilnmother, the Hour Keeper and the Last Light.
 - **What lies on the floor.** Water, wax, fire, ice, moss, glass and ink, plus spore and steam clouds, all reacting to your spells. Fire vents in the Kiln and pendulum blades in the Belfry.
 - **All twelve reactions,** including the ones the floor sets up (a foe in water is soaked, in wax waxed, on ice chilled).
-- **Rooms.** Each floor has fights, a boss, a rest room with a fire that mends a heart, and usually a reliquary and a shop.
+- **Rooms.** Each floor has fights, a boss, a rest room with a fire that mends a heart, and usually a reliquary and a shop. Most floors hide a secret room behind a cracked wall that a bomb opens (a cache or a gallery), and from floor 2 Death sometimes keeps an altar.
+- **All 80 relics,** with the 33 pairings, the 8 element resonances and every relic power (orbiting motes, echoes, meteors, thunder, the phoenix and the rest), plus the 9 dark relics only Death offers.
+- **Spellbooks with all 8 elements** and every form: the 9 flying patterns, rays, chain lightning and eruptions, with 14 traits.
+- **Pickups and chests.** Copper and silver coins, hearts, wards, keys, bombs and batteries from the game's drop tables. Locked chests take a key.
+- **The 8 held items,** found in chests: Pocket Hearth, Gale Bell, Ember Flask, Winter Globe, Copper Kettle, Moth Jar, Miner's Lantern and Bell Jar.
+- **Death's bargain.** Take a dark relic, a dark-forged spellbook or a precious relic, and pay with a curse or face one of five trials.
 - **Results.** A results screen shows XP, Embers, level-ups and unlocks.
 - **Third-person camera.** It sits over your shoulder, and **V** switches to first person.
 
@@ -60,8 +65,10 @@ downed teammate by standing near them for 3 seconds.
 | Aim / look | Mouse (locked to centre) | Right stick | Swipe the right side |
 | Cast (hold) | Left mouse | R2 | FIRE |
 | Dash (catches enemy embers as sparks) | Shift or Q | L1 | DASH |
+| Use held item | F | R1 | ITEM |
+| Light a bomb | B | D-pad down | BOMB |
 | First / third person | V | Y | VIEW |
-| Interact (reliquary, shop, stairs) | E | X | Tap the prompt |
+| Interact (reliquary, shop, chest, altar, stairs) | E | X | Tap the prompt |
 
 ### What to look for
 
@@ -70,6 +77,9 @@ downed teammate by standing near them for 3 seconds.
 - **Lanterns.** Foes standing in lit pools should take more damage. Snuffers should put lanterns out, and your spells should relight them.
 - **The bosses.** The Warden has a lantern cone; in phase 2 shoot its lantern. The Sluice Mother hides under her flood; keep to the lantern islands and use ice to pin her. Burn the Mosskeeper's moss, then wilt all three bulbs together. Get off the Chandler's wax before the wick catches. Burn the Archivist. Strike the Kilnmother while her door is open. Jump the Hour Keeper's hands. Relight lanterns to dim the Last Light.
 - **Floors.** Water should slow you and put out burning foes, fire on wax and moss should spread, lightning should run through pools, and glass should split your spells.
+- **Secrets.** Light a bomb (B) beside a wall with paler, cracked stones: it should open a hidden room. The Miner's Lantern shows where the seam is.
+- **Held items and chests.** Open chests (a key for locked ones), take a held item and use it with F. Each item should refuse when it would not help, and spend nothing.
+- **Death.** On floors 2 to 5, find the dark room. Try paying with a curse (the slab shows it in purple), and try each trial.
 - **Feel.** Is anything too dark, too fast, too slow or too punishing? The numbers are all in `src/shared/Config.luau`.
 - **Look.** Global light, fog, bloom and colour grade are in `default.project.json` (under `Lighting`). Each floor's colours, materials and ambient tint are in `src/shared/Floors.luau` (`look`), and ceilings, lanterns, furniture and other dressing are built in `src/server/Run/Decor.luau`.
 
@@ -138,8 +148,10 @@ roblox/
     Rng                  seeded FNV-1a + mulberry32 (same hash as the Godot game)
     Config               every tunable number
     Floors, FloorGen     floor data and the seeded room-graph generator
-    Forge                spellbooks: 9 flying patterns plus rays, 4 elements, traits
-    Relics, Stats        31 relics, 3 pairings, stat totals
+    Forge                spellbooks: 9 flying patterns, rays, lightning, eruptions, 8 elements, 14 traits
+    Relics, Stats        80 relics, 33 pairings, 8 resonances, stat totals
+    Items                pickups, the 8 held items and the drop tables
+    Death                Death's offers, curses and trials
     Reactions            all twelve reactions
     Progression          profile, XP curve, titles, unlocks, run rewards
     Foes, Net            every foe's numbers, remote events
@@ -148,7 +160,8 @@ roblox/
     Lobby, Teleport      the Hearth, queue pads, reserved servers
     Profiles             DataStore save with session locking
     Run/                 one climb: RunDirector, WorldBuilder, Party, Spells, Foes, Loot,
-                         Residue (what lies on the floor), Hazards (pools, vents, blades)
+                         Residue (what lies on the floor), Hazards (pools, vents, blades),
+                         Powers (relic powers), Actives (held items, bombs), Altar (Death)
     Run/Kinds/           how each foe behaves: Classic, Theme, Bosses
   src/client/            StarterPlayerScripts.Client
     CameraController     over-the-shoulder camera, first-person toggle
@@ -171,7 +184,7 @@ rojo build -o Emberkeep.rbxl
 
 ## Not in yet
 
-- The full relic list, held items, chests, secret rooms, Death's bargain and the dark store (next).
+- The paintings in galleries (their frames are in; the collection comes with the paintings).
 - Real sounds. The sounds are placeholders, and real audio needs uploaded assets.
 - Monetization: the Lantern Pass, the cosmetics shop and daily rewards.
 - Kindling heat levels.

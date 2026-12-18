@@ -25,6 +25,7 @@ local Rng = require(Shared.Rng)
 local Profiles = require(script.Parent.Parent.Profiles)
 local Teleport = require(script.Parent.Parent.Teleport)
 local Actives = require(script.Parent.Actives)
+local Altar = require(script.Parent.Altar)
 local Foes = require(script.Parent.Foes)
 local Hazards = require(script.Parent.Hazards)
 local Loot = require(script.Parent.Loot)
@@ -113,6 +114,8 @@ function RunDirector.hurtClimber(run, climber, amount: number, source: string)
 			if #run.climbersList > 1 then "Stand beside them to rekindle their light." else "",
 			Color3.fromHex("e0a18b")
 		)
+	end, function(c)
+		return Altar.catchFall(run, c)
 	end)
 	if not landed and climber.shieldLeft < shieldBefore then
 		Powers.onBlocked(run, climber)
@@ -291,6 +294,7 @@ local function beginFight(run, room, trigger)
 		runState:SetAttribute("BossName", boss.name)
 	end
 	Foes.spawnEncounter(run, room)
+	Altar.fightBegan(run, room)
 end
 
 local function buildStair(run, room)
@@ -349,6 +353,7 @@ local function clearRoom(run, room)
 	setRoomDoors(run, room, false)
 	Spells.clearAll(run)
 	Loot.roomCleared(run, room)
+	Altar.roomCleared(run, room)
 	if room.plan.type == "boss" then
 		Loot.reliquary(run, room.center + Vector3.new(0, 0, -12), 3, 2.5, `boss:{run.floorNumber}`)
 		buildStair(run, room)
@@ -509,7 +514,7 @@ local function buildFloor(run)
 	Hazards.build(run)
 	for id, room in run.world.rooms do
 		local kind = room.plan.type
-		if kind == "start" or kind == "treasure" or kind == "shop" or kind == "rest" or kind == "secret" then
+		if kind == "start" or kind == "treasure" or kind == "shop" or kind == "rest" or kind == "secret" or kind == "dark" then
 			run.roomState[id] = "cleared"
 		end
 		local chest = room.plan.chest
@@ -525,6 +530,8 @@ local function buildFloor(run)
 			Loot.shop(run, room)
 		elseif kind == "rest" then
 			buildRest(run, room)
+		elseif kind == "dark" then
+			Altar.build(run, room)
 		end
 	end
 	if not run.studio then
@@ -548,6 +555,7 @@ local function buildFloor(run)
 end
 
 function RunDirector.nextFloor(run)
+	Altar.leaveFloor(run)
 	run.floorNumber += 1
 	Actives.clearFloor(run)
 	Foes.clearAll(run)
@@ -785,6 +793,7 @@ function RunDirector.start(players: { Player }, seed: number, opts)
 		Powers = Powers,
 		Relics = Powers,
 		Actives = Actives,
+		Altar = Altar,
 	}
 	active = run
 	buildFloor(run)
@@ -807,6 +816,7 @@ function RunDirector.start(players: { Player }, seed: number, opts)
 			Hazards.step(run, dt)
 			Powers.step(run, dt)
 			Actives.step(run, dt)
+			Altar.step(run, dt)
 			if run.residue then
 				run.residue:step(dt)
 			end
@@ -865,6 +875,7 @@ function RunDirector.bindRemotes(onReturn: ((Player) -> ())?)
 			end
 			if run.phase == "play" then
 				Powers.onDash(run, climber, dir)
+				Altar.onDash(run, climber)
 			end
 		end
 	end)
@@ -893,6 +904,8 @@ function RunDirector.bindRemotes(onReturn: ((Player) -> ())?)
 			if book then
 				Party.setBook(climber, book)
 			end
+		elseif kind == "bargain" and type(key) == "string" and type(index) == "number" and type(payload.price) == "string" then
+			Altar.seal(run, climber, key, math.floor(index), payload.price)
 		elseif kind == "relic" and type(key) == "string" and type(index) == "number" then
 			Loot.choose(run, climber, key, math.floor(index))
 		elseif kind == "results" and run.phase == "results" and (key == "lobby" or key == "again") then

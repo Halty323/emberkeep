@@ -35,6 +35,8 @@ local kindleFill: Frame
 local bookLabel: TextLabel
 local relicRow: Frame
 local suppliesLabel: TextLabel
+local cursesLabel: TextLabel
+local trialLabel: TextLabel
 local itemFrame: Frame
 local itemName: TextLabel
 local itemWait: TextLabel
@@ -135,6 +137,12 @@ local function refreshRun()
 	suppliesLabel.Text = `⚷ {keys}   ● {bombs} bomb{if bombs == 1 then "" else "s"}{if wards > 0
 		then `   ◇ {wards} ward{if wards == 1 then "" else "s"}`
 		else ""}`
+	local curses = player:GetAttribute("Curses") or ""
+	cursesLabel.Text = curses
+	cursesLabel.Visible = curses ~= ""
+	local trial = player:GetAttribute("TrialLine") or ""
+	trialLabel.Text = trial
+	trialLabel.Visible = trial ~= ""
 	local held = Items.activeById[player:GetAttribute("Active") or ""]
 	itemFrame.Visible = held ~= nil
 	if held then
@@ -274,6 +282,22 @@ local function build()
 	relicRow =
 		Ui.frame(slab, { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 4, AutomaticSize = Enum.AutomaticSize.Y })
 	suppliesLabel = Ui.text(slab, "", 16, Ui.colors.muted, { LayoutOrder = 5, Size = UDim2.new(1, 0, 0, 20) })
+	cursesLabel = Ui.text(slab, "", 13, Color3.fromHex("cdb6ef"), {
+		LayoutOrder = 7,
+		TextWrapped = true,
+		AutomaticSize = Enum.AutomaticSize.Y,
+		Size = UDim2.new(1, 0, 0, 0),
+		Visible = false,
+	})
+	cursesLabel.Font = Ui.bodyFont
+	trialLabel = Ui.text(gui, "", 18, Color3.fromHex("cdb6ef"), {
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 104),
+		Size = UDim2.fromOffset(640, 24),
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextStrokeTransparency = 0.4,
+		Visible = false,
+	})
 	itemFrame = Ui.frame(slab, { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 22), LayoutOrder = 6, Visible = false })
 	itemKey = Ui.text(itemFrame, "F", 14, Ui.colors.text, {
 		Size = UDim2.fromOffset(40, 20),
@@ -476,6 +500,8 @@ function Hud.start()
 			"Wards",
 			"Active",
 			"ActiveWait",
+			"Curses",
+			"TrialLine",
 		}
 	do
 		player:GetAttributeChangedSignal(name):Connect(refreshRun)
