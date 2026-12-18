@@ -158,6 +158,11 @@ local function addShots(message)
 			bounce = message.b or 0,
 			returning = message.rt,
 			weave = message.wv,
+			accel = message.ac,
+			linger = message.lg,
+			grow = message.gr,
+			baseSpeed = message.sp,
+			baseSize = part.Size,
 			baseDir = dir,
 			owner = message.o,
 			color = if hostile then HOSTILE else message.c,
@@ -213,8 +218,19 @@ local function step(dt: number)
 			local b = v.baseDir
 			v.dir = Vector3.new(b.X * c - b.Z * s, b.Y, b.X * s + b.Z * c)
 		end
+		if v.accel then
+			v.speed = math.min(v.baseSpeed * 2, v.speed * (1 + 1.2 * dt))
+		end
+		if v.grow then
+			v.part.Size = v.baseSize * (1 + math.min(1, v.age / v.life))
+		end
+		if v.linger and not v.lingering and v.age >= v.life then
+			v.lingering = true
+			v.speed = 0
+			v.life = v.age + 2.5
+		end
 		local to = v.pos + v.dir * v.speed * dt
-		if wind then
+		if wind and not v.lingering then
 			to += wind * dt
 		end
 		if geometry then
@@ -466,7 +482,21 @@ function SpellFx.start()
 	Net.event("Spell").OnClientEvent:Connect(function(message)
 		if message.k == "ray" then
 			for _, seg in message.segs do
-				SpellFx.beam(seg[1], seg[2], message.c, message.w, 0.14)
+				if message.z then
+					-- Lightning: a jagged bolt.
+					local from = seg[1]
+					local steps = 6
+					for i = 1, steps do
+						local to = seg[1]:Lerp(seg[2], i / steps)
+						if i < steps then
+							to += Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * 2.2
+						end
+						SpellFx.beam(from, to, message.c, message.w, 0.18)
+						from = to
+					end
+				else
+					SpellFx.beam(seg[1], seg[2], message.c, message.w, 0.14)
+				end
 			end
 			if message.o == player.UserId then
 				Sounds.play("ray", 0.35, 1 + math.random() * 0.1)
@@ -518,6 +548,19 @@ function SpellFx.start()
 				if root and (root.Position - fx.p).Magnitude < 80 then
 					CameraController.shake(fx.m)
 				end
+			elseif fx.t == "rise" then
+				-- An eruption: a column bursts up from the floor.
+				local column = basePart("Rise", Vector3.new(1, fx.r * 2, fx.r * 2), fx.c)
+				column.Shape = Enum.PartType.Cylinder
+				column.Transparency = 0.25
+				column.CFrame = CFrame.new(fx.p + Vector3.new(0, 0.5, 0)) * CFrame.Angles(0, 0, math.rad(90))
+				TweenService:Create(column, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+					Size = Vector3.new(14, fx.r * 1.4, fx.r * 1.4),
+					CFrame = CFrame.new(fx.p + Vector3.new(0, 7, 0)) * CFrame.Angles(0, 0, math.rad(90)),
+					Transparency = 1,
+				}):Play()
+				Debris:AddItem(column, 0.4)
+				SpellFx.burst(fx.p + Vector3.new(0, 2, 0), fx.c, 12)
 			elseif fx.t == "wave" then
 				SpellFx.wave(fx.p, fx.s, fx.r, fx.c, fx.g, fx.n)
 			elseif fx.t == "cone" then

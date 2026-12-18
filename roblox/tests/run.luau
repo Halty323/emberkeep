@@ -332,7 +332,7 @@ test("Forge starters: four books, no shared element or pattern, one flies", func
 		for _, book in books do
 			check(not elements[book.element], `seed {seed}: element {book.element} repeats`)
 			elements[book.element] = true
-			if book.pattern == "ray" then
+			if book.kind ~= "projectile" then
 				rays += 1
 			else
 				check(not patterns[book.pattern], `seed {seed}: pattern {book.pattern} repeats`)
@@ -357,6 +357,41 @@ test("Forge rebuilds the same book from its id", function()
 	equal(b.element, a.element, "element")
 	equal(Forge.lookup("forged:999:1:1:0"), nil, "unknown version")
 	equal(Forge.lookup("not a book"), nil, "junk id")
+end)
+
+test("Forge version 2: every archetype, element and trait turns up, and suits", function()
+	local kinds, elements, traits = {}, {}, {}
+	for seed = 1, 400 do
+		for slot = 1, 8 do
+			local book = Forge.make(seed, slot, if slot > 4 then 1 else 0)
+			kinds[book.kind] = true
+			equal(book.id, Forge.idFor(seed, slot, if slot > 4 then 1 else 0), "a book's id names it")
+			elements[book.element] = true
+			for _, t in book.traits do
+				traits[t] = true
+			end
+			if book.kind ~= "projectile" then
+				local arch = Forge.ARCHETYPES[book.kind]
+				check(table.find(arch.elements, book.element), `{book.kind} with unsuited element {book.element}`)
+				for _, t in book.traits do
+					check(table.find(arch.traits, t), `{book.kind} with unsuited trait {t}`)
+				end
+			end
+		end
+	end
+	for _, k in { "projectile", "ray", "lightning", "eruption" } do
+		check(kinds[k], `no {k} books`)
+	end
+	equal(#Forge.ELEMENT_ORDER, 8, "eight elements")
+	for _, e in Forge.ELEMENT_ORDER do
+		check(elements[e], `element {e} never forged`)
+	end
+	equal(#Forge.TRAIT_ORDER, 14, "fourteen traits")
+	for _, t in Forge.TRAIT_ORDER do
+		check(traits[t], `trait {t} never forged`)
+	end
+	local old = Forge.lookup(Forge.idFor(4242, 1, 0, 1))
+	check(old and table.find({ "ember", "frost", "storm", "venom" }, old.element), "version 1 ids still rebuild with version 1 elements")
 end)
 
 test("Forge numbers print cleanly (no 11.600000000000001)", function()

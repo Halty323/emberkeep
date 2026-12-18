@@ -129,6 +129,12 @@ local function newShot(
 		bounce = if stats then math.floor(stats.bounce or 0) else 0,
 		homing = if stats then stats.homing or 0 else 0,
 		returning = stats ~= nil and (stats.returning or 0) > 0,
+		accel = stats ~= nil and (stats.accel or 0) > 0,
+		linger = stats ~= nil and (stats.linger or 0) > 0,
+		grow = stats ~= nil and (stats.grow or 0) > 0,
+		fork = stats ~= nil and (stats.fork or 0) > 0,
+		baseSpeed = speed,
+		baseRadius = radius,
 		hit = {},
 		color = color,
 		alive = true,
@@ -156,6 +162,9 @@ local function broadcastShots(kind: string, shots, extra)
 		h = first.homing,
 		b = first.bounce,
 		rt = first.returning,
+		ac = first.accel or nil,
+		lg = first.linger or nil,
+		gr = first.grow or nil,
 		shots = list,
 	}
 	if extra then
@@ -257,6 +266,7 @@ function Spells.fireProjectiles(run, climber, origin: Vector3, dir: Vector3, opt
 		local shot = newShot(run, climber, true, origin + v.offset, v.dir, speed, life, radius, damage, stats, climber.elements, color)
 		shot.weave = weave
 		shot.baseDir = shot.dir
+		shot.trail = book.trail
 		-- Crossfire: spells cast behind and beside you curve to foes and pierce one.
 		if v.rear and climber.pairings.crossfire then
 			shot.homing = math.max(shot.homing, 2)
@@ -376,6 +386,25 @@ end
 -- One cast's spells from a point: rays or a volley, whichever the book is.
 function Spells.release(run, climber, origin: Vector3, dir: Vector3, opts)
 	local book = climber.book
+	if book.kind == "lightning" or book.kind == "eruption" then
+		local stats = Stats.forSpell(climber.stats, book.effects)
+		local damage = spellDamage(climber, book, stats) * (if opts and opts.scale then opts.scale else 1)
+		local color = book.color
+		if opts and opts.tint then
+			color = color:Lerp(Color3.new(1, 1, 1), opts.tint)
+		end
+		local count = book.count + math.floor(stats.shots or 0)
+		for i = 0, count - 1 do
+			local t = if count > 1 then i / (count - 1) - 0.5 else 0
+			local d = yaw(dir, t * 0.35 * (count - 1))
+			if book.kind == "lightning" then
+				Spells.lightning(run, climber, origin, d, damage, stats, color)
+			else
+				Spells.eruption(run, climber, origin, d, damage, stats, color)
+			end
+		end
+		return
+	end
 	if book.kind == "ray" then
 		local stats = Stats.forSpell(climber.stats, book.effects)
 		local damage = spellDamage(climber, book, stats) * (if opts and opts.scale then opts.scale else 1)
@@ -402,6 +431,112 @@ function Spells.release(run, climber, origin: Vector3, dir: Vector3, opts)
 		return
 	end
 	Spells.fireProjectiles(run, climber, origin, dir, opts)
+end
+
+-- Lightning: strikes the nearest foe ahead at once.
+function Spells.lightning(run, climber, origin: Vector3, dir: Vector3, damage: number, stats, color: Color3)
+	local reach = 13 * S * stats.range
+	local best, bestScore = nil, math.huge
+	for _, foe in run.foes do
+		if foe.alive and foe.targetable and not foe.inert then
+			local to = run.Foes.center(foe) - origin
+			local d = to.Magnitude
+			if d < reach and d > 0.1 then
+				local ahead = to.Unit:Dot(dir)
+				if ahead > math.cos(math.rad(40)) and not Spells.wallHit(run, origin, run.Foes.center(foe)) then
+					local score = d * (2 - ahead)
+					if score < bestScore then
+						best, bestScore = foe, score
+					end
+				end
+			end
+		end
+	end
+	Spells.makeNoise(run, origin, 1.2)
+	local segs
+	if best then
+		local at = run.Foes.center(best)
+		segs = { { origin, at } }
+		Spells.strike(run, climber, best, damage, stats, climber.elements, (at - origin).Unit, at, "lightning", color)
+		if run.residue then
+			run.residue:shock(best.position, damage * 0.6, { [best.id] = true }, climber)
+		end
+	else
+		-- Nothing ahead: the bolt cracks into the floor where you aim.
+		local stop = origin + dir * reach * 0.5
+		local wall = Spells.wallHit(run, origin, stop)
+		if wall then
+			stop = wall.Position
+		end
+		segs = { { origin, stop } }
+	end
+	spellEvent:FireAllClients({ k = "ray", o = climber.player.UserId, c = color, w = 0.35 * stats.size, segs = segs, z = true })
+end
+
+-- An eruption: the floor bursts where you aim (beneath the nearest foe,
+-- seeking), and again a moment later, lingering.
+function Spells.eruption(run, climber, origin: Vector3, dir: Vector3, damage: number, stats, color: Color3)
+	local reach = 10 * S * stats.range
+	local flatDir = flat(dir)
+	local stop = origin + flatDir * reach
+	local wall = Spells.wallHit(run, origin, stop)
+	local at = if wall then wall.Position - flatDir * 2 else stop
+	-- Aim lower: an eruption rises where the aim meets the floor.
+	if dir.Y < -0.05 then
+		local down = (origin.Y - run.world.origin.Y) / -dir.Y
+		if down < (at - origin).Magnitude then
+			at = origin + dir * down
+		end
+	end
+	if (stats.homing or 0) > 0 then
+		local target = Spells.nearestFoe(run, at, 6 * S, {})
+		if target then
+			at = target.position
+		end
+	end
+	at = Vector3.new(at.X, run.world.origin.Y, at.Z)
+	local radius = 1.4 * S * math.sqrt(stats.size or 1) * (if (stats.grow or 0) > 0 then 1.35 else 1)
+	local function rise()
+		if not run.alive or run.phase ~= "play" then
+			return
+		end
+		Spells.fx(run, { t = "rise", p = at, r = radius, c = color })
+		Spells.makeNoise(run, at, 1.5)
+		for _, foe in table.clone(run.foes) do
+			if foe.alive and foe.targetable then
+				if Vector3.new(foe.position.X - at.X, 0, foe.position.Z - at.Z).Magnitude < radius + foe.radius then
+					Spells.strike(
+						run,
+						climber,
+						foe,
+						damage,
+						stats,
+						climber.elements,
+						Vector3.yAxis,
+						run.Foes.center(foe),
+						"eruption",
+						color
+					)
+				end
+			end
+		end
+		if run.residue then
+			run.lastIgniter = climber
+			run.residue:react(at, radius, stats)
+			local trail = climber.book and climber.book.trail
+			if not trail and climber.book then
+				trail = ({ wax = "wax", tide = "water" })[climber.book.element]
+			end
+			if trail then
+				run.residue:add(trail, at, radius * 0.7)
+			end
+		end
+	end
+	Spells.fx(run, { t = "warn", p = at, r = radius, d = 0.3, c = color })
+	task.delay(0.3, rise)
+	if (stats.linger or 0) > 0 then
+		task.delay(0.95, rise)
+	end
 end
 
 -- A ray: instant, stops at walls, pierces, glances off walls with ricochet.
@@ -942,6 +1077,26 @@ local function stepFriendly(run, shot, dt: number)
 		-- Moon Shard: spells weave from side to side as they fly.
 		shot.dir = yaw(shot.baseDir, math.sin(shot.age * 9) * 0.45)
 	end
+	-- Accelerating spells gather speed; growing ones swell.
+	if shot.accel then
+		shot.speed = math.min(shot.baseSpeed * 2, shot.speed * (1 + 1.2 * dt))
+	end
+	if shot.grow then
+		shot.radius = shot.baseRadius * (1 + math.min(1, shot.age / shot.life))
+	end
+	-- Wax, tide and frost books leave their residue along the flight.
+	if shot.trail and run.residue and not shot.child then
+		shot.trailTick = (shot.trailTick or 0) - dt
+		if shot.trailTick <= 0 then
+			shot.trailTick = 0.15
+			local ground = Vector3.new(shot.pos.X, run.world.origin.Y, shot.pos.Z)
+			if shot.trail == "ice" then
+				run.residue:freeze(ground, 0.4 * S)
+			else
+				run.residue:add(shot.trail, ground, 0.35 * S)
+			end
+		end
+	end
 	-- Candlemaker: wax drips along the spell's flight.
 	if shot.stats.candle and run.residue then
 		shot.drip = (shot.drip or 0) - dt
@@ -952,7 +1107,7 @@ local function stepFriendly(run, shot, dt: number)
 	end
 	local from = shot.pos
 	local to = from + shot.dir * shot.speed * dt
-	if run.wind then
+	if run.wind and not shot.lingering then
 		to += run.wind * dt
 	end
 	local wall = Spells.wallHit(run, from, to)
@@ -1035,6 +1190,37 @@ local function stepFriendly(run, shot, dt: number)
 	end
 	shot.age += dt
 	if shot.age >= shot.life * (if shot.returning then 1.8 else 1) then
+		-- Lingering spells stop and hang in the air as mines.
+		if shot.linger and not shot.lingering then
+			shot.lingering = true
+			shot.speed = 0
+			shot.life = shot.age + 2.5
+			return
+		end
+		-- Forking spells split in two at the end of their flight.
+		if shot.fork and not shot.child then
+			local list = {}
+			for _, angle in { -0.5, 0.5 } do
+				local child = newShot(
+					run,
+					shot.owner,
+					true,
+					shot.pos,
+					yaw(shot.dir, angle),
+					shot.baseSpeed,
+					0.45,
+					shot.radius * 0.8,
+					shot.damage * 0.6,
+					shot.stats,
+					shot.elements,
+					shot.color
+				)
+				child.child = true
+				child.hit = table.clone(shot.hit)
+				table.insert(list, child)
+			end
+			broadcastShots("p", list, { f = "shard" })
+		end
 		if (shot.stats.explosion or 0) > 0 and not shot.returning then
 			Spells.blast(run, shot.owner, shot.pos, math.min(3.5, shot.stats.explosion) * S, shot.damage * 0.5, nil)
 		end

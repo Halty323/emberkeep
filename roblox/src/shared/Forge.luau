@@ -5,8 +5,11 @@
 -- parts. Its id, "forged:<version>:<seed>:<slot>:<tier>", is all a server
 -- needs to rebuild it exactly.
 --
--- Milestone 1 scope (design doc): flying spells and rays, four elements
--- (ember, frost, storm, venom).
+-- Version 2 forges more than flying spells: rays, lightning and eruptions
+-- from the floor (ARCHETYPES), with all eight elements and fourteen traits.
+-- Every roll stays logical: an archetype only takes the elements and traits
+-- that make sense for it. Version 1 ids (four elements, nine traits) still
+-- rebuild exactly as before.
 
 local Rng = require(script.Parent.Rng)
 
@@ -15,7 +18,7 @@ export type Book = {
 	name: string,
 	description: string,
 	color: Color3,
-	kind: string, -- "projectile" or "ray"
+	kind: string, -- "projectile", "ray", "lightning" or "eruption"
 	pattern: string,
 	element: string,
 	traits: { string },
@@ -32,11 +35,13 @@ export type Book = {
 	form: string,
 	effects: { [string]: number },
 	tier: number,
+	trail: string?, -- residue a flying spell leaves behind it
 }
 
 local Forge = {}
 
-Forge.VERSION = 1
+Forge.VERSION = 2
+Forge.VERSIONS = { 1, 2 }
 Forge.PREFIX = "forged:"
 Forge.STARTERS = 4
 Forge.BUDGET = 34.0
@@ -89,6 +94,71 @@ Forge.RAY = {
 	traits = { "piercing", "ricochet", "chaining", "splitting", "volatile", "keen", "heavy", "kindled" },
 }
 
+-- Spells that do not fly (version 2): the elements that suit them, and
+-- the traits they take.
+Forge.ARCHETYPES = {
+	ray = {
+		count = 1,
+		spread = 0,
+		cooldown = { 0.34, 0.46 },
+		speed = { 72, 72 },
+		lands = 1.0,
+		elements = { "radiance", "frost", "ember", "glass", "tide", "venom" },
+		traits = { "piercing", "ricochet", "chaining", "splitting", "volatile", "keen", "heavy", "kindled" },
+	},
+	lightning = {
+		count = 1,
+		spread = 0,
+		cooldown = { 0.42, 0.56 },
+		speed = { 1, 1 },
+		lands = 1.1,
+		elements = { "storm", "radiance" },
+		traits = { "chaining", "volatile", "splitting", "keen", "heavy", "kindled" },
+	},
+	eruption = {
+		count = 1,
+		spread = 0,
+		cooldown = { 0.62, 0.8 },
+		speed = { 1, 1 },
+		lands = 1.15,
+		elements = { "ember", "frost", "storm", "venom", "radiance", "glass", "wax", "tide" },
+		traits = { "lingering", "growing", "chaining", "splitting", "keen", "heavy", "kindled", "seeking" },
+	},
+}
+Forge.ARCHETYPE_ORDER = { "ray", "lightning", "eruption" }
+Forge.ARCHETYPE_NOUNS = {
+	ray = { "Ray", "Beam", "Gaze", "Shaft" },
+	lightning = { "Thunderbolt", "Stormcall", "Smite", "Skybolt" },
+}
+-- An eruption is named for what rises: by element.
+Forge.RISING_NOUNS = {
+	ember = { "Pyre", "Firewell", "Flamespout" },
+	frost = { "Icespire", "Rimefang", "Frost Bloom" },
+	storm = { "Skyfall", "Thunderwell", "Stormroot" },
+	venom = { "Bogburst", "Mirebloom", "Fenwell" },
+	radiance = { "Pillar", "Dawnspire", "Sunwell" },
+	glass = { "Crystal Bloom", "Shardspring", "Prism Spire" },
+	wax = { "Wax Geyser", "Tallow Spout", "Candlewell" },
+	tide = { "Waterspout", "Wellspring", "Tidewell" },
+}
+Forge.ARCHETYPE_WORDS = {
+	ray = "instant rays",
+	lightning = "lightning at the nearest foe ahead",
+	eruption = "eruptions from the floor where you aim",
+}
+Forge.ARCHETYPE_PHRASES = {
+	eruption = {
+		lingering = "erupt a second time",
+		growing = "reach wider",
+		seeking = "rise beneath the nearest foe",
+		heavy = "throw foes back hard",
+	},
+	ray = { ricochet = "glance off walls" },
+	lightning = { chaining = "leap on to more foes" },
+}
+-- Elements that lay a trail of residue as they fly.
+Forge.TRAILS = { wax = "wax", tide = "water", frost = "ice" }
+
 type Element = { effects: { [string]: number }, colors: { string }, adjectives: { string }, cost: number, phrase: string }
 Forge.ELEMENTS = {
 	ember = {
@@ -119,8 +189,37 @@ Forge.ELEMENTS = {
 		cost = 0.92,
 		phrase = "that poison foes",
 	},
+	radiance = {
+		effects = { homing = 1.8 },
+		colors = { "ffe5b5", "fff0c8", "ffd890", "f8e0a8" },
+		adjectives = { "Dawn", "Gilded", "Radiant", "Hallowed" },
+		cost = 0.9,
+		phrase = "that seek out foes",
+	},
+	glass = {
+		effects = { split = 1 },
+		colors = { "b4e8ed", "c8f0f5", "a8e0e8", "d8f5f8" },
+		adjectives = { "Glass", "Prism", "Crystal", "Mirrored" },
+		cost = 0.85,
+		phrase = "that split when they strike",
+	},
+	wax = {
+		effects = { knockback = 0.6 },
+		colors = { "e7d2a8", "f0dcb0", "d8c098", "e8d8b8" },
+		adjectives = { "Waxen", "Tallow", "Dripping", "Molten" },
+		cost = 1.0,
+		phrase = "that leave wax where they fly",
+	},
+	tide = {
+		effects = { knockback = 1.2 },
+		colors = { "8fd0d8", "a0d8e0", "7fc0c8", "b0e0e8" },
+		adjectives = { "Tidal", "Drowned", "Brine", "Rain" },
+		cost = 1.0,
+		phrase = "that push foes back and leave water behind",
+	},
 } :: { [string]: Element }
-Forge.ELEMENT_ORDER = { "ember", "frost", "storm", "venom" }
+Forge.ELEMENT_ORDER = { "ember", "frost", "storm", "venom", "radiance", "glass", "wax", "tide" }
+local V1_ELEMENTS = { "ember", "frost", "storm", "venom" }
 
 type Trait = { effects: { [string]: number }, cost: number, phrase: string, unsuited: { string } }
 Forge.TRAITS = {
@@ -133,8 +232,29 @@ Forge.TRAITS = {
 	kindled = { effects = { kindled = 1 }, cost = 0.9, phrase = "grow fiercer with the kindle", unsuited = {} },
 	keen = { effects = { crit = 0.12, crit_damage = 0.5 }, cost = 0.9, phrase = "strike critically more often", unsuited = {} },
 	heavy = { effects = { knockback = 1.5, size = 0.3 }, cost = 0.95, phrase = "hit heavily", unsuited = {} },
+	waving = { effects = { wave = 1 }, cost = 0.95, phrase = "weave as they fly", unsuited = { "ring", "spiral" } },
+	accelerating = { effects = { accel = 1 }, cost = 0.95, phrase = "gather speed", unsuited = { "lob" } },
+	lingering = { effects = { linger = 1 }, cost = 0.9, phrase = "hang in the air as mines", unsuited = { "boomerang", "lance" } },
+	growing = { effects = { grow = 1 }, cost = 0.9, phrase = "swell as they travel", unsuited = {} },
+	forking = { effects = { fork = 1 }, cost = 0.85, phrase = "fork apart at the end of their flight", unsuited = { "boomerang" } },
 } :: { [string]: Trait }
-Forge.TRAIT_ORDER = { "piercing", "ricochet", "seeking", "splitting", "volatile", "chaining", "kindled", "keen", "heavy" }
+Forge.TRAIT_ORDER = {
+	"piercing",
+	"ricochet",
+	"seeking",
+	"waving",
+	"splitting",
+	"volatile",
+	"chaining",
+	"accelerating",
+	"lingering",
+	"growing",
+	"forking",
+	"kindled",
+	"keen",
+	"heavy",
+}
+local V1_TRAITS = { "piercing", "ricochet", "seeking", "splitting", "volatile", "chaining", "kindled", "keen", "heavy" }
 
 Forge.NOUNS = {
 	bolt = { "Wick", "Taper", "Glimmer", "Spark" },
@@ -165,6 +285,10 @@ Forge.ELEMENT_FORMS = {
 	frost = { "shard", "needle", "orb" },
 	storm = { "needle", "mote" },
 	venom = { "orb", "mote" },
+	radiance = { "orb", "comet" },
+	glass = { "shard", "disc" },
+	wax = { "orb", "comet" },
+	tide = { "orb", "disc" },
 }
 Forge.PATTERN_FORMS = {
 	bolt = { "orb", "shard", "needle", "comet", "mote" },
@@ -175,7 +299,7 @@ Forge.PATTERN_FORMS = {
 	spiral = { "mote", "orb", "shard" },
 	lance = { "needle", "shard" },
 	lob = { "orb", "comet" },
-	boomerang = { "orb" },
+	boomerang = { "orb", "disc" },
 }
 
 local function softened(cost: number): number
@@ -198,31 +322,41 @@ local function contains(list: { string }, value: string): boolean
 	return table.find(list, value) ~= nil
 end
 
-local function suitedElements(pattern: string): { string }
-	if pattern == "ray" then
-		return Forge.RAY.elements
+local function isArchetype(pattern: string): boolean
+	return pattern == "ray" or pattern == "lightning" or pattern == "eruption"
+end
+
+local function suitedElements(pattern: string, version: number): { string }
+	if version == 1 then
+		return if pattern == "ray" then Forge.RAY.elements else V1_ELEMENTS
+	end
+	if isArchetype(pattern) then
+		return Forge.ARCHETYPES[pattern].elements
 	end
 	return Forge.ELEMENT_ORDER
 end
 
-function Forge.idFor(seed: number, slot: number, tier: number?): string
-	return `{Forge.PREFIX}{Forge.VERSION}:{seed}:{slot}:{tier or 0}`
+function Forge.idFor(seed: number, slot: number, tier: number?, version: number?): string
+	return `{Forge.PREFIX}{version or Forge.VERSION}:{seed}:{slot}:{tier or 0}`
 end
 
 -- A seed's four starters: each slot is a flying pattern or a ray (two
 -- rays may meet, in different elements), no two share a pattern or an
 -- element, and there is always at least one flying book.
-function Forge.starterPlan(seed: number): { { string } }
-	local order = Rng.derive("forge-order", Forge.VERSION, seed)
+function Forge.starterPlan(seed: number, version: number?): { { string } }
+	local v = version or Forge.VERSION
+	local order = Rng.derive("forge-order", v, seed)
 	local patterns = order:shuffle(table.clone(Forge.PATTERN_ORDER))
-	local elements = order:shuffle(table.clone(Forge.ELEMENT_ORDER))
+	local elements = order:shuffle(table.clone(if v == 1 then V1_ELEMENTS else Forge.ELEMENT_ORDER))
+	local archetypes = order:shuffle(table.clone(Forge.ARCHETYPE_ORDER))
 	local picked: { string } = {}
 	local rays = 0
 	for slot = 1, Forge.STARTERS do
 		local ray = order:chance(0.3) and rays < 2 and slot < Forge.STARTERS
 		if ray then
 			rays += 1
-			table.insert(picked, "ray")
+			-- Version 2: the spells that do not fly, no two alike.
+			table.insert(picked, if v == 1 then "ray" else table.remove(archetypes, 1) :: string)
 		else
 			table.insert(picked, table.remove(patterns, 1) :: string)
 		end
@@ -230,7 +364,7 @@ function Forge.starterPlan(seed: number): { { string } }
 	-- Rays choose their element first: they take fewer.
 	local slots = { 1, 2, 3, 4 }
 	table.sort(slots, function(a, b)
-		local sa, sb = #suitedElements(picked[a]), #suitedElements(picked[b])
+		local sa, sb = #suitedElements(picked[a], v), #suitedElements(picked[b], v)
 		if sa ~= sb then
 			return sa < sb
 		end
@@ -241,31 +375,37 @@ function Forge.starterPlan(seed: number): { { string } }
 	for _, slot in slots do
 		local element: string? = nil
 		for _, candidate in elements do
-			if not used[candidate] and contains(suitedElements(picked[slot]), candidate) then
+			if not used[candidate] and contains(suitedElements(picked[slot], v), candidate) then
 				element = candidate
 				break
 			end
 		end
-		local chosen = element or suitedElements(picked[slot])[1]
+		local chosen = element or suitedElements(picked[slot], v)[1]
 		used[chosen] = true
 		plan[slot] = { picked[slot], chosen }
 	end
 	return plan
 end
 
-function Forge.make(seed: number, slot: number, tier: number): Book
-	local gen = Rng.derive("forge", Forge.VERSION, seed, slot, tier)
+function Forge.make(seed: number, slot: number, tier: number, version: number?): Book
+	local v = version or Forge.VERSION
+	local gen = Rng.derive("forge", v, seed, slot, tier)
 	local patternId: string
 	local elementId: string
 	if tier == 0 and slot >= 1 and slot <= Forge.STARTERS then
-		local plan = Forge.starterPlan(seed)[slot]
+		local plan = Forge.starterPlan(seed, v)[slot]
 		patternId, elementId = plan[1], plan[2]
 	else
-		patternId = if gen:chance(0.3) then "ray" else gen:pick(Forge.PATTERN_ORDER)
-		elementId = gen:pick(suitedElements(patternId))
+		if gen:chance(0.3) then
+			patternId = if v == 1 then "ray" else gen:pick(Forge.ARCHETYPE_ORDER)
+		else
+			patternId = gen:pick(Forge.PATTERN_ORDER)
+		end
+		elementId = gen:pick(suitedElements(patternId, v))
 	end
-	local isRay = patternId == "ray"
-	local pattern: Pattern = if isRay then Forge.RAY :: any else Forge.PATTERNS[patternId]
+	local isRay = isArchetype(patternId)
+	local archetype = if v == 1 then Forge.RAY else Forge.ARCHETYPES[patternId]
+	local pattern: Pattern = if isRay then archetype :: any else Forge.PATTERNS[patternId]
 	local element = Forge.ELEMENTS[elementId]
 	local effects: { [string]: number } = {}
 	if pattern.effects then
@@ -274,9 +414,9 @@ function Forge.make(seed: number, slot: number, tier: number): Book
 	addEffects(effects, element.effects)
 	local cost = softened(element.cost)
 	local pool: { string } = {}
-	for _, traitId in Forge.TRAIT_ORDER do
+	for _, traitId in (if v == 1 then V1_TRAITS else Forge.TRAIT_ORDER) do
 		local trait = Forge.TRAITS[traitId]
-		local suits = if isRay then contains(Forge.RAY.traits, traitId) else not contains(trait.unsuited, patternId)
+		local suits = if isRay then contains(archetype.traits, traitId) else not contains(trait.unsuited, patternId)
 		if suits then
 			table.insert(pool, traitId)
 		end
@@ -299,7 +439,8 @@ function Forge.make(seed: number, slot: number, tier: number): Book
 		table.insert(chosen, traitId)
 		addEffects(effects, trait.effects)
 		cost *= softened(trait.cost)
-		table.insert(phrases, if isRay and traitId == "ricochet" then "glance off walls" else trait.phrase)
+		local own = Forge.ARCHETYPE_PHRASES[patternId]
+		table.insert(phrases, if isRay and own and own[traitId] then own[traitId] else trait.phrase)
 	end
 	local count = pattern.count + gen:int(0, pattern.extraCount or 0)
 	local cooldown = snap(gen:float(pattern.cooldown[1], pattern.cooldown[2]), 0.01)
@@ -310,9 +451,12 @@ function Forge.make(seed: number, slot: number, tier: number): Book
 		lands += (1 - lands) * 0.6
 	end
 	local damage = snap(math.max(1, budget * cooldown / (count * burst * lands) * cost), 0.1)
-	local h, s, v = Color3.fromHex(gen:pick(element.colors)):ToHSV()
-	local color = Color3.fromHSV((h + gen:float(-0.03, 0.03)) % 1, s, v)
-	local noun = gen:pick(Forge.NOUNS[patternId])
+	local hue, sat, value = Color3.fromHex(gen:pick(element.colors)):ToHSV()
+	local color = Color3.fromHSV((hue + gen:float(-0.03, 0.03)) % 1, sat, value)
+	local noun = if patternId == "eruption"
+		then gen:pick(Forge.RISING_NOUNS[elementId])
+		elseif isRay then gen:pick(Forge.ARCHETYPE_NOUNS[patternId])
+		else gen:pick(Forge.NOUNS[patternId])
 	local title = `{gen:pick(element.adjectives)} {noun}`
 	local form: string = "beam"
 	if not isRay then
@@ -324,7 +468,8 @@ function Forge.make(seed: number, slot: number, tier: number): Book
 		end
 		form = if #suited > 0 then gen:pick(suited) else Forge.PATTERN_FORMS[patternId][1]
 	end
-	local line = `Casts {Forge.PATTERN_WORDS[patternId]} {element.phrase}`
+	local words = if isRay then Forge.ARCHETYPE_WORDS[patternId] else Forge.PATTERN_WORDS[patternId]
+	local line = `Casts {words} {element.phrase}`
 	local description
 	if #phrases == 0 then
 		description = line .. "."
@@ -334,11 +479,11 @@ function Forge.make(seed: number, slot: number, tier: number): Book
 		description = `{line}. They {table.concat(phrases, ", ", 1, #phrases - 1)} and {phrases[#phrases]}.`
 	end
 	return {
-		id = Forge.idFor(seed, slot, tier),
+		id = Forge.idFor(seed, slot, tier, v),
 		name = title,
 		description = description,
 		color = color,
-		kind = if isRay then "ray" else "projectile",
+		kind = if isRay then patternId else "projectile",
 		pattern = patternId,
 		element = elementId,
 		traits = chosen,
@@ -355,6 +500,7 @@ function Forge.make(seed: number, slot: number, tier: number): Book
 		form = form,
 		effects = effects,
 		tier = tier,
+		trail = if isRay or v == 1 then nil else Forge.TRAILS[elementId],
 	}
 end
 
@@ -366,10 +512,10 @@ function Forge.lookup(id: string): Book?
 		return cache[id]
 	end
 	local version, seed, slot, tier = string.match(id, "^forged:(%d+):(%d+):(%d+):(%d+)$")
-	if not version or tonumber(version) ~= Forge.VERSION then
+	if not version or not table.find(Forge.VERSIONS, tonumber(version)) then
 		return nil
 	end
-	local book = Forge.make(tonumber(seed) :: number, tonumber(slot) :: number, tonumber(tier) :: number)
+	local book = Forge.make(tonumber(seed) :: number, tonumber(slot) :: number, tonumber(tier) :: number, tonumber(version))
 	cache[id] = book
 	return book
 end

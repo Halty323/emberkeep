@@ -80,7 +80,7 @@ local function card(parent: Instance, option, order: number, onPick: () -> ())
 	if option.tag then
 		Ui.text(b, `{string.upper(option.rarity)} · {option.tag}`, 13, Ui.colors.muted, { LayoutOrder = 2 })
 	elseif option.kind then
-		local kind = if option.kind == "ray" then "RAY" else string.upper(option.pattern)
+		local kind = if option.kind ~= "projectile" then string.upper(option.kind) else string.upper(option.pattern)
 		Ui.text(b, `{kind} · {string.upper(option.element)}`, 13, Ui.colors.muted, { LayoutOrder = 2 })
 	end
 	local body = Ui.text(b, option.description, 16, Ui.colors.text, { TextWrapped = true, Size = UDim2.new(1, 0, 0, 120), LayoutOrder = 3 })
