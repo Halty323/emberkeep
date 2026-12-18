@@ -137,9 +137,13 @@ function Party.cooldown(climber: Climber): number
 	if not book then
 		return 0.3
 	end
+	local now = os.clock()
 	local rate = climber.stats.rate
-	if climber.killHasteUntil > os.clock() then
-		rate += 0.25
+	if climber.killHasteUntil > now then
+		rate += 0.25 + climber.stats.kill_haste
+	end
+	if ((climber :: any).frenzyUntil or 0) > now then
+		rate *= 2
 	end
 	return book.cooldown / rate
 end
@@ -158,6 +162,13 @@ function Party.rebuild(climber: Climber)
 	climber.hp = math.min(climber.hp, climber.stats.max_hp)
 	climber.elements = if climber.book then Stats.elementsOf(climber.book.element, climber.relics) else {}
 	climber.pairings = Relics.pairingsOf(climber.relics)
+	-- Resonance: relics that sing with the spellbook's element.
+	local c = climber :: any
+	c.resonance = if climber.book then Relics.resonanceOf(climber.book.element, climber.relics) else 0
+	if climber.book and climber.book.element == "tide" and c.resonance > 0 then
+		climber.stats.undertow = 0.12 * c.resonance
+	end
+	climber.player:SetAttribute("Orbitals", math.min(8, math.floor(climber.stats.orbitals)))
 	local humanoid = Party.humanoid(climber)
 	if humanoid then
 		local footing = climber.footing or 1
@@ -310,6 +321,7 @@ function Party.clear(player: Player)
 			"BookElement",
 			"BookCooldown",
 			"DashCooldown",
+			"Orbitals",
 		}
 	do
 		player:SetAttribute(name, nil)

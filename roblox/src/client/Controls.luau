@@ -68,7 +68,7 @@ function Controls.dash()
 		dir = CameraController.flatLook()
 	end
 	dir = Vector3.new(dir.X, 0, dir.Z).Unit
-	dashEvent:FireServer()
+	dashEvent:FireServer(dir)
 	local attachment = root:FindFirstChild("RootAttachment") :: Attachment?
 	if not attachment then
 		return

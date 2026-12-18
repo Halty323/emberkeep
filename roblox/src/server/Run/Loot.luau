@@ -90,11 +90,12 @@ function Loot.step(run)
 			continue
 		end
 		local d = Vector3.new(root.Position.X - pickup.position.X, 0, root.Position.Z - pickup.position.Z).Magnitude
-		if d > MAGNET or os.clock() - pickup.born < 0.35 then
+		if d > run.Powers.magnet(climber, MAGNET) or os.clock() - pickup.born < 0.35 then
 			continue
 		end
 		if pickup.kind == "coin" then
 			climber.coins += pickup.amount
+			run.Powers.onCoin(run, climber)
 		elseif pickup.kind == "heart" then
 			if climber.hp >= climber.stats.max_hp then
 				continue -- hearts wait until you need them

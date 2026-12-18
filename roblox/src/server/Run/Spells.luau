@@ -175,7 +175,18 @@ local function spellDamage(climber, book, stats): number
 	if climber.hp <= climber.stats.max_hp / 2 and (stats.low_hp or 0) > 0 then
 		damage *= 1 + stats.low_hp
 	end
-	return damage
+	-- Moon Shard's weave strikes harder; the grail's hunger and the magpie's
+	-- shine come and go.
+	return damage * (climber.powerDamage or 1)
+end
+
+-- What one plain spell of a climber's book deals right now.
+function Spells.baseDamage(climber): number
+	local book = climber.book
+	if not book then
+		return 10 * climber.stats.damage
+	end
+	return spellDamage(climber, book, Stats.forSpell(climber.stats, book.effects))
 end
 
 -- The directions of one volley.
@@ -204,33 +215,88 @@ local function volley(book, stats, climber, dir: Vector3): { { dir: Vector3, off
 		end
 	end
 	if (stats.backshot or 0) > 0 then
-		table.insert(out, { dir = yaw(dir, math.pi), offset = Vector3.zero })
+		table.insert(out, { dir = yaw(dir, math.pi), offset = Vector3.zero, rear = true })
 	end
 	if (stats.side_shot or 0) > 0 then
-		table.insert(out, { dir = yaw(dir, math.pi / 2), offset = Vector3.zero })
-		table.insert(out, { dir = yaw(dir, -math.pi / 2), offset = Vector3.zero })
+		table.insert(out, { dir = yaw(dir, math.pi / 2), offset = Vector3.zero, rear = true })
+		table.insert(out, { dir = yaw(dir, -math.pi / 2), offset = Vector3.zero, rear = true })
 	end
 	return out
 end
 
-function Spells.fireProjectiles(run, climber, origin: Vector3, dir: Vector3)
+-- One volley of a climber's book. opts: scale (damage), size (added),
+-- tint (lighter colour, for echoes and phantoms).
+function Spells.fireProjectiles(run, climber, origin: Vector3, dir: Vector3, opts)
 	local book = climber.book
 	local stats = Stats.forSpell(climber.stats, book.effects)
+	if opts and opts.size and opts.size > 0 then
+		stats.size = math.clamp(stats.size + opts.size, 0.5, 3.5)
+	end
+	-- Last Stand: below half health spells pierce.
+	if climber.pairings.last_stand and climber.hp <= climber.stats.max_hp / 2 then
+		stats.pierce = (stats.pierce or 0) + 1
+	end
+	-- Candlemaker and Molten: spells leave wax where they fly.
+	if climber.pairings.candlemaker or (book.element == "wax" and (climber.resonance or 0) > 0) then
+		stats.candle = 1
+	end
 	local speed = book.speed * S * stats.shot_speed
 	local life = Config.SHOT_LIFETIME * stats.range * (if book.pattern == "lob" then 1.6 else 1)
 	local radius = FRIENDLY_RADIUS * stats.size
-	local damage = spellDamage(climber, book, stats)
-	local shots = {}
+	local damage = spellDamage(climber, book, stats) * (if opts and opts.scale then opts.scale else 1)
+	local color = book.color
+	if opts and opts.tint then
+		color = color:Lerp(Color3.new(1, 1, 1), opts.tint)
+	end
+	local weave = if (stats.wave or 0) > 0 then 1 else nil
+	local shots, rear = {}, {}
 	for _, v in volley(book, stats, climber, dir) do
 		if #run.shots >= Config.MAX_FRIENDLY_SHOTS then
 			break
 		end
-		table.insert(
-			shots,
-			newShot(run, climber, true, origin + v.offset, v.dir, speed, life, radius, damage, stats, climber.elements, book.color)
-		)
+		local shot = newShot(run, climber, true, origin + v.offset, v.dir, speed, life, radius, damage, stats, climber.elements, color)
+		shot.weave = weave
+		shot.baseDir = shot.dir
+		-- Crossfire: spells cast behind and beside you curve to foes and pierce one.
+		if v.rear and climber.pairings.crossfire then
+			shot.homing = math.max(shot.homing, 2)
+			shot.pierce += 1
+			table.insert(rear, shot)
+		else
+			table.insert(shots, shot)
+		end
 	end
-	broadcastShots("p", shots, { f = book.form })
+	broadcastShots("p", shots, { f = book.form, wv = weave })
+	broadcastShots("p", rear, { f = book.form, wv = weave })
+end
+
+-- A ring of sparks from a point (Snowglobe, Bramble Ward).
+function Spells.nova(run, climber, at: Vector3, count: number, damage: number, extra)
+	local stats = Stats.forSpell(climber.stats, extra or {})
+	for _, k in { "split", "chain", "explosion", "pierce", "bounce", "returning", "homing" } do
+		stats[k] = 0
+	end
+	local list = {}
+	local start = run.rng:float(0, math.pi * 2)
+	local color = if (stats.chill or 0) > 0 then Color3.fromHex("cfefff") else Color3.fromHex("b0d080")
+	for i = 0, count - 1 do
+		local d = yaw(Vector3.new(0, 0, -1), start + i * math.pi * 2 / count)
+		table.insert(list, newShot(run, climber, true, at + d * 2, d, 12 * S, 0.45, FRIENDLY_RADIUS * 0.8, damage, stats, {}, color))
+	end
+	broadcastShots("p", list, { f = "shard" })
+end
+
+-- A small seeking spell (Constellation's lights).
+function Spells.mote(run, climber, at: Vector3, dir: Vector3, damage: number)
+	local stats = Stats.forSpell(climber.stats, {})
+	for _, k in { "split", "chain", "explosion", "pierce", "bounce", "returning" } do
+		stats[k] = 0
+	end
+	stats.homing = 3
+	local shot =
+		newShot(run, climber, true, at, dir, 13 * S, 0.8, FRIENDLY_RADIUS * 0.6, damage, stats, climber.elements, Color3.fromHex("fff3c4"))
+	shot.child = true
+	broadcastShots("p", { shot }, { f = "mote" })
 end
 
 -- Caught sparks fly out with the next cast as seeking embers.
@@ -291,9 +357,28 @@ function Spells.cast(run, climber, aim: Vector3, assisted: boolean)
 	end
 	Spells.makeNoise(run, origin, 1)
 	releaseSparks(run, climber, origin, dir)
+	local opts = run.Powers.castOptions(run, climber)
+	Spells.release(run, climber, origin, dir, opts)
+	if book.kind ~= "ray" then
+		for b = 2, book.burst do
+			task.delay(book.burstGap * (b - 1), function()
+				local r = Party.root(climber)
+				if r and not climber.downed and run.phase == "play" then
+					local o = r.Position + Vector3.new(0, 1.4, 0) + flat(dir) * 2
+					Spells.fireProjectiles(run, climber, o, dir, opts)
+				end
+			end)
+		end
+	end
+	run.Powers.afterCast(run, climber, origin, dir, opts)
+end
+
+-- One cast's spells from a point: rays or a volley, whichever the book is.
+function Spells.release(run, climber, origin: Vector3, dir: Vector3, opts)
+	local book = climber.book
 	if book.kind == "ray" then
 		local stats = Stats.forSpell(climber.stats, book.effects)
-		local damage = spellDamage(climber, book, stats)
+		local damage = spellDamage(climber, book, stats) * (if opts and opts.scale then opts.scale else 1)
 		local count = book.count + math.floor(stats.shots or 0)
 		local dirs = {}
 		for i = 0, count - 1 do
@@ -307,21 +392,16 @@ function Spells.cast(run, climber, aim: Vector3, assisted: boolean)
 			table.insert(dirs, yaw(dir, math.pi / 2))
 			table.insert(dirs, yaw(dir, -math.pi / 2))
 		end
+		local color = book.color
+		if opts and opts.tint then
+			color = color:Lerp(Color3.new(1, 1, 1), opts.tint)
+		end
 		for _, d in dirs do
-			Spells.ray(run, climber, origin, d, damage, stats, book.color)
+			Spells.ray(run, climber, origin, d, damage, stats, color)
 		end
 		return
 	end
-	Spells.fireProjectiles(run, climber, origin, dir)
-	for b = 2, book.burst do
-		task.delay(book.burstGap * (b - 1), function()
-			local r = Party.root(climber)
-			if r and not climber.downed and run.phase == "play" then
-				local o = r.Position + Vector3.new(0, 1.4, 0) + flat(dir) * 2
-				Spells.fireProjectiles(run, climber, o, dir)
-			end
-		end)
-	end
+	Spells.fireProjectiles(run, climber, origin, dir, opts)
 end
 
 -- A ray: instant, stops at walls, pierces, glances off walls with ricochet.
@@ -478,6 +558,8 @@ local function shards(run, foe, climber, count: number, element: string?, damage
 	broadcastShots("p", list, { f = "shard" })
 end
 
+Spells.shards = shards
+
 -- Foes within `metres` of a foe (and the foe itself, if asked).
 local function nearby(run, foe, metres: number, includeSelf: boolean?)
 	local out = {}
@@ -621,9 +703,10 @@ function Spells.strike(
 	color: Color3,
 	isChild: boolean?
 )
-	local damage = base
+	local scale, forcedCrit, critBonus = run.Powers.beforeHit(run, climber, foe, stats)
+	local damage = base * scale
 	local crit = false
-	if run.rng:next() < (stats.crit or 0) then
+	if forcedCrit or run.rng:next() < (stats.crit or 0) + critBonus then
 		damage *= stats.crit_damage or 2
 		crit = true
 	end
@@ -659,7 +742,12 @@ function Spells.strike(
 	if (stats.burn or 0) > 0 then
 		run.lastIgniter = climber
 	end
+	run.Powers.afterHit(run, climber, foe, damage, stats, at, crit, elements)
+	-- Fractal Seed: shards split again (one generation further with Infinite Regress).
 	if isChild then
+		if (stats.splitGen or 0) > 0 and (stats.splitGen or 0) <= (stats.splitGens or 0) and cause == "shot" then
+			Spells.splitShot(run, climber, foe, base, stats, elements, dir, at, color)
+		end
 		return
 	end
 	-- Lightning runs through any pool the foe stands in.
@@ -667,7 +755,7 @@ function Spells.strike(
 		run.residue:shock(foe.position, damage * 0.6, { [foe.id] = true }, climber)
 	end
 	-- Chains leap from foe to foe.
-	local chain = math.min(6, math.floor(stats.chain or 0))
+	local chain = math.min(8, math.floor(stats.chain or 0) + (if (stats.chain or 0) > 0 then run.Powers.extraChains(climber) else 0))
 	if chain > 0 then
 		local skip = { [foe.id] = true }
 		local from = run.Foes.center(foe)
@@ -681,6 +769,10 @@ function Spells.strike(
 			Spells.fx(run, { t = "beam", a = from, b = to, c = Color3.fromHex("c4c2ff") })
 			run.Foes.applyStatus(run, target, stats, climber)
 			run.Foes.damage(run, target, damage * 0.6, { owner = climber, cause = "chain" })
+			-- Northern Lights: lightning freezes the foes it leaps to.
+			if climber.pairings.northern_lights then
+				Spells.freeze(run, target, 1.2)
+			end
 			from = to
 		end
 	end
@@ -688,34 +780,52 @@ function Spells.strike(
 		Spells.blast(run, climber, at, math.min(3.5, stats.explosion) * S, damage * 0.5, foe)
 	end
 	if (stats.split or 0) > 0 and cause == "shot" then
-		local child = table.clone(stats)
-		child.split = 0
-		child.chain = 0
-		child.size = (child.size or 1) * 0.65
-		local shots = {}
-		local n = math.max(2, math.floor(stats.split))
-		for i = 1, n do
-			local angle = (i - (n + 1) / 2) * 0.65 * (if n > 2 then 0.8 else 1)
-			local shot = newShot(
-				run,
-				climber,
-				true,
-				at,
-				yaw(dir, angle),
-				14 * S * 0.85,
-				0.7,
-				FRIENDLY_RADIUS * child.size,
-				base * 0.45,
-				child,
-				elements,
-				color
-			)
-			shot.hit[foe.id] = true
-			shot.child = true
-			table.insert(shots, shot)
-		end
-		broadcastShots("p", shots, { f = "shard" })
+		Spells.splitShot(run, climber, foe, base, stats, elements, dir, at, color)
 	end
+end
+
+-- A spell splits into shards where it strikes. Facets adds shards; Fractal
+-- Seed lets shards split again.
+function Spells.splitShot(run, climber, foe, base: number, stats, elements, dir: Vector3, at: Vector3, color: Color3)
+	local extra, strength = run.Powers.facets(climber)
+	local child = table.clone(stats)
+	child.chain = 0
+	child.size = (child.size or 1) * 0.65
+	local gen = (stats.splitGen or 0) + 1
+	child.splitGen = gen
+	if (stats.fractal or 0) > 0 then
+		child.splitGens = if climber.pairings.infinite_regress then 2 else 1
+		child.split = 2
+		if climber.pairings.infinite_regress then
+			child.pierce = math.max(child.pierce or 0, 2)
+		end
+	else
+		child.split = 0
+		child.splitGens = 0
+	end
+	local shots = {}
+	local n = math.max(2, math.floor(stats.split)) + (if gen == 1 then extra else 0)
+	for i = 1, n do
+		local angle = (i - (n + 1) / 2) * 0.65 * (if n > 2 then 0.8 else 1)
+		local shot = newShot(
+			run,
+			climber,
+			true,
+			at,
+			yaw(dir, angle),
+			14 * S * 0.85,
+			0.7,
+			FRIENDLY_RADIUS * child.size,
+			base * 0.45 * strength,
+			child,
+			elements,
+			color
+		)
+		shot.hit[foe.id] = true
+		shot.child = true
+		table.insert(shots, shot)
+	end
+	broadcastShots("p", shots, { f = "shard" })
 end
 
 -- Foes' embers, always crimson with a dark rim.
@@ -769,6 +879,10 @@ local function landed(run, shot, at: Vector3, missed: boolean)
 		end
 		run.residue:react(ground, 0.8 * S, shot.stats)
 	end
+	-- Starfall: every shard bursts where it lands.
+	if shot.child and shot.owner and shot.owner.pairings and shot.owner.pairings.starfall then
+		Spells.blast(run, shot.owner, at, 1 * S, shot.damage * 0.6, nil)
+	end
 	if missed and run.boss and run.boss.alive and run.boss.spec.missed then
 		run.boss.spec.missed(run, run.boss, ground)
 	end
@@ -813,11 +927,27 @@ local function stepFriendly(run, shot, dt: number)
 			end
 			shot.dir = shot.dir:Lerp(to.Unit, math.min(0.85, dt * 8)).Unit
 		end
+		-- Homecoming: returning spells strike twice as hard on the way home.
+		if not shot.homeward and shot.owner.pairings.homecoming then
+			shot.homeward = true
+			shot.damage *= 2
+		end
 	elseif shot.homing > 0 then
 		local target = nearestFoe(run, shot.pos, 45, shot.hit)
 		if target then
 			local desired = run.Foes.center(target) - shot.pos
 			shot.dir = shot.dir:Lerp(desired.Unit, math.min(0.5, dt * shot.homing * 1.6)).Unit
+		end
+	elseif shot.weave then
+		-- Moon Shard: spells weave from side to side as they fly.
+		shot.dir = yaw(shot.baseDir, math.sin(shot.age * 9) * 0.45)
+	end
+	-- Candlemaker: wax drips along the spell's flight.
+	if shot.stats.candle and run.residue then
+		shot.drip = (shot.drip or 0) - dt
+		if shot.drip <= 0 then
+			shot.drip = 0.12
+			run.residue:add("wax", Vector3.new(shot.pos.X, run.world.origin.Y, shot.pos.Z), 0.3 * S)
 		end
 	end
 	local from = shot.pos
@@ -883,6 +1013,10 @@ local function stepFriendly(run, shot, dt: number)
 			shot.dir = Vector3.new(d.X, d.Y * 0.5, d.Z).Unit
 			shot.pos = wall.Position + n * 0.3
 			-- Ricochet Arc: every ricochet throws lightning at the nearest foe.
+			-- Mirror Maze: every ricochet makes a spell 30% stronger.
+			if shot.owner.pairings.mirror_maze then
+				shot.damage *= 1.3
+			end
 			if shot.owner.pairings.ricochet_arc then
 				local target = nearestFoe(run, shot.pos, 30, {})
 				if target then

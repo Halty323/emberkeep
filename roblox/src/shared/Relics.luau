@@ -1,11 +1,11 @@
 --!strict
--- Relics ported from assets/data.json in the Godot game: same names, words
--- and numbers. Milestone 1 carries the 31 whose powers the Roblox spell
--- system already supports; the rest join as their powers are ported.
+-- Every relic of the Godot game (assets/data.json): same names, words and
+-- numbers, with the pairings and resonances of scripts/items/synergies.gd.
 --
 -- unlockLevel: the account level that adds a relic to the random pools.
 -- New players start with a smaller, readable pool (design doc: unlocks
--- only, never stat upgrades).
+-- only, never stat upgrades). Dark relics are never in the random pools:
+-- Death offers them at the altar, for a price in hearts (cost).
 
 export type Relic = {
 	id: string,
@@ -15,7 +15,11 @@ export type Relic = {
 	tag: string,
 	effects: { [string]: number },
 	unlockLevel: number,
+	cost: number?,
 }
+
+export type Pairing = { id: string, name: string, relics: { string }, color: Color3, description: string, hint: string }
+export type Resonance = { name: string, relics: { string }, description: string, hint: string }
 
 local Relics = {}
 
@@ -93,12 +97,48 @@ local list: { Relic } = {
 		unlockLevel = 2,
 	},
 	{
+		id = "lodestone",
+		name = "Lodestone",
+		description = "Pickups fly to you from across the room.",
+		rarity = "common",
+		tag = "FORTUNE",
+		effects = { magnet = 4.5 },
+		unlockLevel = 1,
+	},
+	{
+		id = "pocket_change",
+		name = "Pocket Change",
+		description = "Foes drop 60% more coins.",
+		rarity = "common",
+		tag = "FORTUNE",
+		effects = { coin_bonus = 0.6 },
+		unlockLevel = 2,
+	},
+	{
+		id = "sugar_rush",
+		name = "Sugar Rush",
+		description = "Cast 16% faster and move 15% faster.",
+		rarity = "common",
+		tag = "TEMPO",
+		effects = { rate = 0.16, speed = 0.15 },
+		unlockLevel = 2,
+	},
+	{
 		id = "wide_wick",
 		name = "Wide Wick",
 		description = "Spells are 70% larger.",
 		rarity = "common",
 		tag = "REACH",
 		effects = { size = 0.7 },
+		unlockLevel = 1,
+	},
+	{
+		id = "steady_hand",
+		name = "Steady Hand",
+		description = "25% more damage, and every spell knocks foes well back.",
+		rarity = "common",
+		tag = "POWER",
+		effects = { damage = 0.25, knockback = 1.0 },
 		unlockLevel = 1,
 	},
 	{
@@ -120,6 +160,24 @@ local list: { Relic } = {
 		unlockLevel = 1,
 	},
 	{
+		id = "dried_rose",
+		name = "Dried Rose",
+		description = "Heal a whole heart after every third room cleared.",
+		rarity = "common",
+		tag = "VITALITY",
+		effects = { room_heal = 2 },
+		unlockLevel = 1,
+	},
+	{
+		id = "warm_soup",
+		name = "Warm Soup",
+		description = "Gain one and a half hearts and move 10% faster.",
+		rarity = "common",
+		tag = "VITALITY",
+		effects = { max_hp = 3, speed = 0.1 },
+		unlockLevel = 2,
+	},
+	{
 		id = "sharp_spark",
 		name = "Sharp Spark",
 		description = "18% more critical strikes; spells fly 18% faster.",
@@ -127,15 +185,6 @@ local list: { Relic } = {
 		tag = "FORTUNE",
 		effects = { crit = 0.18, shot_speed = 0.18 },
 		unlockLevel = 1,
-	},
-	{
-		id = "pocket_change",
-		name = "Pocket Change",
-		description = "Foes drop 60% more coins.",
-		rarity = "common",
-		tag = "FORTUNE",
-		effects = { coin_bonus = 0.6 },
-		unlockLevel = 2,
 	},
 	{
 		id = "splinter",
@@ -237,12 +286,66 @@ local list: { Relic } = {
 		unlockLevel = 3,
 	},
 	{
-		id = "honeycomb",
-		name = "Honeycomb",
-		description = "6% of hits heal you.",
+		id = "moon_shard",
+		name = "Moon Shard",
+		description = "Spells weave as they fly and strike 30% harder.",
 		rarity = "uncommon",
-		tag = "VITALITY",
-		effects = { lifesteal = 0.06 },
+		tag = "WEAVE",
+		effects = { wave = 1, damage = 0.3 },
+		unlockLevel = 3,
+	},
+	{
+		id = "thorn_crown",
+		name = "Thorn Crown",
+		description = "Taking a hit sears every foe nearby.",
+		rarity = "uncommon",
+		tag = "DEFENSE",
+		effects = { thorns = 5 },
+		unlockLevel = 2,
+	},
+	{
+		id = "cinder_steps",
+		name = "Cinder Steps",
+		description = "Dashing burns every foe you pass through.",
+		rarity = "uncommon",
+		tag = "DASH",
+		effects = { dash_damage = 12 },
+		unlockLevel = 3,
+	},
+	{
+		id = "snowglobe",
+		name = "Snowglobe",
+		description = "Dashing scatters a ring of icy sparks.",
+		rarity = "uncommon",
+		tag = "DASH",
+		effects = { dash_nova = 1.5 },
+		unlockLevel = 2,
+	},
+	{
+		id = "amber_guard",
+		name = "Amber Guard",
+		description = "Block the first hit in every room; gain a heart.",
+		rarity = "uncommon",
+		tag = "DEFENSE",
+		effects = { shield = 1, max_hp = 2 },
+		unlockLevel = 4,
+	},
+	{
+		id = "firefly_jar",
+		name = "Firefly Jar",
+		description = "Two fireflies circle you and burn the foes they touch.",
+		rarity = "uncommon",
+		tag = "ORBITAL",
+		effects = { orbitals = 2 },
+		unlockLevel = 3,
+	},
+	{
+		id = "hungry_flame",
+		name = "Hungry Flame",
+		description = "Each kill briefly quickens your casting.",
+		rarity = "uncommon",
+		tag = "TEMPO",
+		effects = { kill_haste = 0.2 },
 		unlockLevel = 2,
 	},
 	{
@@ -255,13 +358,31 @@ local list: { Relic } = {
 		unlockLevel = 2,
 	},
 	{
-		id = "amber_guard",
-		name = "Amber Guard",
-		description = "Block the first hit in every room; gain a heart.",
+		id = "last_light",
+		name = "Last Light",
+		description = "Below half health, spells strike 55% harder.",
 		rarity = "uncommon",
-		tag = "DEFENSE",
-		effects = { shield = 1, max_hp = 2 },
-		unlockLevel = 4,
+		tag = "POWER",
+		effects = { low_hp = 0.55 },
+		unlockLevel = 3,
+	},
+	{
+		id = "honeycomb",
+		name = "Honeycomb",
+		description = "6% of hits heal you.",
+		rarity = "uncommon",
+		tag = "VITALITY",
+		effects = { lifesteal = 0.06 },
+		unlockLevel = 2,
+	},
+	{
+		id = "old_clock",
+		name = "Old Clock",
+		description = "Cast 35% faster; dash recharges 20% faster.",
+		rarity = "uncommon",
+		tag = "TEMPO",
+		effects = { rate = 0.35, dash_cd = 0.2 },
+		unlockLevel = 2,
 	},
 	{
 		id = "twin_flame",
@@ -291,12 +412,129 @@ local list: { Relic } = {
 		unlockLevel = 5,
 	},
 	{
+		id = "living_coal",
+		name = "Living Coal",
+		description = "Spells hunt foes down and set them blazing.",
+		rarity = "rare",
+		tag = "FIRE",
+		effects = { homing = 4, burn = 2 },
+		unlockLevel = 5,
+	},
+	{
+		id = "deep_freeze",
+		name = "Deep Freeze",
+		description = "Spells freeze foes nearly solid; 30% more damage.",
+		rarity = "rare",
+		tag = "FROST",
+		effects = { chill = 3, damage = 0.3 },
+		unlockLevel = 4,
+	},
+	{
+		id = "sunseed",
+		name = "Sunseed",
+		description = "Spells burst like small suns; 30% more damage.",
+		rarity = "rare",
+		tag = "BLAST",
+		effects = { explosion = 3, damage = 0.3 },
+		unlockLevel = 5,
+	},
+	{
+		id = "moth_wings",
+		name = "Moth Wings",
+		description = "Move 35% faster and dash far more often.",
+		rarity = "rare",
+		tag = "MOTION",
+		effects = { speed = 0.35, dash_cd = 0.45 },
+		unlockLevel = 4,
+	},
+	{
+		id = "ghost_thread",
+		name = "Ghost Thread",
+		description = "Spells pass through six foes and fly 30% faster.",
+		rarity = "rare",
+		tag = "PIERCE",
+		effects = { pierce = 6, shot_speed = 0.3 },
+		unlockLevel = 5,
+	},
+	{
+		id = "bottled_dawn",
+		name = "Bottled Dawn",
+		description = "Gain three hearts, filled, and strike 15% harder.",
+		rarity = "rare",
+		tag = "VITALITY",
+		effects = { max_hp = 6, damage = 0.15 },
+		unlockLevel = 4,
+	},
+	{
+		id = "tiny_planets",
+		name = "Tiny Planets",
+		description = "Four little worlds orbit you and strike foes.",
+		rarity = "rare",
+		tag = "ORBITAL",
+		effects = { orbitals = 4 },
+		unlockLevel = 5,
+	},
+	{
+		id = "blood_orange",
+		name = "Blood Orange",
+		description = "12% of hits heal you; 30% more damage.",
+		rarity = "rare",
+		tag = "VITALITY",
+		effects = { lifesteal = 0.12, damage = 0.3 },
+		unlockLevel = 4,
+	},
+	{
+		id = "mirror_box",
+		name = "Mirror Box",
+		description = "Spells bounce five times, and you also cast behind you.",
+		rarity = "rare",
+		tag = "BOUNCE",
+		effects = { bounce = 5, backshot = 1 },
+		unlockLevel = 5,
+	},
+	{
+		id = "return_address",
+		name = "Return Address",
+		description = "Spells turn back to you mid-flight, piercing two foes; 20% more damage.",
+		rarity = "rare",
+		tag = "RETURN",
+		effects = { returning = 1, pierce = 2, damage = 0.2 },
+		unlockLevel = 4,
+	},
+	{
+		id = "velvet_mantle",
+		name = "Velvet Mantle",
+		description = "Block two hits in every room; gain a heart.",
+		rarity = "rare",
+		tag = "DEFENSE",
+		effects = { shield = 2, max_hp = 2 },
+		unlockLevel = 5,
+	},
+	{
 		id = "glass_sun",
 		name = "Glass Sun",
 		description = "Spells strike two and a half times as hard; lose a heart container.",
 		rarity = "mythic",
 		tag = "POWER",
 		effects = { damage = 1.5, max_hp = -2 },
+		unlockLevel = 6,
+	},
+	{
+		id = "little_supernova",
+		name = "Little Supernova",
+		description = "Spells split, burst and set everything burning.",
+		rarity = "mythic",
+		tag = "BLAST",
+		effects = { split = 3, explosion = 2.4, burn = 1.5 },
+		unlockLevel = 7,
+	},
+	{
+		id = "aurora",
+		name = "Aurora",
+		description = "Seeking, freezing spells that arc through three foes.",
+		rarity = "mythic",
+		tag = "FROST",
+		effects = { homing = 3.5, chill = 2, chain = 3 },
 		unlockLevel = 6,
 	},
 	{
@@ -308,6 +546,213 @@ local list: { Relic } = {
 		effects = { shots = 5, rate = 0.35, damage = -0.2 },
 		unlockLevel = 7,
 	},
+	{
+		id = "eternal_hearth",
+		name = "Eternal Hearth",
+		description = "Heal a heart after every fight and gain three hearts.",
+		rarity = "mythic",
+		tag = "VITALITY",
+		effects = { heal_each_room = 2, max_hp = 6 },
+		unlockLevel = 7,
+	},
+	{
+		id = "comet_heart",
+		name = "Comet Heart",
+		description = "Dashes erupt in starfire, four comets orbit you, and you dash far more often.",
+		rarity = "mythic",
+		tag = "DASH",
+		effects = { dash_nova = 3, dash_damage = 24, orbitals = 4, dash_cd = 0.5 },
+		unlockLevel = 6,
+	},
+	{
+		id = "black_wick",
+		name = "Black Wick",
+		description = "80% more damage and 20% faster casting.",
+		rarity = "dark",
+		tag = "POWER",
+		effects = { damage = 0.8, rate = 0.2 },
+		unlockLevel = 99,
+		cost = 5,
+	},
+	{
+		id = "hollow_crown",
+		name = "Hollow Crown",
+		description = "Half of all spells strike critically, and crits strike far harder.",
+		rarity = "dark",
+		tag = "FORTUNE",
+		effects = { crit = 0.5, crit_damage = 0.9 },
+		unlockLevel = 99,
+		cost = 4,
+	},
+	{
+		id = "widows_lantern",
+		name = "Widow's Lantern",
+		description = "Four more spells with every volley and 25% faster casting.",
+		rarity = "dark",
+		tag = "MULTISHOT",
+		effects = { shots = 4, rate = 0.25 },
+		unlockLevel = 99,
+		cost = 5,
+	},
+	{
+		id = "grave_glass",
+		name = "Grave Glass",
+		description = "Spells pierce three foes and shatter on every hit.",
+		rarity = "dark",
+		tag = "SPLIT",
+		effects = { pierce = 3, split = 3 },
+		unlockLevel = 99,
+		cost = 4,
+	},
+	{
+		id = "dark_star",
+		name = "Dark Star",
+		description = "Seeking spells that burst like dark suns.",
+		rarity = "dark",
+		tag = "BLAST",
+		effects = { homing = 3, explosion = 2.6 },
+		unlockLevel = 99,
+		cost = 4,
+	},
+	{
+		id = "starving_flame",
+		name = "Starving Flame",
+		description = "Kills feed you: much faster casting, and 15% of hits heal you.",
+		rarity = "dark",
+		tag = "TEMPO",
+		effects = { kill_haste = 0.45, lifesteal = 0.15 },
+		unlockLevel = 99,
+		cost = 3,
+	},
+	{
+		id = "night_moth",
+		name = "Night Moth",
+		description = "Five moths orbit you; move 25% faster.",
+		rarity = "dark",
+		tag = "ORBITAL",
+		effects = { orbitals = 5, speed = 0.25 },
+		unlockLevel = 99,
+		cost = 3,
+	},
+	{
+		id = "ash_mantle",
+		name = "Ash Mantle",
+		description = "Block three hits in every room; whatever hurts you burns.",
+		rarity = "dark",
+		tag = "DEFENSE",
+		effects = { shield = 3, thorns = 8, dash_cd = 0.35 },
+		unlockLevel = 99,
+		cost = 3,
+	},
+	{
+		id = "echo_bell",
+		name = "Echo Bell",
+		description = "Every cast rings out again a moment later, as an echo at 60% strength.",
+		rarity = "rare",
+		tag = "ECHO",
+		effects = { echo = 1 },
+		unlockLevel = 4,
+	},
+	{
+		id = "war_drum",
+		name = "War Drum",
+		description = "Every fourth cast is a Great Cast: twice the damage, half again as large. Cast 10% faster.",
+		rarity = "uncommon",
+		tag = "TEMPO",
+		effects = { crescendo = 1, rate = 0.1 },
+		unlockLevel = 3,
+	},
+	{
+		id = "black_pearl",
+		name = "Black Pearl",
+		description = "Every hit drags the foes around it in toward the one struck; 15% more damage.",
+		rarity = "rare",
+		tag = "PULL",
+		effects = { vortex = 1, damage = 0.15 },
+		unlockLevel = 5,
+	},
+	{
+		id = "phantom_veil",
+		name = "Phantom Veil",
+		description = "A phantom of you stands at your shoulder and casts every spell you cast, at 70% strength.",
+		rarity = "rare",
+		tag = "MULTISHOT",
+		effects = { phantom = 1 },
+		unlockLevel = 4,
+	},
+	{
+		id = "storm_crown",
+		name = "Storm Crown",
+		description = "Three hits in ten call lightning down from above onto the foe; every hit arcs on once more.",
+		rarity = "mythic",
+		tag = "LIGHTNING",
+		effects = { thunder = 0.3, chain = 1 },
+		unlockLevel = 7,
+	},
+	{
+		id = "phoenix_feather",
+		name = "Phoenix Feather",
+		description = "Foes that fall erupt in flame where they stood; your spells set foes burning.",
+		rarity = "mythic",
+		tag = "FIRE",
+		effects = { phoenix = 1, burn = 1 },
+		unlockLevel = 6,
+	},
+	{
+		id = "prism_lens",
+		name = "Prism Lens",
+		description = "Every hit throws a ray of light at the nearest other foe.",
+		rarity = "rare",
+		tag = "LIGHT",
+		effects = { prism = 1 },
+		unlockLevel = 5,
+	},
+	{
+		id = "seismic_boots",
+		name = "Seismic Boots",
+		description = "Where your dash ends, the floor erupts in your spellbook's element; dash a little more often.",
+		rarity = "uncommon",
+		tag = "DASH",
+		effects = { quake = 1, dash_cd = 0.15 },
+		unlockLevel = 2,
+	},
+	{
+		id = "spyglass",
+		name = "Spyglass",
+		description = "Spells strike up to 60% harder the farther off their foe stands, and reach 25% farther.",
+		rarity = "common",
+		tag = "REACH",
+		effects = { focus = 1, range = 0.25 },
+		unlockLevel = 1,
+	},
+	{
+		id = "meteor_charm",
+		name = "Meteor Charm",
+		description = "One cast in four also calls a falling star down where you aim.",
+		rarity = "rare",
+		tag = "BLAST",
+		effects = { meteor = 0.25 },
+		unlockLevel = 4,
+	},
+	{
+		id = "fractal_seed",
+		name = "Fractal Seed",
+		description = "Spells split in two on impact, and every shard splits again.",
+		rarity = "mythic",
+		tag = "SPLIT",
+		effects = { split = 2, fractal = 1 },
+		unlockLevel = 7,
+	},
+	{
+		id = "crimson_grail",
+		name = "Crimson Grail",
+		description = "Every kill makes your spells 8% stronger until you leave the room, up to 80%; 5% of hits heal you.",
+		rarity = "dark",
+		tag = "POWER",
+		effects = { bloodlust = 1, lifesteal = 0.05 },
+		unlockLevel = 99,
+		cost = 4,
+	},
 }
 
 Relics.list = list
@@ -317,42 +762,353 @@ for _, relic in list do
 end
 
 -- How often each rarity turns up, by weight.
-Relics.RARITY_WEIGHT = { common = 10, uncommon = 6, rare = 2.2, mythic = 0.6 }
+Relics.RARITY_WEIGHT = { common = 10, uncommon = 6, rare = 2.2, mythic = 0.6, dark = 0 }
 Relics.RARITY_COLOR = {
 	common = Color3.fromRGB(214, 200, 176),
 	uncommon = Color3.fromRGB(126, 205, 140),
 	rare = Color3.fromRGB(120, 170, 255),
 	mythic = Color3.fromRGB(255, 160, 90),
+	dark = Color3.fromRGB(176, 120, 220),
 }
 
 -- Pairings: two relics carried together unlock something new
--- (docs/COMBINATIONS.md). Milestone 1 ports three.
+-- (docs/COMBINATIONS.md).
 Relics.pairings = {
 	{
 		id = "powder_keg",
 		name = "Powder Keg",
 		relics = { "chili_oil", "firecracker" },
+		color = Color3.fromHex("ff8a4a"),
 		description = "Foes you set burning explode when they fall.",
+		hint = "Fire that waits for a funeral.",
 	},
 	{
 		id = "icicle",
 		name = "Icicle",
 		relics = { "winter_mint", "splinter" },
-		description = "Piercing spells shatter chilled foes as they pass through.",
+		color = Color3.fromHex("bfe8f5"),
+		description = "Your piercing spells shatter chilled foes as they pass through.",
+		hint = "A cold that goes straight through.",
 	},
 	{
 		id = "ricochet_arc",
 		name = "Ricochet Arc",
 		relics = { "copper_wire", "skipping_stone" },
+		color = Color3.fromHex("b5b0f7"),
 		description = "Every ricochet throws lightning at the nearest foe.",
+		hint = "Each wall a little thunder.",
 	},
-}
+	{
+		id = "royal_jelly",
+		name = "Royal Jelly",
+		relics = { "honeycomb", "bitter_tea" },
+		color = Color3.fromHex("f0d070"),
+		description = "A foe you poisoned heals you half a heart when it falls.",
+		hint = "Sweetness from bitterness.",
+	},
+	{
+		id = "starfall",
+		name = "Starfall",
+		relics = { "sunseed", "shattered_star" },
+		color = Color3.fromHex("ffd890"),
+		description = "Every shard your spells split into bursts where it lands.",
+		hint = "A star does not break quietly.",
+	},
+	{
+		id = "hunters_moon",
+		name = "Hunter's Moon",
+		relics = { "moon_shard", "hunters_mark" },
+		color = Color3.fromHex("d8d0ff"),
+		description = "Your weaving spells finish off any foe below a quarter of its health (not bosses).",
+		hint = "The tide turns on the wounded.",
+	},
+	{
+		id = "lucky_star",
+		name = "Lucky Star",
+		relics = { "lucky_penny", "red_thread" },
+		color = Color3.fromHex("ffe08a"),
+		description = "Critical hits leap to a second foe at full strength.",
+		hint = "Luck, tied with a red thread.",
+	},
+	{
+		id = "northern_lights",
+		name = "Northern Lights",
+		relics = { "storm_lantern", "deep_freeze" },
+		color = Color3.fromHex("a0f0e0"),
+		description = "Lightning freezes the foes it leaps to.",
+		hint = "A cold sky that crackles.",
+	},
+	{
+		id = "homecoming",
+		name = "Homecoming",
+		relics = { "return_address", "seeking_spark" },
+		color = Color3.fromHex("ffe5b5"),
+		description = "Returning spells strike twice as hard on the way home.",
+		hint = "Nothing hits harder than coming home.",
+	},
+	{
+		id = "crossfire",
+		name = "Crossfire",
+		relics = { "rear_view", "side_candles" },
+		color = Color3.fromHex("ffc890"),
+		description = "Spells cast behind and beside you curve toward foes and pierce one.",
+		hint = "Eyes in the back of your head.",
+	},
+	{
+		id = "mirror_maze",
+		name = "Mirror Maze",
+		relics = { "mirror_box", "long_match" },
+		color = Color3.fromHex("d8f0ff"),
+		description = "Every ricochet makes a spell 30% stronger.",
+		hint = "Each reflection a little brighter.",
+	},
+	{
+		id = "candlemaker",
+		name = "Candlemaker",
+		relics = { "warm_wax", "wide_wick" },
+		color = Color3.fromHex("f0dcb0"),
+		description = "Your spells leave wax where they fly, and foes that walk through it are waxed.",
+		hint = "Drip, and drip, and drip.",
+	},
+	{
+		id = "constellation",
+		name = "Constellation",
+		relics = { "firefly_jar", "tiny_planets" },
+		color = Color3.fromHex("fff3c4"),
+		description = "Your orbiting lights cast little spells at nearby foes.",
+		hint = "Small lights learn to bite.",
+	},
+	{
+		id = "magpie",
+		name = "Magpie",
+		relics = { "lodestone", "pocket_change" },
+		color = Color3.fromHex("ffd36b"),
+		description = "Every coin you pick up gives +20% damage for five seconds, up to three times.",
+		hint = "Shiny things are worth fighting for.",
+	},
+	{
+		id = "bramble_ward",
+		name = "Bramble Ward",
+		relics = { "thorn_crown", "amber_guard" },
+		color = Color3.fromHex("b0d080"),
+		description = "When your guard takes a blow, a ring of thorns flies out.",
+		hint = "A shield with teeth.",
+	},
+	{
+		id = "snow_angel",
+		name = "Snow Angel",
+		relics = { "snowglobe", "second_wind" },
+		color = Color3.fromHex("e0f4ff"),
+		description = "Your dash nova freezes foes solid.",
+		hint = "Fall back into the snow.",
+	},
+	{
+		id = "frenzy",
+		name = "Frenzy",
+		relics = { "sugar_rush", "hungry_flame" },
+		color = Color3.fromHex("ff9a8a"),
+		description = "Each kill doubles your casting speed for two seconds.",
+		hint = "Appetite feeds appetite.",
+	},
+	{
+		id = "last_stand",
+		name = "Last Stand",
+		relics = { "heartstone", "last_light" },
+		color = Color3.fromHex("ff7a6a"),
+		description = "Below half health your spells pierce, and every kill heals a quarter heart.",
+		hint = "The last ember burns the brightest.",
+	},
+	{
+		id = "ember_dash",
+		name = "Ember Dash",
+		relics = { "cinder_steps", "chili_oil" },
+		color = Color3.fromHex("ff8a5a"),
+		description = "Dashing through foes sets them burning and marks them with your spellbook's element.",
+		hint = "Leave a little fire behind.",
+	},
+	{
+		id = "hearthkeeper",
+		name = "Hearthkeeper",
+		relics = { "eternal_hearth", "dried_rose" },
+		color = Color3.fromHex("ffc080"),
+		description = "Every room you clear gives you a ward.",
+		hint = "A hearth keeps those who tend it.",
+	},
+	{
+		id = "glass_cannon",
+		name = "Glass Cannon",
+		relics = { "glass_sun", "heavy_ember" },
+		color = Color3.fromHex("e0f8ff"),
+		description = "Foes that fall shatter into four glass shards that fly outward.",
+		hint = "Break, and break again.",
+	},
+	{
+		id = "choir",
+		name = "Choir",
+		relics = { "echo_bell", "forked_wick" },
+		color = Color3.fromHex("f0e0a0"),
+		description = "Every cast echoes twice.",
+		hint = "One voice, then three.",
+	},
+	{
+		id = "supercell",
+		name = "Supercell",
+		relics = { "storm_crown", "copper_wire" },
+		color = Color3.fromHex("c4b8ff"),
+		description = "Lightning comes down from above on half your hits and leaps on to two more foes.",
+		hint = "The ceiling is only another cloud.",
+	},
+	{
+		id = "event_horizon",
+		name = "Event Horizon",
+		relics = { "black_pearl", "sunseed" },
+		color = Color3.fromHex("8a7ae0"),
+		description = "When a hit drags three or more foes together, they implode.",
+		hint = "Everything falls inward eventually.",
+	},
+	{
+		id = "pyroclasm",
+		name = "Pyroclasm",
+		relics = { "phoenix_feather", "firecracker" },
+		color = Color3.fromHex("ff7040"),
+		description = "A fallen foe's eruption throws four burning shards.",
+		hint = "The ashes do not settle.",
+	},
+	{
+		id = "kaleidoscope",
+		name = "Kaleidoscope",
+		relics = { "prism_lens", "shattered_star" },
+		color = Color3.fromHex("f0f8ff"),
+		description = "The rays your hits throw split into shards when they strike.",
+		hint = "Light, broken into every colour.",
+	},
+	{
+		id = "aftershock",
+		name = "Aftershock",
+		relics = { "seismic_boots", "second_wind" },
+		color = Color3.fromHex("c0a080"),
+		description = "The floor your dash wakes erupts twice.",
+		hint = "The ground remembers your step.",
+	},
+	{
+		id = "deadeye",
+		name = "Deadeye",
+		relics = { "spyglass", "long_match" },
+		color = Color3.fromHex("ffe0a0"),
+		description = "Spells that strike a foe eight metres off or farther always strike critically.",
+		hint = "Distance is only patience.",
+	},
+	{
+		id = "meteor_shower",
+		name = "Meteor Shower",
+		relics = { "meteor_charm", "twin_flame" },
+		color = Color3.fromHex("ffb070"),
+		description = "Falling stars come down in threes.",
+		hint = "Wish, and wish, and wish.",
+	},
+	{
+		id = "legion",
+		name = "Legion",
+		relics = { "phantom_veil", "rear_view" },
+		color = Color3.fromHex("d0d8f0"),
+		description = "A second phantom stands at your other shoulder.",
+		hint = "Never alone again.",
+	},
+	{
+		id = "infinite_regress",
+		name = "Infinite Regress",
+		relics = { "fractal_seed", "splinter" },
+		color = Color3.fromHex("d8f0f5"),
+		description = "Shards split one generation further, and every shard pierces two foes.",
+		hint = "Smaller, and smaller, and smaller.",
+	},
+	{
+		id = "blood_moon",
+		name = "Blood Moon",
+		relics = { "crimson_grail", "hunters_mark" },
+		color = Color3.fromHex("e05060"),
+		description = "Every kill in a room also sharpens your critical strikes, 4% each.",
+		hint = "The hunt feeds the hunter.",
+	},
+	{
+		id = "overture",
+		name = "Overture",
+		relics = { "war_drum", "glass_sun" },
+		color = Color3.fromHex("ffd0a0"),
+		description = "Every third cast is a Great Cast, and Great Casts strike three times as hard.",
+		hint = "Begin with thunder.",
+	},
+} :: { Pairing }
 
--- Relics in the random pool at an account level.
+-- Resonance: relics that sing with the spellbook's element. Each one held
+-- strengthens the element's resonance.
+Relics.resonance = {
+	ember = {
+		name = "Spreading Fire",
+		relics = { "chili_oil", "living_coal", "firecracker", "sunseed", "little_supernova", "cinder_steps", "phoenix_feather" },
+		description = "When a burning foe falls, its fire leaps to one nearby foe for each resonant relic.",
+		hint = "Fire knows fire.",
+	},
+	frost = {
+		name = "Deep Cold",
+		relics = { "winter_mint", "deep_freeze", "aurora", "snowglobe" },
+		description = "Chill builds: a few frost hits in quick succession freeze a foe solid (fewer with each resonant relic).",
+		hint = "Cold upon cold upon cold.",
+	},
+	storm = {
+		name = "Thunderhead",
+		relics = { "copper_wire", "storm_lantern", "aurora", "storm_crown" },
+		description = "Lightning leaps to one more foe for each resonant relic.",
+		hint = "The storm gathers its own.",
+	},
+	venom = {
+		name = "Virulence",
+		relics = { "bitter_tea", "honeycomb", "blood_orange" },
+		description = "Poison builds with every hit instead of only refreshing.",
+		hint = "Bitterness accumulates.",
+	},
+	radiance = {
+		name = "Dawn",
+		relics = { "seeking_spark", "living_coal", "bottled_dawn", "dark_star", "prism_lens", "meteor_charm" },
+		description = "Your spells lay foes bare (they take 30% more damage) for a moment longer with each resonant relic.",
+		hint = "Bright things reveal.",
+	},
+	glass = {
+		name = "Facets",
+		relics = { "shattered_star", "splinter", "ghost_thread", "glass_sun", "grave_glass", "fractal_seed" },
+		description = "Spells split into one more shard for each resonant relic, and shards strike harder.",
+		hint = "Every crack is another edge.",
+	},
+	wax = {
+		name = "Molten",
+		relics = { "warm_wax", "wide_wick", "heavy_ember", "steady_hand" },
+		description = "Your spells leave wax where they fly, and waxed foes are slowed.",
+		hint = "Warm wax holds on.",
+	},
+	tide = {
+		name = "Undertow",
+		relics = { "skipping_stone", "moon_shard", "mirror_box", "black_pearl" },
+		description = "Soaked foes take 12% more damage from everything for each resonant relic.",
+		hint = "The deep pulls down.",
+	},
+} :: { [string]: Resonance }
+
+-- Relics in the random pool at an account level (never dark ones).
 function Relics.poolFor(level: number): { Relic }
 	local pool = {}
 	for _, relic in list do
-		if relic.unlockLevel <= level then
+		if relic.rarity ~= "dark" and relic.unlockLevel <= level then
+			table.insert(pool, relic)
+		end
+	end
+	return pool
+end
+
+-- The dark relics Death can offer.
+function Relics.darkPool(): { Relic }
+	local pool = {}
+	for _, relic in list do
+		if relic.rarity == "dark" then
 			table.insert(pool, relic)
 		end
 	end
@@ -372,6 +1128,21 @@ function Relics.pairingsOf(inventory: { string }): { [string]: boolean }
 		end
 	end
 	return found
+end
+
+-- How many resonant relics an inventory holds for an element.
+function Relics.resonanceOf(element: string, inventory: { string }): number
+	local entry = Relics.resonance[element]
+	if not entry then
+		return 0
+	end
+	local count = 0
+	for _, id in inventory do
+		if table.find(entry.relics, id) then
+			count += 1
+		end
+	end
+	return count
 end
 
 return Relics

@@ -28,6 +28,7 @@ local Foes = require(script.Parent.Foes)
 local Hazards = require(script.Parent.Hazards)
 local Loot = require(script.Parent.Loot)
 local Party = require(script.Parent.Party)
+local Powers = require(script.Parent.Powers)
 local Residue = require(script.Parent.Residue)
 local Spells = require(script.Parent.Spells)
 local WorldBuilder = require(script.Parent.WorldBuilder)
@@ -103,6 +104,7 @@ function RunDirector.hurtClimber(run, climber, amount: number, source: string)
 	if run.phase ~= "play" then
 		return
 	end
+	local shieldBefore = climber.shieldLeft
 	local landed = Party.hurt(climber, amount, os.clock(), function(c)
 		RunDirector.announce(
 			run,
@@ -111,7 +113,11 @@ function RunDirector.hurtClimber(run, climber, amount: number, source: string)
 			Color3.fromHex("e0a18b")
 		)
 	end)
+	if not landed and climber.shieldLeft < shieldBefore then
+		Powers.onBlocked(run, climber)
+	end
 	if landed then
+		Powers.onHurt(run, climber)
 		climber.lastHarm = source
 		fxEvent:FireClient(climber.player, { { t = "hurt" } })
 		if allDown(run) then
@@ -354,6 +360,7 @@ local function clearRoom(run, room)
 		if climber.downed then
 			Party.revive(climber) -- a won fight rekindles the fallen
 		end
+		Powers.onRoomCleared(run, climber)
 	end
 end
 
@@ -763,6 +770,8 @@ function RunDirector.start(players: { Player }, seed: number, opts)
 		Loot = Loot,
 		Party = Party,
 		Builder = WorldBuilder,
+		Powers = Powers,
+		Relics = Powers,
 	}
 	active = run
 	buildFloor(run)
@@ -783,6 +792,7 @@ function RunDirector.start(players: { Player }, seed: number, opts)
 			Spells.step(run, dt)
 			Foes.step(run, dt)
 			Hazards.step(run, dt)
+			Powers.step(run, dt)
 			if run.residue then
 				run.residue:step(dt)
 			end
@@ -821,7 +831,7 @@ function RunDirector.bindRemotes(onReturn: ((Player) -> ())?)
 			Spells.cast(run, climber, aim, assisted == true)
 		end
 	end)
-	Net.event("Dash").OnServerEvent:Connect(function(player)
+	Net.event("Dash").OnServerEvent:Connect(function(player, dir)
 		local run = active
 		local climber = run and run.climbers[player]
 		if not climber or climber.downed then
@@ -836,6 +846,12 @@ function RunDirector.bindRemotes(onReturn: ((Player) -> ())?)
 		local root = Party.root(climber)
 		if root then
 			Spells.makeNoise(run, root.Position, 0.6)
+			if typeof(dir) ~= "Vector3" or dir.Magnitude < 0.1 or dir.Magnitude ~= dir.Magnitude then
+				dir = root.CFrame.LookVector
+			end
+			if run.phase == "play" then
+				Powers.onDash(run, climber, dir)
+			end
 		end
 	end)
 	Net.event("Choose").OnServerEvent:Connect(function(player, payload)

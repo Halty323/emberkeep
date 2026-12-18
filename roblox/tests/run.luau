@@ -395,7 +395,18 @@ test("Relics: unique ids, pools grow with level", function()
 	check(#Relics.list >= 25, "about 25 relics or more")
 	check(#Relics.poolFor(1) >= 12, "a new player has a real pool")
 	check(#Relics.poolFor(1) < #Relics.poolFor(10), "levels unlock more relics")
-	equal(#Relics.poolFor(100), #Relics.list, "everything unlocks eventually")
+	equal(#Relics.list, 80, "every relic of the Godot game")
+	equal(#Relics.poolFor(100) + #Relics.darkPool(), #Relics.list, "everything but dark relics unlocks eventually")
+	equal(#Relics.darkPool(), 9, "nine dark relics for Death's altar")
+	for _, relic in Relics.darkPool() do
+		check((relic.cost or 0) > 0, `dark relic {relic.id} has a price`)
+	end
+	equal(#Relics.pairings, 33, "33 pairings")
+	for element, entry in Relics.resonance do
+		for _, id in entry.relics do
+			check(seen[id], `resonance {element} names missing relic {id}`)
+		end
+	end
 	for _, pairing in Relics.pairings do
 		for _, id in pairing.relics do
 			check(seen[id], `pairing {pairing.id} names missing relic {id}`)

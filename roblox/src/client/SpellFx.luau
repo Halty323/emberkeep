@@ -157,6 +157,8 @@ local function addShots(message)
 			homing = message.h or 0,
 			bounce = message.b or 0,
 			returning = message.rt,
+			weave = message.wv,
+			baseDir = dir,
 			owner = message.o,
 			color = if hostile then HOSTILE else message.c,
 		}
@@ -205,6 +207,11 @@ local function step(dt: number)
 			if best then
 				v.dir = v.dir:Lerp((best.Position - v.pos).Unit, math.min(0.5, dt * v.homing * 1.6)).Unit
 			end
+		elseif v.weave then
+			local a = math.sin(v.age * 9) * 0.45
+			local c, s = math.cos(a), math.sin(a)
+			local b = v.baseDir
+			v.dir = Vector3.new(b.X * c - b.Z * s, b.Y, b.X * s + b.Z * c)
 		end
 		local to = v.pos + v.dir * v.speed * dt
 		if wind then
@@ -402,6 +409,59 @@ local function floatText(at: Vector3, text: string, color: Color3, size: number,
 	Debris:AddItem(holder, 0.85)
 end
 
+-- Orbiting lights around every climber who carries them, on the server's
+-- clock so they sit where the server strikes with them.
+local ORBIT_RADIUS = 2.2 * 3.4
+local ORBIT_SPEED = 2.4
+local orbiters = {} -- player -> { parts }
+
+local function stepOrbitals()
+	local now = Workspace:GetServerTimeNow()
+	for _, other in Players:GetPlayers() do
+		local count = (other:GetAttribute("Orbitals") :: number?) or 0
+		if not other:GetAttribute("InRun") then
+			count = 0
+		end
+		local list = orbiters[other] or {}
+		orbiters[other] = list
+		while #list < count do
+			local orb = basePart("Orbital", Vector3.one * 1.3, Color3.fromHex("fff0b0"))
+			orb.Shape = Enum.PartType.Ball
+			if lights < MAX_LIGHTS then
+				lights += 1
+				local light = Instance.new("PointLight")
+				light.Color = Color3.fromHex("ffd88a")
+				light.Range = 7
+				light.Brightness = 1
+				light.Parent = orb
+			end
+			table.insert(list, orb)
+		end
+		while #list > count do
+			local orb = table.remove(list)
+			if orb:FindFirstChildOfClass("PointLight") then
+				lights -= 1
+			end
+			orb:Destroy()
+		end
+		local root = other.Character and other.Character:FindFirstChild("HumanoidRootPart")
+		for i, orb in list do
+			if root then
+				local angle = now * ORBIT_SPEED + (i - 1) * math.pi * 2 / count
+				orb.CFrame = CFrame.new(root.Position + Vector3.new(math.cos(angle) * ORBIT_RADIUS, 0.6, math.sin(angle) * ORBIT_RADIUS))
+			end
+		end
+	end
+	for other, list in orbiters do
+		if not other.Parent then
+			for _, orb in list do
+				orb:Destroy()
+			end
+			orbiters[other] = nil
+		end
+	end
+end
+
 function SpellFx.start()
 	Net.event("Spell").OnClientEvent:Connect(function(message)
 		if message.k == "ray" then
@@ -486,6 +546,7 @@ function SpellFx.start()
 		end
 	end)
 	RunService.RenderStepped:Connect(step)
+	RunService.RenderStepped:Connect(stepOrbitals)
 end
 
 return SpellFx
