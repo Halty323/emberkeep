@@ -25,8 +25,10 @@ local Rng = require(Shared.Rng)
 local Profiles = require(script.Parent.Parent.Profiles)
 local Teleport = require(script.Parent.Parent.Teleport)
 local Foes = require(script.Parent.Foes)
+local Hazards = require(script.Parent.Hazards)
 local Loot = require(script.Parent.Loot)
 local Party = require(script.Parent.Party)
+local Residue = require(script.Parent.Residue)
 local Spells = require(script.Parent.Spells)
 local WorldBuilder = require(script.Parent.WorldBuilder)
 
@@ -69,6 +71,9 @@ function RunDirector.relight(run, _room, lantern, climber)
 	end
 	WorldBuilder.setLantern(lantern, true)
 	Spells.makeNoise(run, lantern.position, 1.5)
+	if run.boss and run.boss.alive and run.boss.spec.onRelight then
+		run.boss.spec.onRelight(run, run.boss)
+	end
 	Spells.fx(run, { t = "ring", p = lantern.position + Vector3.new(0, 8, 0), r = 4, c = Color3.fromHex("ffcf7a") })
 	if climber then
 		climber.summary.relights += 1
@@ -182,11 +187,22 @@ local function floorTitle(run): string
 	return if run.floorNumber > 1 then `{name} · Floor {run.floorNumber}` else name
 end
 
+-- A floor's twist gets its own banner a moment after the floor's name.
+local function announceTwist(run, player: Player)
+	local twist = Floors.twistById[run.world.plan.twist or ""]
+	if twist then
+		task.delay(3.5, function()
+			notify:FireClient(player, { title = twist.name, line = twist.line, color = Color3.fromHex("e8c0ff"), kind = "banner" })
+		end)
+	end
+end
+
 function RunDirector.addClimber(run, player: Player)
 	if run.climbers[player] then
 		return
 	end
 	local climber = Party.new(player)
+	climber.kindleCooling = if run.wind then 1.8 else 1
 	run.climbers[player] = climber
 	table.insert(run.climbersList, climber)
 	climber.joinedAt = os.clock()
@@ -202,17 +218,11 @@ function RunDirector.addClimber(run, player: Player)
 	placeCharacter(run, climber)
 	Party.rebuild(climber)
 	offerBooks(run, climber)
-	local floor = run.world.floor
-	notify:FireClient(player, { title = floorTitle(run), line = floor.epigraph, color = Color3.fromHex("ffd9a0"), kind = "floor" })
-	if run.world.plan.twist then
-		for _, twist in Floors.twists do
-			if twist.id == run.world.plan.twist then
-				task.delay(3.5, function()
-					notify:FireClient(player, { title = twist.name, line = twist.line, color = Color3.fromHex("e8c0ff"), kind = "banner" })
-				end)
-			end
-		end
-	end
+	notify:FireClient(
+		player,
+		{ title = floorTitle(run), line = run.world.floor.epigraph, color = Color3.fromHex("ffd9a0"), kind = "floor" }
+	)
+	announceTwist(run, player)
 end
 
 function RunDirector.removeClimber(run, player: Player)
@@ -295,7 +305,7 @@ local function buildStair(run, room)
 	light.Brightness = 3
 	light.Parent = column
 	local prompt = Instance.new("ProximityPrompt")
-	prompt.ActionText = if run.floorNumber < Config.FLOORS_IN_BUILD then "Climb the stair" else "Climb to the light"
+	prompt.ActionText = if run.floorNumber < Floors.FLOORS then "Climb the stair" else "Climb to the light"
 	prompt.ObjectText = "The way up"
 	prompt.HoldDuration = 0.6
 	prompt.MaxActivationDistance = 12
@@ -315,7 +325,7 @@ local function buildStair(run, room)
 		run.phase = "ending"
 		RunDirector.announce(run, "The way up", `{player.DisplayName} climbs toward the light`, Color3.fromHex("ffd27a"))
 		task.delay(2.5, function()
-			if run.floorNumber < Config.FLOORS_IN_BUILD then
+			if run.floorNumber < Floors.FLOORS then
 				RunDirector.nextFloor(run)
 			else
 				RunDirector.finish(run, true)
@@ -325,6 +335,7 @@ local function buildStair(run, room)
 end
 
 local function clearRoom(run, room)
+	Foes.clearScenery(run, room)
 	run.activeRoom = nil
 	run.roomState[room.id] = "cleared"
 	run.roomsCleared += 1
@@ -348,7 +359,53 @@ end
 
 function RunDirector.bossDefeated(run, _foe)
 	run.bossKilled = true
-	RunDirector.announce(run, "The Hearth Warden falls", "Its lantern's light is yours.", Color3.fromHex("ffd27a"))
+	run.bossesKilled = (run.bossesKilled or 0) + 1
+	local boss = run.world.floor.boss
+	RunDirector.announce(run, `{boss.name} falls`, boss.defeated or "The way up opens.", Color3.fromHex("ffd27a"))
+end
+
+-- A rest room's fire: each climber may sit by it once, for a heart.
+local function buildRest(run, room)
+	local at = room.center
+	local fire = Instance.new("Part")
+	fire.Name = "Campfire"
+	fire.Anchored = true
+	fire.CanCollide = false
+	fire.Size = Vector3.new(5, 1, 5)
+	fire.Shape = Enum.PartType.Cylinder
+	fire.CFrame = CFrame.new(at + Vector3.new(0, 0.5, 0)) * CFrame.Angles(0, 0, math.rad(90))
+	fire.Color = Color3.fromHex("3a2a22")
+	fire.Material = Enum.Material.Slate
+	fire.Parent = run.world.interact
+	local flame = Instance.new("Fire")
+	flame.Size = 6
+	flame.Heat = 8
+	flame.Color = Color3.fromHex("ff9a4a")
+	flame.SecondaryColor = Color3.fromHex("ffd27a")
+	flame.Parent = fire
+	local light = Instance.new("PointLight")
+	light.Color = Color3.fromHex("ffb070")
+	light.Range = 26
+	light.Brightness = 2.2
+	light.Parent = fire
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.ActionText = "Rest by the fire"
+	prompt.ObjectText = "A heart, once"
+	prompt.HoldDuration = 1.2
+	prompt.MaxActivationDistance = 12
+	prompt.RequiresLineOfSight = false
+	prompt.Parent = fire
+	local rested = {}
+	prompt.Triggered:Connect(function(player)
+		local climber = run.climbers[player]
+		if not climber or rested[player] or climber.downed then
+			return
+		end
+		rested[player] = true
+		Party.heal(climber, 2)
+		Spells.fx(run, { t = "ring", p = at, r = 8, c = Color3.fromHex("ffd27a") })
+		notify:FireClient(player, { title = "Rested", line = "The fire mends a heart.", color = Color3.fromHex("ffd27a"), kind = "small" })
+	end)
 end
 
 local function tickRooms(run)
@@ -419,19 +476,40 @@ local function buildFloor(run)
 		run.spawn = nil
 	end
 	run.rayParams = nil
+	if run.residue then
+		run.residue:destroy()
+		run.residue = nil
+	end
 	local plan = FloorGen.generate(run.seed, run.floorNumber)
 	run.world = WorldBuilder.build(plan, Config.FLOOR_ORIGIN, Workspace)
 	run.roomState = {}
 	run.activeRoom = nil
+	run.blockers = {}
+	run.waves = {}
+	run.lobs = {}
+	run.residue = Residue.new(run, run.world, run.world.folder)
+	-- A windswept floor: one draught for the whole floor, from the seed.
+	run.wind = nil
+	if plan.twist == "windswept" then
+		local angle = (Rng.hash(`wind:{run.seed}:{run.floorNumber}`) % 3600) / 3600 * math.pi * 2
+		run.wind = Vector3.new(math.cos(angle), 0, math.sin(angle)) * 2.4 * Config.STUDS_PER_METRE
+	end
+	runState:SetAttribute("Wind", run.wind or Vector3.zero)
+	for _, climber in run.climbersList do
+		climber.kindleCooling = if run.wind then 1.8 else 1
+	end
+	Hazards.build(run)
 	for id, room in run.world.rooms do
 		local kind = room.plan.type
-		if kind == "start" or kind == "treasure" or kind == "shop" then
+		if kind == "start" or kind == "treasure" or kind == "shop" or kind == "rest" then
 			run.roomState[id] = "cleared"
 		end
 		if kind == "treasure" then
 			Loot.reliquary(run, room.anchor, 3, 1, `treasure:{run.floorNumber}`)
 		elseif kind == "shop" then
 			Loot.shop(run, room)
+		elseif kind == "rest" then
+			buildRest(run, room)
 		end
 	end
 	if not run.studio then
@@ -466,11 +544,11 @@ function RunDirector.nextFloor(run)
 			Party.revive(climber)
 		end
 		placeCharacter(run, climber)
-		local floor = run.world.floor
 		notify:FireClient(
 			climber.player,
-			{ title = floorTitle(run), line = floor.epigraph, color = Color3.fromHex("ffd9a0"), kind = "floor" }
+			{ title = floorTitle(run), line = run.world.floor.epigraph, color = Color3.fromHex("ffd9a0"), kind = "floor" }
 		)
+		announceTwist(run, climber.player)
 	end
 end
 
@@ -577,7 +655,11 @@ function RunDirector.destroy(run)
 	if run.spawn then
 		run.spawn:Destroy()
 	end
-	for _, name in { "Active", "FloorName", "FloorNumber", "Twist", "Seed", "Phase", "BossName", "BossHP", "BossMaxHP" } do
+	if run.residue then
+		run.residue:destroy()
+		run.residue = nil
+	end
+	for _, name in { "Active", "FloorName", "FloorNumber", "Twist", "Seed", "Phase", "BossName", "BossHP", "BossMaxHP", "Wind" } do
 		runState:SetAttribute(name, nil)
 	end
 end
@@ -660,6 +742,9 @@ function RunDirector.start(players: { Player }, seed: number, opts)
 		foes = {},
 		shots = {},
 		pickups = {},
+		waves = {},
+		lobs = {},
+		blockers = {},
 		endedShots = {},
 		hitQueue = {},
 		fxQueue = {},
@@ -676,6 +761,8 @@ function RunDirector.start(players: { Player }, seed: number, opts)
 		Foes = Foes,
 		Spells = Spells,
 		Loot = Loot,
+		Party = Party,
+		Builder = WorldBuilder,
 	}
 	active = run
 	buildFloor(run)
@@ -695,6 +782,10 @@ function RunDirector.start(players: { Player }, seed: number, opts)
 		if run.phase == "play" or run.phase == "ending" then
 			Spells.step(run, dt)
 			Foes.step(run, dt)
+			Hazards.step(run, dt)
+			if run.residue then
+				run.residue:step(dt)
+			end
 		end
 		slow += dt
 		if slow >= 0.1 then

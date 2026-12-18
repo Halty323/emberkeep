@@ -328,7 +328,7 @@ function WorldBuilder.build(plan: FloorGen.FloorPlan, origin: Vector3, parent: I
 		props = {},
 		startPosition = WorldBuilder.cellCenter(origin, 0, 0) + Vector3.new(0, 4, 0),
 	}
-	local deadShare = Config.DEAD_LANTERN_SHARE + (if plan.twist == "dim" then 0.25 else 0)
+	local deadShare = floor.deadLanterns + (if plan.twist == "dim" then 0.25 else 0)
 	local builtEdges: { [string]: boolean } = {}
 	for _, id in plan.order do
 		local room = plan.rooms[id]
@@ -416,7 +416,11 @@ function WorldBuilder.build(plan: FloorGen.FloorPlan, origin: Vector3, parent: I
 				}
 			do
 				if rng:chance(0.75) or #roomWorld.lanterns == 0 then
-					local burning = room.type == "start" or room.type == "shop" or room.type == "treasure" or not rng:chance(deadShare)
+					local burning = room.type == "start"
+						or room.type == "shop"
+						or room.type == "treasure"
+						or room.type == "rest"
+						or not rng:chance(deadShare)
 					table.insert(roomWorld.lanterns, buildLantern(world, geometry, centre + offset, burning, look.lamp))
 				end
 			end

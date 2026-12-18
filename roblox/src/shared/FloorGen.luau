@@ -16,7 +16,7 @@ export type Room = {
 	template: string,
 	name: string,
 	cells: { Cell },
-	type: string, -- start, combat, treasure, shop, boss
+	type: string, -- start, combat, treasure, shop, rest, boss
 	depth: number,
 	portals: { string },
 	awardsRelic: boolean,
@@ -85,7 +85,7 @@ local function newPlan(seed: number, number: number): FloorPlan
 	return {
 		seed = seed,
 		number = number,
-		floorId = Floors.forNumber(number).id,
+		floorId = Floors.forNumber(number, seed).id,
 		rooms = {},
 		order = {},
 		portals = {},
@@ -244,38 +244,54 @@ local function assignRoles(plan: FloorPlan, rng: Rng.Rng): boolean
 		return false
 	end
 	boss.type = "boss"
-	-- The reliquary: another dead end if there is one, else a deep room.
-	local treasure: Room? = nil
+	-- The rest hearth: the deepest room left that can hold it.
+	local rest: Room? = nil
 	for _, room in rooms do
-		if room.type == "combat" and #room.portals == 1 and canHold(room, "treasure") then
-			treasure = room
+		if room.type == "combat" and room.depth >= 1 and canHold(room, "rest") then
+			rest = room
 			break
 		end
 	end
-	if not treasure then
+	if not rest then
+		return false
+	end
+	rest.type = "rest"
+	-- The reliquary and the merchant each turn up on most floors, never
+	-- both on the boss's doorstep (Godot's expedition roles: 70% each).
+	local roleRng = Rng.derive("expedition-roles", plan.seed, plan.number)
+	if roleRng:chance(0.7) then
+		local treasure: Room? = nil
 		for _, room in rooms do
-			if room.type == "combat" and room.depth >= 1 and canHold(room, "treasure") then
+			if room.type == "combat" and #room.portals == 1 and canHold(room, "treasure") then
 				treasure = room
 				break
 			end
 		end
-	end
-	if not treasure then
-		return false
-	end
-	treasure.type = "treasure"
-	-- The merchant: any other room off the start, never on the boss's doorstep.
-	local shops: { Room } = {}
-	for _, room in rooms do
-		if room.type == "combat" and room.depth >= 1 and canHold(room, "shop") and not connected(plan, room.id, boss.id) then
-			table.insert(shops, room)
+		if not treasure then
+			for _, room in rooms do
+				if room.type == "combat" and room.depth >= 1 and canHold(room, "treasure") then
+					treasure = room
+					break
+				end
+			end
+		end
+		if treasure then
+			treasure.type = "treasure"
 		end
 	end
-	if #shops > 0 then
-		table.sort(shops, function(a: Room, b: Room)
-			return a.id < b.id
-		end)
-		rng:pick(shops).type = "shop"
+	if roleRng:chance(0.7) then
+		local shops: { Room } = {}
+		for _, room in rooms do
+			if room.type == "combat" and room.depth >= 1 and canHold(room, "shop") and not connected(plan, room.id, boss.id) then
+				table.insert(shops, room)
+			end
+		end
+		if #shops > 0 then
+			table.sort(shops, function(a: Room, b: Room)
+				return a.id < b.id
+			end)
+			roleRng:pick(shops).type = "shop"
+		end
 	end
 	-- One ordinary fight per floor also awards a relic (expedition balance).
 	local fights: { Room } = {}
@@ -381,7 +397,7 @@ local function fallback(seed: number, number: number): FloorPlan
 		{ 0, 0, "start" },
 		{ 1, 0, "combat" },
 		{ 0, 1, "combat" },
-		{ -1, 0, "treasure" },
+		{ -1, 0, "rest" },
 		{ 1, 1, "shop" },
 		{ 2, 0, "combat" },
 		{ 3, 0, "boss" },
@@ -413,13 +429,8 @@ function FloorGen.generate(seed: number, number: number): FloorPlan
 		end
 	end
 	local result = plan or fallback(seed, number)
-	local twistRng = Rng.derive("twist", seed, number)
-	if number > 1 or twistRng:chance(Floors.FIRST_FLOOR_TWIST_CHANCE) then
-		local twist = twistRng:weighted(Floors.twists, function(t: Floors.Twist)
-			return t.weight
-		end)
-		result.twist = if twist then twist.id else nil
-	end
+	local twist = Floors.climb(seed).twists[number]
+	result.twist = if twist and twist ~= "" then twist else nil
 	return result
 end
 
@@ -445,8 +456,14 @@ function FloorGen.validate(plan: FloorPlan): { string }
 	if counts.boss ~= 1 then
 		table.insert(problems, "there must be one boss room")
 	end
-	if (counts.treasure or 0) ~= 1 then
-		table.insert(problems, "there must be one reliquary")
+	if (counts.treasure or 0) > 1 then
+		table.insert(problems, "there can be at most one reliquary")
+	end
+	if (counts.shop or 0) > 1 then
+		table.insert(problems, "there can be at most one merchant")
+	end
+	if counts.rest ~= 1 then
+		table.insert(problems, "there must be one rest hearth")
 	end
 	for _, room in plan.rooms do
 		if room.type == "boss" and #room.portals ~= 1 then

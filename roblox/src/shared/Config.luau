@@ -14,7 +14,6 @@ Config.DOOR_WIDTH = 12
 Config.DOOR_HEIGHT = 13
 Config.FLOOR_ORIGIN = Vector3.new(0, 0, 3000) -- where a run's floor is built
 Config.ROOMS_PER_FLOOR = 7 -- plus one on floors 3 and up (design doc: 7 to 8)
-Config.FLOORS_IN_BUILD = 3 -- the Waking Cellar three times, deeper and harder, until floors 2-5 are ported
 
 -- Party
 Config.MAX_PARTY = 4
@@ -45,7 +44,6 @@ Config.KINDLE_MAX = 12
 -- Light
 Config.LANTERN_REACH = 17 -- foes inside a burning lantern's pool are exposed
 Config.EXPOSED_DAMAGE = 1.25
-Config.DEAD_LANTERN_SHARE = 0.55 -- the Waking Cellar keeps many lanterns dead
 
 -- Spells
 Config.SHOT_LIFETIME = 1.15 -- seconds, times the range stat

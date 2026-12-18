@@ -243,6 +243,83 @@ test("Some first floors get a twist, not all", function()
 	check(twisted > 60 and twisted < 220, `about 35% expected, got {twisted} of 400`)
 end)
 
+test("FloorGen builds valid floors on every floor of the climb", function()
+	for seed = 1, 200 do
+		for number = 1, 5 do
+			local plan = FloorGen.generate(seed * 6151, number)
+			local problems = FloorGen.validate(plan)
+			check(#problems == 0, `seed {seed * 6151} floor {number}: {table.concat(problems, "; ")}`)
+			local rests, bosses = 0, 0
+			for _, room in plan.rooms do
+				if room.type == "rest" then
+					rests += 1
+				elseif room.type == "boss" then
+					bosses += 1
+				end
+			end
+			equal(rests, 1, `seed {seed} floor {number}: one rest room`)
+			equal(bosses, 1, `seed {seed} floor {number}: one boss`)
+		end
+	end
+end)
+
+-- Floors -------------------------------------------------------------------------
+
+local Floors = load("Floors")
+local SharedFoes = load("Foes")
+
+test("Floors.climb: five floors, no theme twice, bands in order", function()
+	local seen = {}
+	for seed = 1, 400 do
+		local climb = Floors.climb(seed)
+		equal(#climb.themes, Floors.FLOORS, "five themes")
+		local used = {}
+		for depth, id in climb.themes do
+			local floor = Floors.byId[id]
+			check(floor, `unknown theme {id}`)
+			equal(floor.band, Floors.BANDS[depth], `seed {seed} floor {depth}: band`)
+			check(not used[id], `seed {seed}: theme {id} twice`)
+			used[id] = true
+			seen[id] = true
+		end
+		local twists = {}
+		for depth, id in climb.twists do
+			if id ~= "" then
+				local twist = Floors.twistById[id]
+				check(twist, `unknown twist {id}`)
+				check(depth >= twist.minDepth, `twist {id} too shallow`)
+				check(not twists[id], `seed {seed}: twist {id} twice`)
+				check(not table.find(Floors.byId[climb.themes[depth]].excludeTwists, id), `twist {id} on a theme that excludes it`)
+				twists[id] = true
+			else
+				check(depth == 1, `seed {seed}: floor {depth} has no twist`)
+			end
+		end
+	end
+	for _, floor in Floors.list do
+		check(seen[floor.id], `theme {floor.id} never appears in 400 climbs`)
+	end
+end)
+
+test("Every foe a floor names exists, and has server behaviour", function()
+	local specs = ""
+	for _, name in { "Classic", "Theme", "Bosses" } do
+		specs ..= fs.readFile(`src/server/Run/Kinds/{name}.luau`)
+	end
+	for _, floor in Floors.list do
+		check(SharedFoes[floor.boss.kind] and SharedFoes[floor.boss.kind].boss, `{floor.id}: boss {floor.boss.kind}`)
+		check(string.find(specs, `kinds.{floor.boss.kind} =`, 1, true), `no behaviour for boss {floor.boss.kind}`)
+		for _, entry in floor.roster do
+			check(SharedFoes[entry.kind], `{floor.id}: unknown foe {entry.kind}`)
+		end
+	end
+	for kind, def in SharedFoes do
+		if typeof(def) == "table" and def.health then
+			check(string.find(specs, `kinds.{kind} =`, 1, true), `no behaviour for foe {kind}`)
+		end
+	end
+end)
+
 -- Forge ------------------------------------------------------------------------
 
 local Forge = load("Forge")
@@ -355,6 +432,26 @@ test("Reactions pair the right elements, in either order", function()
 	equal(used, "frost", "the carried mark is used up")
 	equal((Reactions.find({ frost = 4 }, 5, { "ember" })), nil, "expired marks do not react")
 	equal((Reactions.find({ ember = 10 }, 5, { "ember", "frost" })), nil, "the same blow never reacts with itself")
+end)
+
+test("All twelve reactions, wildcards last", function()
+	local count = 0
+	for _ in Reactions.list do
+		count += 1
+	end
+	equal(count, 12, "twelve reactions")
+	equal(#Reactions.ORDER, 12, "twelve in the journal order")
+	equal(Reactions.between("tide", "ember").id, "steam", "tide + ember")
+	equal(Reactions.between("wax", "ember").id, "wildfire", "wax + ember")
+	equal(Reactions.between("tide", "frost").id, "freeze", "tide + frost")
+	equal(Reactions.between("wax", "frost").id, "set", "wax + frost")
+	equal(Reactions.between("tide", "storm").id, "surge", "tide + storm")
+	equal(Reactions.between("radiance", "glass").id, "prism", "radiance + glass, not flare or refract")
+	equal(Reactions.between("radiance", "venom").id, "flare", "radiance + anything")
+	equal(Reactions.between("ember", "glass").id, "refract", "glass + anything")
+	equal(Reactions.between("glass", "glass"), nil, "an element never reacts with itself")
+	local _, _, arriving = Reactions.find({ glass = 10 }, 5, { "frost" })
+	equal(arriving, "frost", "the arriving element is reported")
 end)
 
 -- Progression --------------------------------------------------------------------

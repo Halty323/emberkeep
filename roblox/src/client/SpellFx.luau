@@ -168,7 +168,13 @@ local function addShots(message)
 	end
 end
 
+local runState = game:GetService("ReplicatedStorage"):WaitForChild("RunState")
+
 local function step(dt: number)
+	local wind = runState:GetAttribute("Wind")
+	if typeof(wind) ~= "Vector3" or wind.Magnitude < 0.01 then
+		wind = nil
+	end
 	local geometry = runGeometry()
 	if geometry then
 		geometryParams.FilterDescendantsInstances = { geometry }
@@ -201,6 +207,9 @@ local function step(dt: number)
 			end
 		end
 		local to = v.pos + v.dir * v.speed * dt
+		if wind then
+			to += wind * dt
+		end
 		if geometry then
 			local hit = Workspace:Raycast(v.pos, to - v.pos, geometryParams)
 			if hit then
@@ -288,6 +297,74 @@ function SpellFx.beam(a: Vector3, b: Vector3, color: Color3, width: number?, tim
 	TweenService:Create(core, TweenInfo.new(t), { Transparency = 1 }):Play()
 	Debris:AddItem(beam, t + 0.05)
 	Debris:AddItem(core, t + 0.05)
+end
+
+-- A ring spreading along the floor, drawn as segments so its gaps show.
+function SpellFx.wave(at: Vector3, speed: number, reach: number, color: Color3, gaps: string?, segments: number?)
+	local count = segments or 28
+	local open = {}
+	if gaps then
+		for index in string.gmatch(gaps, "%d+") do
+			open[tonumber(index)] = true
+		end
+	end
+	local pieces = {}
+	for i = 0, count - 1 do
+		if not open[i] then
+			local piece = basePart("Wave", Vector3.new(1, 1.6, 1), color)
+			piece.Transparency = 0.2
+			table.insert(pieces, { part = piece, angle = i / count * math.pi * 2 })
+		end
+	end
+	local born = os.clock()
+	local connection
+	connection = RunService.RenderStepped:Connect(function()
+		local radius = 2 + (os.clock() - born) * speed
+		if radius > reach then
+			connection:Disconnect()
+			for _, piece in pieces do
+				piece.part:Destroy()
+			end
+			return
+		end
+		local width = radius * math.pi * 2 / count * 0.92
+		for _, piece in pieces do
+			local d = Vector3.new(math.cos(piece.angle), 0, math.sin(piece.angle))
+			local p = Vector3.new(at.X, at.Y + 0.8, at.Z) + d * radius
+			piece.part.Size = Vector3.new(width, 1.6, 0.6)
+			piece.part.CFrame = CFrame.lookAt(p, p + d)
+			piece.part.Transparency = 0.2 + 0.6 * radius / reach
+		end
+	end)
+end
+
+-- A flat fan on the floor: where a gust is about to blow.
+function SpellFx.cone(at: Vector3, dir: Vector3, reach: number, angle: number, duration: number, color: Color3)
+	for i = -2, 2 do
+		local a = i / 2 * angle
+		local c, s = math.cos(a), math.sin(a)
+		local d = Vector3.new(dir.X * c - dir.Z * s, 0, dir.X * s + dir.Z * c)
+		local mid = Vector3.new(at.X, at.Y + 0.15, at.Z) + d * reach / 2
+		local ray = basePart("Cone", Vector3.new(0.6, 0.1, reach), color)
+		ray.Transparency = 0.6
+		ray.CFrame = CFrame.lookAt(mid, mid + d)
+		TweenService:Create(ray, TweenInfo.new(duration), { Transparency = 1 }):Play()
+		Debris:AddItem(ray, duration + 0.05)
+	end
+end
+
+-- A line on the floor that fills in before it strikes.
+function SpellFx.line(a: Vector3, b: Vector3, width: number, duration: number, color: Color3)
+	local length = (b - a).Magnitude
+	if length < 0.1 then
+		return
+	end
+	local mid = (a + b) / 2 + Vector3.new(0, 0.2, 0)
+	local edge = basePart("LineWarn", Vector3.new(width, 0.12, length), color)
+	edge.Transparency = 0.6
+	edge.CFrame = CFrame.lookAt(mid, mid + (b - a))
+	TweenService:Create(edge, TweenInfo.new(duration, Enum.EasingStyle.Linear), { Transparency = 0.2 }):Play()
+	Debris:AddItem(edge, duration + 0.1)
 end
 
 -- Damage numbers and reaction names float up from where they land.
@@ -380,6 +457,24 @@ function SpellFx.start()
 				local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
 				if root and (root.Position - fx.p).Magnitude < 80 then
 					CameraController.shake(fx.m)
+				end
+			elseif fx.t == "wave" then
+				SpellFx.wave(fx.p, fx.s, fx.r, fx.c, fx.g, fx.n)
+			elseif fx.t == "cone" then
+				SpellFx.cone(fx.p, fx.d, fx.r, fx.a, fx.w or 1, fx.c)
+			elseif fx.t == "gust" then
+				SpellFx.cone(fx.p, fx.d, fx.r, math.rad(32), 0.35, fx.c)
+				SpellFx.burst(fx.p + fx.d * 6 + Vector3.new(0, 3, 0), fx.c, 10)
+			elseif fx.t == "line" then
+				SpellFx.line(fx.a, fx.b, fx.w, fx.d, fx.c)
+			elseif fx.t == "push" then
+				-- A shove from a gust or a pull: applied to our own character,
+				-- which only we move.
+				if fx.u == player.UserId then
+					local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+					if root then
+						root.AssemblyLinearVelocity += fx.v
+					end
 				end
 			elseif fx.t == "hurt" then
 				CameraController.shake(0.35)

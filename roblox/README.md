@@ -4,12 +4,16 @@ This folder is the Roblox port of Emberkeep, written in Luau and synced into
 Roblox Studio with [Rojo](https://rojo.space). The Godot game in the rest of
 the repository is untouched.
 
-**Milestone 1** is a playable core:
+What is in so far:
 
 - **The Hearth.** A lobby where players gather. Two queue pads each start a climb for 1 to 4 players.
 - **Saved progression.** Level, Embers, titles and a discovery index are saved, and new relics join the pool as you level.
-- **Three seeded floors of the Waking Cellar,** each harder than the last. Each floor has 7 rooms with a reliquary and a shop. It also has lanterns to relight, and six kinds of foes.
-- **A boss.** The Hearth Warden ends the floor.
+- **The whole tower.** A climb is five seeded floors drawn from eight themes: the Waking Cellar first, three of the Drowned Cistern, Mosslit Halls, Candle Crypt, Frostbound Archive, Ashen Kiln and Clockwork Belfry, and the Last Hearth at the top. The seed picks the themes and each floor's twist (Guttering, Overgrown, Gilded, Flooded, Swarming, Restless, Windswept).
+- **Every foe.** The five classics, every theme's own foes, foes from floors already climbed coming back rarer, and elites (gilded, twinned, volatile, warded) from floor 2 up.
+- **All eight bosses,** one for each theme, each with its own rules: the Hearth Warden, the Sluice Mother, the Mosskeeper, the Chandler, the Hoarfrost Archivist, the Kilnmother, the Hour Keeper and the Last Light.
+- **What lies on the floor.** Water, wax, fire, ice, moss, glass and ink, plus spore and steam clouds, all reacting to your spells. Fire vents in the Kiln and pendulum blades in the Belfry.
+- **All twelve reactions,** including the ones the floor sets up (a foe in water is soaked, in wax waxed, on ice chilled).
+- **Rooms.** Each floor has fights, a boss, a rest room with a fire that mends a heart, and usually a reliquary and a shop.
 - **Results.** A results screen shows XP, Embers, level-ups and unlocks.
 - **Third-person camera.** It sits over your shoulder, and **V** switches to first person.
 
@@ -64,7 +68,8 @@ downed teammate by standing near them for 3 seconds.
 - **Different seeds.** Each seed should give a different layout, books and relic offers.
 - **Fun of casting and dashing.** Try catching embers while you dash, and check that Kindle builds and fades, and that reactions pop.
 - **Lanterns.** Foes standing in lit pools should take more damage. Snuffers should put lanterns out, and your spells should relight them.
-- **The Warden fight.** It has a lantern cone. In phase 2, shoot its lantern to stun it.
+- **The bosses.** The Warden has a lantern cone; in phase 2 shoot its lantern. The Sluice Mother hides under her flood; keep to the lantern islands and use ice to pin her. Burn the Mosskeeper's moss, then wilt all three bulbs together. Get off the Chandler's wax before the wick catches. Burn the Archivist. Strike the Kilnmother while her door is open. Jump the Hour Keeper's hands. Relight lanterns to dim the Last Light.
+- **Floors.** Water should slow you and put out burning foes, fire on wax and moss should spread, lightning should run through pools, and glass should split your spells.
 - **Feel.** Is anything too dark, too fast, too slow or too punishing? The numbers are all in `src/shared/Config.luau`.
 - **Look.** Global light, fog, bloom and colour grade are in `default.project.json` (under `Lighting`). Each floor's colours, materials and ambient tint are in `src/shared/Floors.luau` (`look`), and ceilings, lanterns, furniture and other dressing are built in `src/server/Run/Decor.luau`.
 
@@ -135,14 +140,16 @@ roblox/
     Floors, FloorGen     floor data and the seeded room-graph generator
     Forge                spellbooks: 9 flying patterns plus rays, 4 elements, traits
     Relics, Stats        31 relics, 3 pairings, stat totals
-    Reactions            Shatter, Overload, Blight, Brittle
+    Reactions            all twelve reactions
     Progression          profile, XP curve, titles, unlocks, run rewards
-    Foes, Net            foe stats, remote events
+    Foes, Net            every foe's numbers, remote events
   src/server/            ServerScriptService.Server
     Main                 decides lobby or climb server
     Lobby, Teleport      the Hearth, queue pads, reserved servers
     Profiles             DataStore save with session locking
-    Run/                 one climb: RunDirector, WorldBuilder, Party, Spells, Foes, Loot
+    Run/                 one climb: RunDirector, WorldBuilder, Party, Spells, Foes, Loot,
+                         Residue (what lies on the floor), Hazards (pools, vents, blades)
+    Run/Kinds/           how each foe behaves: Classic, Theme, Bosses
   src/client/            StarterPlayerScripts.Client
     CameraController     over-the-shoulder camera, first-person toggle
     Controls, Hud, Menus, SpellFx, Pickups, Sounds, Ui
@@ -162,10 +169,9 @@ lune run tests/run.luau      # unit tests: seeds, floors, books, relics, reactio
 rojo build -o Emberkeep.rbxl
 ```
 
-## Not in this milestone
+## Not in yet
 
-- The real floors 2 to 5 and their bosses. For now `Config.FLOORS_IN_BUILD` is 3: the stairs after the Warden lead to a new, harder seeded Cellar twice, and the third Warden's stairs end the climb as a win.
-- Secrets, chests, elites, Death's bargain and the dark store.
+- The full relic list, held items, chests, secret rooms, Death's bargain and the dark store (next).
 - Real sounds. The sounds are placeholders, and real audio needs uploaded assets.
 - Monetization: the Lantern Pass, the cosmetics shop and daily rewards.
 - Kindling heat levels.

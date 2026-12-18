@@ -2,6 +2,10 @@
 -- Foe numbers from scripts/enemy.gd and scripts/foes/*.gd: health, speed
 -- (metres a second), radius (metres) and colour. The server converts metres
 -- to studs with Config.STUDS_PER_METRE.
+--
+-- shape: how the gelatin body is drawn (ball, block, tall, flat).
+-- inert: part of a fight's scenery (a post, a dropped lantern, an ember);
+--        it never holds the room shut and goes when the fight ends.
 
 export type FoeKind = {
 	health: number,
@@ -10,23 +14,102 @@ export type FoeKind = {
 	color: Color3,
 	contact: boolean,
 	coins: number, -- average coins it drops
+	shape: string,
 	boss: boolean?,
 	flying: boolean?,
+	inert: boolean?,
+	ghost: boolean?, -- drifts through pillars and furniture
+	noElite: boolean?,
+	height: number?, -- metres, when it is not its diameter
 }
 
 local function hex(v: string): Color3
 	return Color3.fromHex(v)
 end
 
+local function kind(health: number, speed: number, radius: number, color: string, extra: { [string]: any }?): FoeKind
+	local k: any = {
+		health = health,
+		speed = speed,
+		radius = radius,
+		color = hex(color),
+		contact = true,
+		coins = 0.3,
+		shape = "ball",
+	}
+	if extra then
+		for key, value in extra do
+			k[key] = value
+		end
+	end
+	return k :: FoeKind
+end
+
 local Foes = {
-	mote = { health = 15, speed = 2.0, radius = 0.37, color = hex("bf8173"), contact = true, coins = 0.3 },
-	spitter = { health = 19, speed = 1.25, radius = 0.4, color = hex("9caaa1"), contact = true, coins = 0.4 },
-	charger = { health = 25, speed = 1.5, radius = 0.44, color = hex("c68e65"), contact = true, coins = 0.4 },
-	snuffer = { health = 10, speed = 3.0, radius = 0.3, color = hex("cfc7b0"), contact = true, coins = 0.3, flying = true },
-	drip = { health = 14, speed = 2.2, radius = 0.38, color = hex("d9c9a0"), contact = true, coins = 0.3 },
-	shackled = { health = 70, speed = 1.0, radius = 0.7, color = hex("8a8172"), contact = true, coins = 1.5 },
-	shackle_post = { health = 30, speed = 0, radius = 0.35, color = hex("6b5a46"), contact = false, coins = 0 },
-	warden = { health = 260, speed = 1.0, radius = 1.0, color = hex("c4a27a"), contact = true, coins = 0, boss = true },
+	-- The five kinds every floor shares, and the splitter's wisps.
+	mote = kind(15, 2.0, 0.37, "bf8173"),
+	spitter = kind(19, 1.25, 0.4, "9caaa1", { coins = 0.4 }),
+	charger = kind(25, 1.5, 0.44, "c68e65", { coins = 0.4 }),
+	splitter = kind(27, 1.65, 0.5, "9f8eb2", { coins = 0.4 }),
+	brute = kind(48, 1.15, 0.62, "968b78", { coins = 0.6, shape = "block" }),
+	wisp = kind(9, 3.3, 0.26, "d1b6d6", { coins = 0.1, noElite = true }),
+	-- The Waking Cellar
+	snuffer = kind(10, 3.0, 0.3, "cfc7b0", { flying = true }),
+	drip = kind(14, 2.2, 0.38, "d9c9a0"),
+	shackled = kind(70, 1.0, 0.7, "8a8172", { coins = 1.5, shape = "block", height = 2.3 * 0.7 }),
+	-- The Drowned Cistern
+	lurker = kind(24, 2.6, 0.4, "5f8f8a", { shape = "flat" }),
+	bailer = kind(22, 1.2, 0.45, "7a8f96", { shape = "tall" }),
+	-- The Mosslit Halls
+	sporecap = kind(30, 1.0, 0.5, "b9a98a", { shape = "tall", coins = 0.4 }),
+	rootling = kind(22, 0, 0.42, "6f8a4e", { shape = "tall", noElite = true }),
+	lichen = kind(36, 1.6, 0.5, "7f9a83", { shape = "flat", coins = 0.4 }),
+	-- The Candle Crypt
+	mourner = kind(28, 1.35, 0.42, "c9c0d8", { shape = "tall", ghost = true, contact = false }),
+	tallow = kind(58, 1.0, 0.62, "d8c39a", { shape = "block", coins = 0.6 }),
+	lampwright = kind(34, 1.5, 0.45, "c9a46a", { shape = "tall", coins = 0.5 }),
+	-- The Frostbound Archive
+	pages = kind(6, 3.0, 0.22, "e8e4d8", { shape = "flat", flying = true, coins = 0.1, noElite = true }),
+	scrivener = kind(30, 1.3, 0.45, "6b6f88", { shape = "tall", coins = 0.4 }),
+	prism = kind(40, 1.2, 0.5, "bfe6ff", { shape = "tall", coins = 0.5 }),
+	-- The Ashen Kiln
+	clinker = kind(44, 1.25, 0.5, "6a5a50", { shape = "block", coins = 0.5 }),
+	bellows = kind(34, 1.1, 0.5, "8a6a4a", { shape = "block", coins = 0.4 }),
+	cinderling = kind(18, 2.6, 0.34, "f08a4b", { coins = 0.2 }),
+	-- The Clockwork Belfry
+	cog = kind(26, 1.0, 0.4, "b08a4a", { shape = "flat", coins = 0.3 }),
+	chime = kind(30, 0.8, 0.48, "c9a860", { shape = "tall", coins = 0.4 }),
+	-- Scenery of a fight
+	shackle_post = kind(30, 0, 0.35, "6b5a46", { contact = false, inert = true, coins = 0, shape = "tall", height = 2.6 }),
+	dropped_lantern = kind(1, 0, 0.3, "f7bb6d", { contact = false, inert = true, coins = 0 }),
+	ember = kind(1, 0, 0.25, "ff9a4a", { contact = false, inert = true, coins = 0 }),
+	-- Summoned by bosses
+	effigy = kind(34, 2.4, 0.38, "e8d8b8", { contact = false, coins = 0, shape = "tall", noElite = true }),
+	bulb = kind(70, 0, 0.55, "9bc46a", { coins = 0, noElite = true }),
+	-- The eight bosses
+	warden = kind(260, 1.0, 1.0, "c4a27a", { coins = 0, boss = true, shape = "block", height = 2.4 }),
+	sluice = kind(280, 1.7, 0.95, "4f7f86", { coins = 0, boss = true, shape = "flat", height = 1.4 }),
+	mosskeeper = kind(300, 0, 1.1, "6f9a5a", { coins = 0, boss = true, height = 2.0 }),
+	chandler = kind(300, 1.3, 0.8, "d9c49a", { coins = 0, boss = true, shape = "tall", height = 3.0 }),
+	archivist = kind(290, 1.2, 0.8, "a8c0d8", { coins = 0, boss = true, shape = "tall", height = 2.8 }),
+	kilnmother = kind(320, 0, 1.3, "6a4a3a", { coins = 0, boss = true, shape = "block", height = 3.2 }),
+	hourkeeper = kind(300, 0, 1.1, "c9a860", { coins = 0, boss = true, shape = "tall", height = 2.6 }),
+	last_light = kind(300, 2.2, 0.8, "4a3a6e", { coins = 0, boss = true, height = 2.2 }),
 } :: { [string]: FoeKind }
+
+-- The five kinds every floor shares; a floor's own foes are what make it.
+Foes.CLASSICS = { "mote", "spitter", "charger", "splitter", "brute" } :: any
+-- Foes of floors already climbed this run come back, rarer, one at a time.
+Foes.EARLIER_WEIGHT = 0.3 :: any
+Foes.ELITE_CHANCE = { 0.0, 0.2, 0.3, 0.36, 0.42 } :: any
+Foes.ELITES = { "gilded", "twinned", "volatile", "warded" } :: any
+Foes.ELITE_COLOR = {
+	gilded = hex("ffd36b"),
+	twinned = hex("c9a4ff"),
+	volatile = hex("ff8a6a"),
+	warded = hex("a3dacf"),
+} :: any
+-- Combinations make players stronger; the upper floors answer.
+Foes.TOUGHNESS = { 1.0, 1.0, 1.1, 1.2, 1.3 } :: any
 
 return Foes

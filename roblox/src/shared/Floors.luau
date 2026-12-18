@@ -1,7 +1,12 @@
 --!strict
--- Floor themes and room templates, converted from content/floors.json and
--- content/rooms.json in the Godot game. Milestone 1 builds the Waking
--- Cellar; the other floors get added here as they are ported.
+-- Floor themes, climbs and twists, converted from content/floors.json, and
+-- the room templates from content/rooms.json in the Godot game.
+--
+-- A climb is five floors: the first is the Waking Cellar or the Drowned
+-- Cistern, the last is always the Last Hearth, and the three between are
+-- three of the five middle themes in the seed's own order.
+
+local Rng = require(script.Parent.Rng)
 
 export type RosterEntry = { kind: string, weight: number, cap: number }
 export type Look = {
@@ -18,14 +23,20 @@ export type Look = {
 	ceiling: Color3,
 	ceilingMaterial: Enum.Material,
 	beam: Color3, -- ceiling joists
+	candles: number, -- how many candles dress the room (1 = usual)
 }
 export type Floor = {
 	id: string,
 	name: string,
+	band: string,
 	epigraph: string,
 	arrival: { string },
+	lore: string,
 	boss: { kind: string, name: string, intro: { string } },
 	roster: { RosterEntry },
+	hazard: string, -- "", water, wax, frost, vents, pendulums
+	excludeTwists: { string },
+	deadLanterns: number, -- share of lanterns that start dead
 	look: Look,
 }
 export type RoomTemplate = {
@@ -36,10 +47,32 @@ export type RoomTemplate = {
 	roles: { [string]: boolean },
 	weight: number,
 }
-export type Twist = { id: string, name: string, line: string, weight: number }
+export type Twist = { id: string, name: string, line: string, minDepth: number, weight: number }
 
 local function hex(value: string): Color3
 	return Color3.fromHex(value)
+end
+
+-- Roblox materials darken the colour they are given, so the Godot colours
+-- are lifted a little toward white.
+local function lift(value: string, amount: number): Color3
+	return Color3.fromHex(value):Lerp(Color3.new(1, 1, 1), amount)
+end
+
+local function floorColors(list: { string }): { Color3 }
+	local out = {}
+	for _, v in list do
+		table.insert(out, lift(v, 0.07))
+	end
+	return out
+end
+
+local function roster(list: { { any } }): { RosterEntry }
+	local out = {}
+	for _, e in list do
+		table.insert(out, { kind = e[1] :: string, weight = e[2] :: number, cap = e[3] :: number })
+	end
+	return out
 end
 
 local Floors = {}
@@ -48,25 +81,26 @@ Floors.list = {
 	{
 		id = "cellar",
 		name = "The Waking Cellar",
+		band = "first",
 		epigraph = "Where the keepers stored their little lights. One of them wakes.",
 		arrival = { "You wake in the cellar", "Clear rooms, find relics, climb to the light." },
+		lore = "The keepers of Emberkeep gathered every stray spark they could find and shut them in jars beneath the tower, to burn a little at a time. The jailer still walks the cellar with the only lantern allowed to shine there.",
 		boss = {
 			kind = "warden",
 			name = "THE HEARTH WARDEN",
 			intro = { "The Hearth Warden listens", "It hunts by sound. Only in its lantern's light can it be hurt." },
 		},
-		roster = {
-			{ kind = "mote", weight = 3.0, cap = 9 },
-			{ kind = "spitter", weight = 2.0, cap = 9 },
-			{ kind = "charger", weight = 2.0, cap = 9 },
-			{ kind = "snuffer", weight = 1.4, cap = 2 },
-			{ kind = "drip", weight = 1.4, cap = 3 },
-			{ kind = "shackled", weight = 0.7, cap = 1 },
-		},
-		-- Cool stone in shadow, warm pools under the lanterns, a plank
-		-- ceiling on heavy joists (content/floors.json: ceiling "wood").
-		-- Colours are a little lighter than Godot's because Roblox
-		-- materials darken the colour they are given.
+		roster = roster({
+			{ "mote", 3.0, 9 },
+			{ "spitter", 2.0, 9 },
+			{ "charger", 2.0, 9 },
+			{ "snuffer", 1.4, 2 },
+			{ "drip", 1.4, 3 },
+			{ "shackled", 0.7, 1 },
+		}),
+		hazard = "",
+		excludeTwists = {},
+		deadLanterns = 0.55,
 		look = {
 			floor = { hex("57514a"), hex("524d47"), hex("5b544b"), hex("4e4a44"), hex("5e554b") },
 			wall = hex("5c6166"),
@@ -81,6 +115,298 @@ Floors.list = {
 			ceiling = hex("3a2e24"),
 			ceilingMaterial = Enum.Material.WoodPlanks,
 			beam = hex("4f3f2e"),
+			candles = 1.0,
+		},
+	},
+	{
+		id = "cistern",
+		name = "The Drowned Cistern",
+		band = "first",
+		epigraph = "The keep drank from here once. Now the water drinks the light.",
+		arrival = { "You wake above black water", "Keep out of the deep pools. Climb to the light." },
+		lore = "Beside the cellar lies the cistern that fed the tower. When the keepers flooded it to drown the sparks that escaped their jars, something long and patient moved in below the surface, and it has been opening the sluices ever since.",
+		boss = {
+			kind = "sluice",
+			name = "THE SLUICE MOTHER",
+			intro = { "The Sluice Mother stirs", "She hides in the flood. When the water drains, she is stranded." },
+		},
+		roster = roster({
+			{ "mote", 2.4, 9 },
+			{ "spitter", 1.6, 9 },
+			{ "charger", 1.4, 9 },
+			{ "drip", 1.6, 3 },
+			{ "lurker", 1.7, 3 },
+			{ "bailer", 1.2, 2 },
+			{ "snuffer", 0.6, 1 },
+		}),
+		hazard = "water",
+		excludeTwists = { "flooded" },
+		deadLanterns = 0.45,
+		look = {
+			floor = floorColors({ "36424a", "323d45", "3a474f", "2f3940", "3d4a52" }),
+			wall = lift("2c3a42", 0.17),
+			cap = lift("4f6a70", 0.1),
+			base = lift("1a2a30", 0.08),
+			motes = hex("9fd8e0"),
+			lamp = hex("ffc48a"),
+			ambient = hex("3f5864"),
+			fog = hex("0f2230"),
+			floorMaterial = Enum.Material.Slate,
+			wallMaterial = Enum.Material.Cobblestone,
+			ceiling = lift("2c3a42", 0.1),
+			ceilingMaterial = Enum.Material.Slate,
+			beam = lift("1a2a30", 0.15),
+			candles = 0.6,
+		},
+	},
+	{
+		id = "halls",
+		name = "The Mosslit Halls",
+		band = "middle",
+		epigraph = "The moss remembers every light that passed. It grew to keep them.",
+		arrival = { "The Mosslit Halls", "Every spore here is listening." },
+		lore = "The tower's great halls were left to the moss when the keepers moved upward. It feeds on stray light, and its gardener tends it with roots that run under every floor.",
+		boss = {
+			kind = "mosskeeper",
+			name = "THE MOSSKEEPER",
+			intro = { "The Mosskeeper takes root", "Missed spells feed its moss; fire burns it through its roots." },
+		},
+		roster = roster({
+			{ "mote", 1.4, 9 },
+			{ "spitter", 1.4, 9 },
+			{ "charger", 1.3, 9 },
+			{ "splitter", 1.8, 9 },
+			{ "brute", 1.2, 3 },
+			{ "sporecap", 1.4, 2 },
+			{ "rootling", 1.1, 1 },
+			{ "lichen", 1.2, 2 },
+		}),
+		hazard = "",
+		excludeTwists = { "overgrown" },
+		deadLanterns = 0.35,
+		look = {
+			floor = floorColors({ "444a3c", "404536", "49503f", "3c4234", "4a4c3d" }),
+			wall = lift("37433b", 0.16),
+			cap = lift("5d6650", 0.1),
+			base = lift("202b26", 0.08),
+			motes = hex("b9e3a0"),
+			lamp = hex("ffd08a"),
+			ambient = hex("4c5a4c"),
+			fog = hex("17241c"),
+			floorMaterial = Enum.Material.Slate,
+			wallMaterial = Enum.Material.Cobblestone,
+			ceiling = lift("37433b", 0.08),
+			ceilingMaterial = Enum.Material.Slate,
+			beam = lift("202b26", 0.15),
+			candles = 0.8,
+		},
+	},
+	{
+		id = "crypt",
+		name = "The Candle Crypt",
+		band = "middle",
+		epigraph = "Every candle here was someone's last light.",
+		arrival = { "The Candle Crypt", "The mourners only show themselves in light." },
+		lore = "The keepers who died in the tower were laid out with a candle each, and the candles never went out. The wax has been pouring for a hundred years, and the woman who dips new ones has started making them in other shapes.",
+		boss = {
+			kind = "chandler",
+			name = "THE CHANDLER",
+			intro = { "The Chandler dips her wick", "Her wax becomes fire. Stay on bare stone, or burn it first." },
+		},
+		roster = roster({
+			{ "mote", 1.4, 9 },
+			{ "spitter", 1.2, 9 },
+			{ "splitter", 1.4, 9 },
+			{ "brute", 1.0, 3 },
+			{ "mourner", 1.6, 3 },
+			{ "tallow", 1.2, 2 },
+			{ "snuffer", 1.0, 2 },
+			{ "lampwright", 0.6, 1 },
+		}),
+		hazard = "wax",
+		excludeTwists = {},
+		deadLanterns = 0.35,
+		look = {
+			floor = floorColors({ "4a4245", "453e41", "4f474a", "413a3d", "52494b" }),
+			wall = lift("3a3238", 0.16),
+			cap = lift("6e6158", 0.1),
+			base = lift("241c22", 0.08),
+			motes = hex("f2d6a0"),
+			lamp = hex("ffb060"),
+			ambient = hex("54485a"),
+			fog = hex("1f1626"),
+			floorMaterial = Enum.Material.Marble,
+			wallMaterial = Enum.Material.Granite,
+			ceiling = lift("3a3238", 0.08),
+			ceilingMaterial = Enum.Material.Granite,
+			beam = lift("241c22", 0.15),
+			candles = 2.2,
+		},
+	},
+	{
+		id = "archive",
+		name = "The Frostbound Archive",
+		band = "middle",
+		epigraph = "The keepers wrote down every flame they ever put out.",
+		arrival = { "The Frostbound Archive", "The floors are ice. Fire undoes the frost." },
+		lore = "Every spark the keepers extinguished was recorded here, on pages kept cold so the ink could not burn. The archivist still files them, and the pages have learned to fly.",
+		boss = {
+			kind = "archivist",
+			name = "THE HOARFROST ARCHIVIST",
+			intro = { "The Hoarfrost Archivist looks up", "Her frost turns your spells aside. Burning melts it." },
+		},
+		roster = roster({
+			{ "mote", 1.2, 9 },
+			{ "spitter", 1.4, 9 },
+			{ "charger", 1.0, 9 },
+			{ "brute", 1.0, 3 },
+			{ "pages", 1.5, 2 },
+			{ "scrivener", 1.3, 2 },
+			{ "prism", 0.8, 2 },
+		}),
+		hazard = "frost",
+		excludeTwists = {},
+		deadLanterns = 0.3,
+		look = {
+			floor = floorColors({ "5a6168", "555c63", "5f666d", "50575e", "626a71" }),
+			wall = lift("46505a", 0.14),
+			cap = lift("8d98a0", 0.08),
+			base = lift("2c3640", 0.08),
+			motes = hex("e8f4ff"),
+			lamp = hex("ffd9a8"),
+			ambient = hex("5e6878"),
+			fog = hex("223042"),
+			floorMaterial = Enum.Material.Marble,
+			wallMaterial = Enum.Material.WoodPlanks,
+			ceiling = hex("3e4650"),
+			ceilingMaterial = Enum.Material.WoodPlanks,
+			beam = hex("2f3740"),
+			candles = 0.5,
+		},
+	},
+	{
+		id = "kiln",
+		name = "The Ashen Kiln",
+		band = "middle",
+		epigraph = "Where the lanterns were fired, and the flawed ones thrown back in.",
+		arrival = { "The Ashen Kiln", "Watch the vents. Everything here wants to burn." },
+		lore = "Halfway up the tower the keepers built the kiln that made their lanterns. It was never allowed to cool. The furnace at its heart has been fed so many sparks that it has started to want more.",
+		boss = {
+			kind = "kilnmother",
+			name = "THE KILNMOTHER",
+			intro = { "The Kilnmother opens her door", "Strike her heart while the door stands open." },
+		},
+		roster = roster({
+			{ "mote", 1.0, 9 },
+			{ "charger", 1.4, 9 },
+			{ "splitter", 1.0, 9 },
+			{ "brute", 1.2, 3 },
+			{ "clinker", 1.5, 3 },
+			{ "bellows", 1.2, 2 },
+			{ "cinderling", 1.4, 4 },
+		}),
+		hazard = "vents",
+		excludeTwists = {},
+		deadLanterns = 0.3,
+		look = {
+			floor = floorColors({ "3a3532", "36312e", "3e3835", "322d2a", "413a36" }),
+			wall = lift("2f2a28", 0.16),
+			cap = lift("5e4a3c", 0.1),
+			base = lift("1c1715", 0.08),
+			motes = hex("ff9a5a"),
+			lamp = hex("ff8a4a"),
+			ambient = hex("644238"),
+			fog = hex("2e160e"),
+			floorMaterial = Enum.Material.Basalt,
+			wallMaterial = Enum.Material.Brick,
+			ceiling = lift("2f2a28", 0.08),
+			ceilingMaterial = Enum.Material.Basalt,
+			beam = lift("1c1715", 0.12),
+			candles = 0.4,
+		},
+	},
+	{
+		id = "belfry",
+		name = "The Clockwork Belfry",
+		band = "middle",
+		epigraph = "The bell rang the hours a light was allowed to burn.",
+		arrival = { "The Clockwork Belfry", "Everything moves on the beat. Learn the swing." },
+		lore = "The keepers rationed warmth by the clock. Their bell tolled curfew, and every lantern in the tower went dark on the last stroke. The clock still runs, and its keeper still counts.",
+		boss = {
+			kind = "hourkeeper",
+			name = "THE HOUR KEEPER",
+			intro = { "The Hour Keeper starts the clock", "Its hands sweep the floor. Dash through them on the strike." },
+		},
+		roster = roster({
+			{ "mote", 1.0, 9 },
+			{ "spitter", 1.2, 9 },
+			{ "charger", 1.4, 9 },
+			{ "splitter", 1.2, 9 },
+			{ "brute", 1.0, 3 },
+			{ "cog", 1.6, 4 },
+			{ "chime", 1.3, 2 },
+			{ "prism", 0.6, 2 },
+		}),
+		hazard = "pendulums",
+		excludeTwists = {},
+		deadLanterns = 0.25,
+		look = {
+			floor = floorColors({ "514a3e", "4c4539", "554d40", "474034", "584f42" }),
+			wall = lift("40382e", 0.15),
+			cap = lift("8a7550", 0.08),
+			base = lift("262016", 0.08),
+			motes = hex("e9c46a"),
+			lamp = hex("ffc87a"),
+			ambient = hex("635a46"),
+			fog = hex("2c2618"),
+			floorMaterial = Enum.Material.Slate,
+			wallMaterial = Enum.Material.WoodPlanks,
+			ceiling = hex("3d3122"),
+			ceilingMaterial = Enum.Material.WoodPlanks,
+			beam = hex("5a4630"),
+			candles = 0.7,
+		},
+	},
+	{
+		id = "hearth",
+		name = "The Last Hearth",
+		band = "summit",
+		epigraph = "All the warmth the keepers took ended up here.",
+		arrival = { "The Last Hearth", "Daylight through the high windows. Every lantern lit." },
+		lore = "At the top of the tower burns the hearth the keepers fed with everything they gathered. What tends it now is not a keeper but the light itself, grown vast and afraid of going out.",
+		boss = {
+			kind = "last_light",
+			name = "THE LAST LIGHT",
+			intro = { "The Last Light holds your glow", "It casts your own spells. Relight what it drains." },
+		},
+		roster = roster({
+			{ "mote", 0.8, 9 },
+			{ "spitter", 1.1, 9 },
+			{ "charger", 1.4, 9 },
+			{ "splitter", 1.1, 9 },
+			{ "brute", 1.3, 3 },
+			{ "lampwright", 1.1, 2 },
+			{ "prism", 1.1, 2 },
+			{ "cinderling", 1.8, 4 },
+		}),
+		hazard = "",
+		excludeTwists = {},
+		deadLanterns = 0,
+		look = {
+			floor = floorColors({ "5a4c3e", "54473a", "5e5043", "4f4337", "615244" }),
+			wall = lift("4a4038", 0.15),
+			cap = lift("7a6a52", 0.08),
+			base = lift("2c241c", 0.08),
+			motes = hex("ffd59a"),
+			lamp = hex("ffd08a"),
+			ambient = hex("6e6250"),
+			fog = hex("2a2016"),
+			floorMaterial = Enum.Material.Sandstone,
+			wallMaterial = Enum.Material.Sandstone,
+			ceiling = hex("4a3726"),
+			ceilingMaterial = Enum.Material.WoodPlanks,
+			beam = hex("614832"),
+			candles = 1.2,
 		},
 	},
 } :: { Floor }
@@ -90,9 +416,77 @@ for _, floor in Floors.list do
 	Floors.byId[floor.id] = floor
 end
 
--- The order a run climbs. Milestone 1: one floor.
-function Floors.forNumber(_number: number): Floor
-	return Floors.byId.cellar
+Floors.BANDS = { "first", "middle", "middle", "middle", "summit" }
+Floors.FLOORS = #Floors.BANDS
+Floors.FIRST_FLOOR_TWIST_CHANCE = 0.35
+
+Floors.twists = {
+	{ id = "dim", name = "Guttering", line = "Half the lanterns here have given up.", minDepth = 1, weight = 1.0 },
+	{ id = "overgrown", name = "Overgrown", line = "Moss has taken the floors.", minDepth = 1, weight = 1.0 },
+	{ id = "gilded", name = "Gilded", line = "Something here still pays in gold.", minDepth = 1, weight = 0.8 },
+	{ id = "flooded", name = "Flooded", line = "The water rose while no one was watching.", minDepth = 2, weight = 1.0 },
+	{ id = "swarming", name = "Swarming", line = "More of them, and hungrier.", minDepth = 2, weight = 1.0 },
+	{ id = "restless", name = "Restless", line = "Nothing here sleeps any more.", minDepth = 2, weight = 1.0 },
+	{ id = "windswept", name = "Windswept", line = "A draught runs through every room.", minDepth = 2, weight = 1.0 },
+} :: { Twist }
+Floors.twistById = {} :: { [string]: Twist }
+for _, twist in Floors.twists do
+	Floors.twistById[twist.id] = twist
+end
+
+export type Climb = { themes: { string }, twists: { string } }
+
+local climbs: { [number]: Climb } = {}
+
+-- Which theme takes each floor, and which twist: from the seed alone, so a
+-- seed always climbs the same tower. Each band takes a theme not yet used,
+-- and a twist never repeats within a climb.
+function Floors.climb(seed: number): Climb
+	local cached = climbs[seed]
+	if cached then
+		return cached
+	end
+	local rng = Rng.new(Rng.hash(`climb:{seed}`))
+	local themes: { string } = {}
+	for _, band in Floors.BANDS do
+		local pool = {}
+		for _, floor in Floors.list do
+			if floor.band == band and not table.find(themes, floor.id) then
+				table.insert(pool, floor.id)
+			end
+		end
+		table.insert(themes, rng:pick(pool))
+	end
+	local twists: { string } = {}
+	for depth, themeId in themes do
+		local theme = Floors.byId[themeId]
+		local chosen = ""
+		if depth > 1 or rng:chance(Floors.FIRST_FLOOR_TWIST_CHANCE) then
+			local pool = {}
+			for _, twist in Floors.twists do
+				if depth >= twist.minDepth and not table.find(twists, twist.id) and not table.find(theme.excludeTwists, twist.id) then
+					table.insert(pool, twist)
+				end
+			end
+			local twist = rng:weighted(pool, function(t: Twist)
+				return t.weight
+			end)
+			chosen = if twist then twist.id else ""
+		end
+		table.insert(twists, chosen)
+	end
+	local climb = { themes = themes, twists = twists }
+	climbs[seed] = climb
+	return climb
+end
+
+-- The theme of a floor of a seed's climb.
+function Floors.forNumber(number: number, seed: number?): Floor
+	if not seed then
+		return Floors.byId.cellar
+	end
+	local climb = Floors.climb(seed)
+	return Floors.byId[climb.themes[math.clamp(number, 1, #climb.themes)]]
 end
 
 local function roles(list: { string }): { [string]: boolean }
@@ -109,7 +503,7 @@ Floors.rooms = {
 		name = "Hearth room",
 		cells = { { 0, 0 } },
 		rotations = { 0 },
-		roles = roles({ "start", "combat", "treasure", "shop", "rest", "boss" }),
+		roles = roles({ "start", "combat", "treasure", "shop", "rest", "boss", "secret", "dark" }),
 		weight = 10,
 	},
 	{
@@ -117,7 +511,7 @@ Floors.rooms = {
 		name = "Long hall",
 		cells = { { 0, 0 }, { 1, 0 } },
 		rotations = { 0 },
-		roles = roles({ "combat", "boss", "treasure", "shop", "rest" }),
+		roles = roles({ "combat", "boss", "treasure", "shop", "rest", "dark" }),
 		weight = 2.2,
 	},
 	{
@@ -125,7 +519,7 @@ Floors.rooms = {
 		name = "Deep hall",
 		cells = { { 0, 0 }, { 0, 1 } },
 		rotations = { 0 },
-		roles = roles({ "combat", "boss", "treasure", "shop", "rest" }),
+		roles = roles({ "combat", "boss", "treasure", "shop", "rest", "dark" }),
 		weight = 2.2,
 	},
 	{
@@ -150,12 +544,5 @@ Floors.roomById = {} :: { [string]: RoomTemplate }
 for _, room in Floors.rooms do
 	Floors.roomById[room.id] = room
 end
-
--- Twists that can turn up on the first floor (content/floors.json "twists").
-Floors.twists = {
-	{ id = "dim", name = "Guttering", line = "Half the lanterns here have given up.", weight = 1.0 },
-	{ id = "gilded", name = "Gilded", line = "Something here still pays in gold.", weight = 0.8 },
-} :: { Twist }
-Floors.FIRST_FLOOR_TWIST_CHANCE = 0.35
 
 return Floors

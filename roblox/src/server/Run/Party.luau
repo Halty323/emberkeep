@@ -44,6 +44,10 @@ export type Climber = {
 	pairings: { [string]: boolean },
 	summary: Summary,
 	takenHere: { [string]: boolean }, -- reliquaries and stands already used
+	footing: number?, -- how much the floor underfoot drags (1 is none)
+	spectating: boolean?,
+	kindleCooling: number?, -- a draughty floor cools kindle faster
+	lastHarm: string?,
 }
 
 local Party = {}
@@ -156,7 +160,8 @@ function Party.rebuild(climber: Climber)
 	climber.pairings = Relics.pairingsOf(climber.relics)
 	local humanoid = Party.humanoid(climber)
 	if humanoid then
-		humanoid.WalkSpeed = if climber.downed then Config.WALK_SPEED * 0.8 else Config.WALK_SPEED * climber.stats.speed
+		local footing = climber.footing or 1
+		humanoid.WalkSpeed = if climber.downed then Config.WALK_SPEED * 0.8 else Config.WALK_SPEED * climber.stats.speed * footing
 	end
 	Party.publish(climber)
 end
@@ -261,11 +266,16 @@ function Party.newRoom(climber: Climber)
 	Party.publish(climber)
 end
 
+-- How far the glow a climber carries reaches: brighter as kindle rises.
+function Party.lightRadius(climber: Climber): number
+	return (3.2 + 0.6 * Party.kindleLevel(climber)) * Config.STUDS_PER_METRE
+end
+
 function Party.tick(climber: Climber, dt: number)
 	climber.kindleQuiet += dt
 	if climber.kindleQuiet > Config.KINDLE_FADE_AFTER and climber.kindleHeat > 0 then
 		local before = Party.kindleLevel(climber)
-		climber.kindleHeat = math.max(0, climber.kindleHeat - dt)
+		climber.kindleHeat = math.max(0, climber.kindleHeat - dt * (climber.kindleCooling or 1))
 		if Party.kindleLevel(climber) ~= before then
 			Party.publish(climber)
 		end
