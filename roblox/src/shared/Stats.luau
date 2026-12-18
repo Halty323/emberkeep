@@ -41,11 +41,34 @@ function Stats.base(): Stats
 		returning = 0,
 		execute = 0,
 		kindled = 0,
+		-- Relic powers (scripts/items/relic_powers.gd and adventurer.gd)
+		magnet = 0,
+		room_heal = 0,
+		heal_each_room = 0,
+		wave = 0,
+		thorns = 0,
+		dash_damage = 0,
+		dash_nova = 0,
+		orbitals = 0,
+		kill_haste = 0,
+		focus = 0,
+		fractal = 0,
+		echo = 0,
+		phantom = 0,
+		crescendo = 0,
+		meteor = 0,
+		quake = 0,
+		thunder = 0,
+		prism = 0,
+		vortex = 0,
+		phoenix = 0,
+		bloodlust = 0,
 	}
 end
 
--- Stats from a relic inventory (ids, duplicates stack).
-function Stats.fromRelics(inventory: { string }): Stats
+-- Stats from a relic inventory (ids, duplicates stack), less any of
+-- Death's curses ({ stat, amount } pairs, amounts negative).
+function Stats.fromRelics(inventory: { string }, curses: { { stat: string, amount: number } }?): Stats
 	local stats = Stats.base()
 	for _, id in inventory do
 		local relic = Relics.byId[id]
@@ -55,6 +78,10 @@ function Stats.fromRelics(inventory: { string }): Stats
 			end
 		end
 	end
+	for _, curse in curses or {} do
+		stats[curse.stat] = (stats[curse.stat] or 0) + curse.amount
+	end
+	stats.dash_cd = math.max(-0.7, stats.dash_cd)
 	stats.max_hp = math.max(2, stats.max_hp)
 	stats.range = math.max(0.35, stats.range)
 	stats.damage = math.max(0.3, stats.damage)
@@ -74,23 +101,24 @@ function Stats.forSpell(stats: Stats, bookEffects: { [string]: number }): Stats
 	return out
 end
 
--- The elements a hit carries: the book's, plus relics that add their own.
--- Chili Oil adds ember, Winter Mint frost, Bitter Tea venom, Copper Wire and
--- Storm Lantern storm.
-local RELIC_ELEMENTS: { [string]: string } = {
-	chili_oil = "ember",
-	winter_mint = "frost",
-	bitter_tea = "venom",
-	copper_wire = "storm",
-	storm_lantern = "storm",
-}
+-- The elements a hit carries: the book's, plus those its relics bring
+-- (scripts/items/synergies.gd elements_of): burning brings ember, chill
+-- frost, chains storm, poison venom.
+local EFFECT_ELEMENTS = { { "burn", "ember" }, { "chill", "frost" }, { "chain", "storm" }, { "poison", "venom" } }
 
 function Stats.elementsOf(bookElement: string, inventory: { string }): { string }
-	local elements: { string } = { bookElement }
+	local elements: { string } = {}
+	if bookElement ~= "" then
+		table.insert(elements, bookElement)
+	end
 	for _, id in inventory do
-		local element = RELIC_ELEMENTS[id]
-		if element and not table.find(elements, element) then
-			table.insert(elements, element)
+		local relic = Relics.byId[id]
+		if relic then
+			for _, pair in EFFECT_ELEMENTS do
+				if (relic.effects[pair[1]] or 0) > 0 and not table.find(elements, pair[2]) then
+					table.insert(elements, pair[2])
+				end
+			end
 		end
 	end
 	return elements

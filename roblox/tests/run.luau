@@ -141,6 +141,7 @@ end)
 -- FloorGen ---------------------------------------------------------------------
 
 local FloorGen = load("FloorGen")
+local Items = load("Items")
 
 test("FloorGen builds valid floors for 500 seeds", function()
 	local fallbacks = 0
@@ -243,6 +244,83 @@ test("Some first floors get a twist, not all", function()
 	check(twisted > 60 and twisted < 220, `about 35% expected, got {twisted} of 400`)
 end)
 
+test("FloorGen builds valid floors on every floor of the climb", function()
+	for seed = 1, 200 do
+		for number = 1, 5 do
+			local plan = FloorGen.generate(seed * 6151, number)
+			local problems = FloorGen.validate(plan)
+			check(#problems == 0, `seed {seed * 6151} floor {number}: {table.concat(problems, "; ")}`)
+			local rests, bosses = 0, 0
+			for _, room in plan.rooms do
+				if room.type == "rest" then
+					rests += 1
+				elseif room.type == "boss" then
+					bosses += 1
+				end
+			end
+			equal(rests, 1, `seed {seed} floor {number}: one rest room`)
+			equal(bosses, 1, `seed {seed} floor {number}: one boss`)
+		end
+	end
+end)
+
+-- Floors -------------------------------------------------------------------------
+
+local Floors = load("Floors")
+local SharedFoes = load("Foes")
+
+test("Floors.climb: five floors, no theme twice, bands in order", function()
+	local seen = {}
+	for seed = 1, 400 do
+		local climb = Floors.climb(seed)
+		equal(#climb.themes, Floors.FLOORS, "five themes")
+		local used = {}
+		for depth, id in climb.themes do
+			local floor = Floors.byId[id]
+			check(floor, `unknown theme {id}`)
+			equal(floor.band, Floors.BANDS[depth], `seed {seed} floor {depth}: band`)
+			check(not used[id], `seed {seed}: theme {id} twice`)
+			used[id] = true
+			seen[id] = true
+		end
+		local twists = {}
+		for depth, id in climb.twists do
+			if id ~= "" then
+				local twist = Floors.twistById[id]
+				check(twist, `unknown twist {id}`)
+				check(depth >= twist.minDepth, `twist {id} too shallow`)
+				check(not twists[id], `seed {seed}: twist {id} twice`)
+				check(not table.find(Floors.byId[climb.themes[depth]].excludeTwists, id), `twist {id} on a theme that excludes it`)
+				twists[id] = true
+			else
+				check(depth == 1, `seed {seed}: floor {depth} has no twist`)
+			end
+		end
+	end
+	for _, floor in Floors.list do
+		check(seen[floor.id], `theme {floor.id} never appears in 400 climbs`)
+	end
+end)
+
+test("Every foe a floor names exists, and has server behaviour", function()
+	local specs = ""
+	for _, name in { "Classic", "Theme", "Bosses" } do
+		specs ..= fs.readFile(`src/server/Run/Kinds/{name}.luau`)
+	end
+	for _, floor in Floors.list do
+		check(SharedFoes[floor.boss.kind] and SharedFoes[floor.boss.kind].boss, `{floor.id}: boss {floor.boss.kind}`)
+		check(string.find(specs, `kinds.{floor.boss.kind} =`, 1, true), `no behaviour for boss {floor.boss.kind}`)
+		for _, entry in floor.roster do
+			check(SharedFoes[entry.kind], `{floor.id}: unknown foe {entry.kind}`)
+		end
+	end
+	for kind, def in SharedFoes do
+		if typeof(def) == "table" and def.health then
+			check(string.find(specs, `kinds.{kind} =`, 1, true), `no behaviour for foe {kind}`)
+		end
+	end
+end)
+
 -- Forge ------------------------------------------------------------------------
 
 local Forge = load("Forge")
@@ -255,7 +333,7 @@ test("Forge starters: four books, no shared element or pattern, one flies", func
 		for _, book in books do
 			check(not elements[book.element], `seed {seed}: element {book.element} repeats`)
 			elements[book.element] = true
-			if book.pattern == "ray" then
+			if book.kind ~= "projectile" then
 				rays += 1
 			else
 				check(not patterns[book.pattern], `seed {seed}: pattern {book.pattern} repeats`)
@@ -280,6 +358,41 @@ test("Forge rebuilds the same book from its id", function()
 	equal(b.element, a.element, "element")
 	equal(Forge.lookup("forged:999:1:1:0"), nil, "unknown version")
 	equal(Forge.lookup("not a book"), nil, "junk id")
+end)
+
+test("Forge version 2: every archetype, element and trait turns up, and suits", function()
+	local kinds, elements, traits = {}, {}, {}
+	for seed = 1, 400 do
+		for slot = 1, 8 do
+			local book = Forge.make(seed, slot, if slot > 4 then 1 else 0)
+			kinds[book.kind] = true
+			equal(book.id, Forge.idFor(seed, slot, if slot > 4 then 1 else 0), "a book's id names it")
+			elements[book.element] = true
+			for _, t in book.traits do
+				traits[t] = true
+			end
+			if book.kind ~= "projectile" then
+				local arch = Forge.ARCHETYPES[book.kind]
+				check(table.find(arch.elements, book.element), `{book.kind} with unsuited element {book.element}`)
+				for _, t in book.traits do
+					check(table.find(arch.traits, t), `{book.kind} with unsuited trait {t}`)
+				end
+			end
+		end
+	end
+	for _, k in { "projectile", "ray", "lightning", "eruption" } do
+		check(kinds[k], `no {k} books`)
+	end
+	equal(#Forge.ELEMENT_ORDER, 8, "eight elements")
+	for _, e in Forge.ELEMENT_ORDER do
+		check(elements[e], `element {e} never forged`)
+	end
+	equal(#Forge.TRAIT_ORDER, 14, "fourteen traits")
+	for _, t in Forge.TRAIT_ORDER do
+		check(traits[t], `trait {t} never forged`)
+	end
+	local old = Forge.lookup(Forge.idFor(4242, 1, 0, 1))
+	check(old and table.find({ "ember", "frost", "storm", "venom" }, old.element), "version 1 ids still rebuild with version 1 elements")
 end)
 
 test("Forge numbers print cleanly (no 11.600000000000001)", function()
@@ -318,7 +431,18 @@ test("Relics: unique ids, pools grow with level", function()
 	check(#Relics.list >= 25, "about 25 relics or more")
 	check(#Relics.poolFor(1) >= 12, "a new player has a real pool")
 	check(#Relics.poolFor(1) < #Relics.poolFor(10), "levels unlock more relics")
-	equal(#Relics.poolFor(100), #Relics.list, "everything unlocks eventually")
+	equal(#Relics.list, 80, "every relic of the Godot game")
+	equal(#Relics.poolFor(100) + #Relics.darkPool(), #Relics.list, "everything but dark relics unlocks eventually")
+	equal(#Relics.darkPool(), 9, "nine dark relics for Death's altar")
+	for _, relic in Relics.darkPool() do
+		check((relic.cost or 0) > 0, `dark relic {relic.id} has a price`)
+	end
+	equal(#Relics.pairings, 33, "33 pairings")
+	for element, entry in Relics.resonance do
+		for _, id in entry.relics do
+			check(seen[id], `resonance {element} names missing relic {id}`)
+		end
+	end
 	for _, pairing in Relics.pairings do
 		for _, id in pairing.relics do
 			check(seen[id], `pairing {pairing.id} names missing relic {id}`)
@@ -355,6 +479,26 @@ test("Reactions pair the right elements, in either order", function()
 	equal(used, "frost", "the carried mark is used up")
 	equal((Reactions.find({ frost = 4 }, 5, { "ember" })), nil, "expired marks do not react")
 	equal((Reactions.find({ ember = 10 }, 5, { "ember", "frost" })), nil, "the same blow never reacts with itself")
+end)
+
+test("All twelve reactions, wildcards last", function()
+	local count = 0
+	for _ in Reactions.list do
+		count += 1
+	end
+	equal(count, 12, "twelve reactions")
+	equal(#Reactions.ORDER, 12, "twelve in the journal order")
+	equal(Reactions.between("tide", "ember").id, "steam", "tide + ember")
+	equal(Reactions.between("wax", "ember").id, "wildfire", "wax + ember")
+	equal(Reactions.between("tide", "frost").id, "freeze", "tide + frost")
+	equal(Reactions.between("wax", "frost").id, "set", "wax + frost")
+	equal(Reactions.between("tide", "storm").id, "surge", "tide + storm")
+	equal(Reactions.between("radiance", "glass").id, "prism", "radiance + glass, not flare or refract")
+	equal(Reactions.between("radiance", "venom").id, "flare", "radiance + anything")
+	equal(Reactions.between("ember", "glass").id, "refract", "glass + anything")
+	equal(Reactions.between("glass", "glass"), nil, "an element never reacts with itself")
+	local _, _, arriving = Reactions.find({ glass = 10 }, 5, { "frost" })
+	equal(arriving, "frost", "the arriving element is reported")
 end)
 
 -- Progression --------------------------------------------------------------------
@@ -406,6 +550,166 @@ test("Progression.migrate repairs broken saves", function()
 	equal(type(repaired.discovered), "table", "fixes tables")
 	local lines = Progression.unlocksAt(3)
 	check(#lines > 0, "level 3 unlocks something")
+end)
+
+test("Secret rooms: most floors hide one, behind one hidden doorway", function()
+	local secrets, caches = 0, 0
+	for seed = 1, 300 do
+		for floor = 1, 5 do
+			local plan = FloorGen.generate(seed * 104729, floor)
+			local problems = FloorGen.validate(plan)
+			check(#problems == 0, `seed {seed} floor {floor}: {table.concat(problems, "; ")}`)
+			for _, room in plan.rooms do
+				if room.type == "secret" then
+					secrets += 1
+					check(room.variant == "cache" or room.variant == "gallery", "a secret is a cache or a gallery")
+					equal(#room.cells, 1, "a secret room is one cell")
+					if room.variant == "cache" then
+						caches += 1
+						check(room.chest and room.chest.table == "secret_cache" and not room.chest.locked, "a cache holds an open chest")
+					end
+				end
+			end
+		end
+	end
+	check(secrets > 1400, `secret rooms on most floors: {secrets} of 1500`)
+	check(caches > secrets * 0.4 and caches < secrets * 0.6, `about half are caches: {caches} of {secrets}`)
+end)
+
+test("Locked chests turn up in some fights and most reliquaries", function()
+	local counts = { combat = { 0, 0 }, treasure = { 0, 0 } }
+	for seed = 1, 300 do
+		local plan = FloorGen.generate(seed * 31, 2)
+		for _, room in plan.rooms do
+			local c = counts[room.type]
+			if c then
+				c[2] += 1
+				if room.chest then
+					c[1] += 1
+					check(room.chest.locked and room.chest.table == "locked_chest", "fights and reliquaries get locked chests")
+				end
+			end
+		end
+	end
+	local fight, treasure = counts.combat[1] / counts.combat[2], counts.treasure[1] / counts.treasure[2]
+	check(fight > 0.15 and fight < 0.3, `about 22% of fights: {fight}`)
+	check(treasure > 0.5 and treasure < 0.7, `about 60% of reliquaries: {treasure}`)
+end)
+
+test("Drop tables: deterministic, coins split, held items only from chests", function()
+	equal(#Items.coins(13), 2 + 3, "13 coins are two silver and three copper")
+	local a = Items.roll("locked_chest", Rng.new(42), 0, 0, nil, "chest")
+	local b = Items.roll("locked_chest", Rng.new(42), 0, 0, nil, "chest")
+	equal(#a, #b, "same stream, same drops")
+	for i = 1, #a do
+		equal(a[i].def, b[i].def, "same drop")
+	end
+	local heldFromChest, heldFromFoe = 0, 0
+	for seed = 1, 2000 do
+		for _, d in Items.roll("secret_cache", Rng.new(seed), 0, 0, nil, "chest") do
+			if d.active then
+				heldFromChest += 1
+				check(Items.activeById[d.active], "a real held item")
+			end
+		end
+		for _, d in Items.roll("secret_cache", Rng.new(seed), 0, 0, nil, "foe") do
+			if d.active then
+				heldFromFoe += 1
+			end
+		end
+		for _, d in Items.roll("enemy_common", Rng.new(seed), 3, 0.5) do
+			check(d.def and Items.pickups[d.def], `a real pickup: {tostring(d.def)}`)
+		end
+		local boss = Items.roll("boss", Rng.new(seed), 0, 0)
+		local coins = 0
+		for _, d in boss do
+			if d.def == "silver_coin" then
+				coins += 5
+			elseif d.def == "copper_coin" then
+				coins += 1
+			end
+		end
+		check(coins >= 3, "a boss pays at least three coins")
+	end
+	equal(heldFromFoe, 0, "a table alone never grants a held item")
+	check(heldFromChest > 300 and heldFromChest < 600, `about 22% of caches hold an item: {heldFromChest}`)
+	for _, item in Items.actives do
+		local skip = 0
+		for seed = 1, 200 do
+			for _, d in Items.roll("secret_cache", Rng.new(seed), 0, 0, item.id, "chest") do
+				if d.active == item.id then
+					skip += 1
+				end
+			end
+		end
+		equal(skip, 0, `never the item already in hand ({item.id})`)
+	end
+	equal(#Items.actives, 8, "eight held items")
+	for id, pickup in Items.pickups do
+		check(pickup.visual and pickup.kind, `pickup {id} is complete`)
+	end
+end)
+
+test("Death's altar: from the second floor, about a third of floors", function()
+	local altars, floors = 0, 0
+	for seed = 1, 400 do
+		for _, room in FloorGen.generate(seed * 13, 1).rooms do
+			check(room.type ~= "dark", "never on the first floor")
+		end
+		for floor = 2, 5 do
+			floors += 1
+			for _, room in FloorGen.generate(seed * 13, floor).rooms do
+				if room.type == "dark" then
+					altars += 1
+				end
+			end
+		end
+	end
+	local share = altars / floors
+	check(share > 0.25 and share < 0.4, `about 35% of floors: {share}`)
+end)
+
+test("Death's offers: three, priced by power, each with a curse and a trial", function()
+	local Death = load("Death")
+	local a = Death.offers(77, 2, "1,0", 123, {}, 10)
+	local b = Death.offers(77, 2, "1,0", 123, {}, 10)
+	equal(#a, 3, "three offers")
+	for i = 1, 3 do
+		equal(a[i].id, b[i].id, "the same climber gets the same offers")
+		equal(a[i].curse.id, b[i].curse.id, "and the same terms")
+	end
+	local books, curses, trials = 0, {}, {}
+	for user = 1, 600 do
+		local offers = Death.offers(5, 3, "2,1", user, {}, 20)
+		check(Relics.byId[offers[1].id].rarity == "dark", "the first is a dark relic")
+		check(Relics.byId[offers[3].id].rarity == "dark", "the third is a dark relic")
+		check(offers[1].id ~= offers[3].id, "two different dark relics")
+		if offers[2].kind == "book" then
+			books += 1
+			check(Forge.lookup(offers[2].id) ~= nil, "a dark-forged book that rebuilds")
+		end
+		for _, offer in offers do
+			check(offer.price >= 2 and offer.price <= 5, "power 2 to 5")
+			local weight = Death.CURSES[offer.curse.id].weight
+			local expected = Death.STEP * offer.price * weight
+			check(math.abs(offer.curse.amount - expected) < 0.001, "the curse weighs as much as the offer")
+			check(offer.curse.amount < 0, "a curse takes away")
+			curses[offer.curse.id] = true
+			trials[offer.trial] = true
+			check(Death.trialText(offer.trial) ~= "", "every trial has its words")
+		end
+	end
+	check(books > 260 and books < 400, `about 55% offer a book: {books}`)
+	for _, id in Death.CURSE_ORDER do
+		check(curses[id], `curse {id} turns up`)
+	end
+	for _, id in Death.TRIAL_ORDER do
+		check(trials[id], `trial {id} turns up`)
+	end
+	local cursed = Stats.fromRelics({}, Death.statChanges({ { id = "withering", amount = -0.3 }, { id = "heavy_chains", amount = -0.45 } }))
+	check(math.abs(cursed.damage - 0.7) < 1e-9, "Withering weakens spells")
+	check(cursed.dash_cd < 0, "Heavy Chains slows the dash")
+	equal(Death.curseText({ id = "slow_hand", amount = -0.18 }), "You cast 18% slower.", "curse words")
 end)
 
 -- Report -------------------------------------------------------------------------

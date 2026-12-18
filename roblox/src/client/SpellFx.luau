@@ -157,6 +157,13 @@ local function addShots(message)
 			homing = message.h or 0,
 			bounce = message.b or 0,
 			returning = message.rt,
+			weave = message.wv,
+			accel = message.ac,
+			linger = message.lg,
+			grow = message.gr,
+			baseSpeed = message.sp,
+			baseSize = part.Size,
+			baseDir = dir,
 			owner = message.o,
 			color = if hostile then HOSTILE else message.c,
 		}
@@ -168,7 +175,13 @@ local function addShots(message)
 	end
 end
 
+local runState = game:GetService("ReplicatedStorage"):WaitForChild("RunState")
+
 local function step(dt: number)
+	local wind = runState:GetAttribute("Wind")
+	if typeof(wind) ~= "Vector3" or wind.Magnitude < 0.01 then
+		wind = nil
+	end
 	local geometry = runGeometry()
 	if geometry then
 		geometryParams.FilterDescendantsInstances = { geometry }
@@ -199,8 +212,27 @@ local function step(dt: number)
 			if best then
 				v.dir = v.dir:Lerp((best.Position - v.pos).Unit, math.min(0.5, dt * v.homing * 1.6)).Unit
 			end
+		elseif v.weave then
+			local a = math.sin(v.age * 9) * 0.45
+			local c, s = math.cos(a), math.sin(a)
+			local b = v.baseDir
+			v.dir = Vector3.new(b.X * c - b.Z * s, b.Y, b.X * s + b.Z * c)
+		end
+		if v.accel then
+			v.speed = math.min(v.baseSpeed * 2, v.speed * (1 + 1.2 * dt))
+		end
+		if v.grow then
+			v.part.Size = v.baseSize * (1 + math.min(1, v.age / v.life))
+		end
+		if v.linger and not v.lingering and v.age >= v.life then
+			v.lingering = true
+			v.speed = 0
+			v.life = v.age + 2.5
 		end
 		local to = v.pos + v.dir * v.speed * dt
+		if wind and not v.lingering then
+			to += wind * dt
+		end
 		if geometry then
 			local hit = Workspace:Raycast(v.pos, to - v.pos, geometryParams)
 			if hit then
@@ -290,6 +322,74 @@ function SpellFx.beam(a: Vector3, b: Vector3, color: Color3, width: number?, tim
 	Debris:AddItem(core, t + 0.05)
 end
 
+-- A ring spreading along the floor, drawn as segments so its gaps show.
+function SpellFx.wave(at: Vector3, speed: number, reach: number, color: Color3, gaps: string?, segments: number?)
+	local count = segments or 28
+	local open = {}
+	if gaps then
+		for index in string.gmatch(gaps, "%d+") do
+			open[tonumber(index)] = true
+		end
+	end
+	local pieces = {}
+	for i = 0, count - 1 do
+		if not open[i] then
+			local piece = basePart("Wave", Vector3.new(1, 1.6, 1), color)
+			piece.Transparency = 0.2
+			table.insert(pieces, { part = piece, angle = i / count * math.pi * 2 })
+		end
+	end
+	local born = os.clock()
+	local connection
+	connection = RunService.RenderStepped:Connect(function()
+		local radius = 2 + (os.clock() - born) * speed
+		if radius > reach then
+			connection:Disconnect()
+			for _, piece in pieces do
+				piece.part:Destroy()
+			end
+			return
+		end
+		local width = radius * math.pi * 2 / count * 0.92
+		for _, piece in pieces do
+			local d = Vector3.new(math.cos(piece.angle), 0, math.sin(piece.angle))
+			local p = Vector3.new(at.X, at.Y + 0.8, at.Z) + d * radius
+			piece.part.Size = Vector3.new(width, 1.6, 0.6)
+			piece.part.CFrame = CFrame.lookAt(p, p + d)
+			piece.part.Transparency = 0.2 + 0.6 * radius / reach
+		end
+	end)
+end
+
+-- A flat fan on the floor: where a gust is about to blow.
+function SpellFx.cone(at: Vector3, dir: Vector3, reach: number, angle: number, duration: number, color: Color3)
+	for i = -2, 2 do
+		local a = i / 2 * angle
+		local c, s = math.cos(a), math.sin(a)
+		local d = Vector3.new(dir.X * c - dir.Z * s, 0, dir.X * s + dir.Z * c)
+		local mid = Vector3.new(at.X, at.Y + 0.15, at.Z) + d * reach / 2
+		local ray = basePart("Cone", Vector3.new(0.6, 0.1, reach), color)
+		ray.Transparency = 0.6
+		ray.CFrame = CFrame.lookAt(mid, mid + d)
+		TweenService:Create(ray, TweenInfo.new(duration), { Transparency = 1 }):Play()
+		Debris:AddItem(ray, duration + 0.05)
+	end
+end
+
+-- A line on the floor that fills in before it strikes.
+function SpellFx.line(a: Vector3, b: Vector3, width: number, duration: number, color: Color3)
+	local length = (b - a).Magnitude
+	if length < 0.1 then
+		return
+	end
+	local mid = (a + b) / 2 + Vector3.new(0, 0.2, 0)
+	local edge = basePart("LineWarn", Vector3.new(width, 0.12, length), color)
+	edge.Transparency = 0.6
+	edge.CFrame = CFrame.lookAt(mid, mid + (b - a))
+	TweenService:Create(edge, TweenInfo.new(duration, Enum.EasingStyle.Linear), { Transparency = 0.2 }):Play()
+	Debris:AddItem(edge, duration + 0.1)
+end
+
 -- Damage numbers and reaction names float up from where they land.
 local function floatText(at: Vector3, text: string, color: Color3, size: number, rise: number)
 	local holder = basePart("Text", Vector3.one * 0.1, color)
@@ -325,11 +425,78 @@ local function floatText(at: Vector3, text: string, color: Color3, size: number,
 	Debris:AddItem(holder, 0.85)
 end
 
+-- Orbiting lights around every climber who carries them, on the server's
+-- clock so they sit where the server strikes with them.
+local ORBIT_RADIUS = 2.2 * 3.4
+local ORBIT_SPEED = 2.4
+local orbiters = {} -- player -> { parts }
+
+local function stepOrbitals()
+	local now = Workspace:GetServerTimeNow()
+	for _, other in Players:GetPlayers() do
+		local count = (other:GetAttribute("Orbitals") :: number?) or 0
+		if not other:GetAttribute("InRun") then
+			count = 0
+		end
+		local list = orbiters[other] or {}
+		orbiters[other] = list
+		while #list < count do
+			local orb = basePart("Orbital", Vector3.one * 1.3, Color3.fromHex("fff0b0"))
+			orb.Shape = Enum.PartType.Ball
+			if lights < MAX_LIGHTS then
+				lights += 1
+				local light = Instance.new("PointLight")
+				light.Color = Color3.fromHex("ffd88a")
+				light.Range = 7
+				light.Brightness = 1
+				light.Parent = orb
+			end
+			table.insert(list, orb)
+		end
+		while #list > count do
+			local orb = table.remove(list)
+			if orb:FindFirstChildOfClass("PointLight") then
+				lights -= 1
+			end
+			orb:Destroy()
+		end
+		local root = other.Character and other.Character:FindFirstChild("HumanoidRootPart")
+		for i, orb in list do
+			if root then
+				local angle = now * ORBIT_SPEED + (i - 1) * math.pi * 2 / count
+				orb.CFrame = CFrame.new(root.Position + Vector3.new(math.cos(angle) * ORBIT_RADIUS, 0.6, math.sin(angle) * ORBIT_RADIUS))
+			end
+		end
+	end
+	for other, list in orbiters do
+		if not other.Parent then
+			for _, orb in list do
+				orb:Destroy()
+			end
+			orbiters[other] = nil
+		end
+	end
+end
+
 function SpellFx.start()
 	Net.event("Spell").OnClientEvent:Connect(function(message)
 		if message.k == "ray" then
 			for _, seg in message.segs do
-				SpellFx.beam(seg[1], seg[2], message.c, message.w, 0.14)
+				if message.z then
+					-- Lightning: a jagged bolt.
+					local from = seg[1]
+					local steps = 6
+					for i = 1, steps do
+						local to = seg[1]:Lerp(seg[2], i / steps)
+						if i < steps then
+							to += Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * 2.2
+						end
+						SpellFx.beam(from, to, message.c, message.w, 0.18)
+						from = to
+					end
+				else
+					SpellFx.beam(seg[1], seg[2], message.c, message.w, 0.14)
+				end
 			end
 			if message.o == player.UserId then
 				Sounds.play("ray", 0.35, 1 + math.random() * 0.1)
@@ -381,6 +548,58 @@ function SpellFx.start()
 				if root and (root.Position - fx.p).Magnitude < 80 then
 					CameraController.shake(fx.m)
 				end
+			elseif fx.t == "rise" then
+				-- An eruption: a column bursts up from the floor.
+				local column = basePart("Rise", Vector3.new(1, fx.r * 2, fx.r * 2), fx.c)
+				column.Shape = Enum.PartType.Cylinder
+				column.Transparency = 0.25
+				column.CFrame = CFrame.new(fx.p + Vector3.new(0, 0.5, 0)) * CFrame.Angles(0, 0, math.rad(90))
+				TweenService:Create(column, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+					Size = Vector3.new(14, fx.r * 1.4, fx.r * 1.4),
+					CFrame = CFrame.new(fx.p + Vector3.new(0, 7, 0)) * CFrame.Angles(0, 0, math.rad(90)),
+					Transparency = 1,
+				}):Play()
+				Debris:AddItem(column, 0.4)
+				SpellFx.burst(fx.p + Vector3.new(0, 2, 0), fx.c, 12)
+			elseif fx.t == "wave" then
+				SpellFx.wave(fx.p, fx.s, fx.r, fx.c, fx.g, fx.n)
+			elseif fx.t == "cone" then
+				SpellFx.cone(fx.p, fx.d, fx.r, fx.a, fx.w or 1, fx.c)
+			elseif fx.t == "gust" then
+				SpellFx.cone(fx.p, fx.d, fx.r, math.rad(32), 0.35, fx.c)
+				SpellFx.burst(fx.p + fx.d * 6 + Vector3.new(0, 3, 0), fx.c, 10)
+			elseif fx.t == "line" then
+				SpellFx.line(fx.a, fx.b, fx.w, fx.d, fx.c)
+			elseif fx.t == "push" then
+				-- A shove from a gust or a pull: applied to our own character,
+				-- which only we move.
+				if fx.u == player.UserId then
+					local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+					if root then
+						root.AssemblyLinearVelocity += fx.v
+					end
+				end
+			elseif fx.t == "seam" then
+				-- The Miner's Lantern: the hidden doorway glows through the
+				-- wall for its holder alone.
+				if fx.u == player.UserId then
+					local glow = basePart("SeamHint", Vector3.new(12, 13, 12), fx.c)
+					glow.Transparency = 1
+					glow.CFrame = CFrame.new(fx.p + Vector3.new(0, 4.5, 0))
+					local highlight = Instance.new("Highlight")
+					highlight.FillColor = fx.c
+					highlight.OutlineColor = fx.c
+					highlight.FillTransparency = 0.7
+					highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+					highlight.Adornee = glow
+					highlight.Parent = glow
+					TweenService:Create(
+						highlight,
+						TweenInfo.new(0.8, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+						{ FillTransparency = 0.95 }
+					):Play()
+					Debris:AddItem(glow, fx.d)
+				end
 			elseif fx.t == "hurt" then
 				CameraController.shake(0.35)
 				Sounds.play("hurt", 0.6, 1)
@@ -391,6 +610,7 @@ function SpellFx.start()
 		end
 	end)
 	RunService.RenderStepped:Connect(step)
+	RunService.RenderStepped:Connect(stepOrbitals)
 end
 
 return SpellFx

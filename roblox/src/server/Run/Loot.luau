@@ -3,10 +3,10 @@
 -- own pick at every reliquary and their own purchases at the merchant, so
 -- nobody steals and nobody waits (design doc, co-op rules).
 --
--- Drop rates follow content/drop_tables.json (enemy_common_hard,
--- breakable_small, room_clear).
+-- Drop rates come from the drop tables in Shared/Items (content/drop_tables.json).
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local Items = require(Shared.Items)
 local Net = require(Shared.Net)
 local Relics = require(Shared.Relics)
 local Rng = require(Shared.Rng)
@@ -23,38 +23,58 @@ local MAGNET = 5.5
 local PRICES = { common = 12, uncommon = 15, rare = 20, mythic = 28 }
 local HEART_PRICE = 4
 
-local function coinsFrom(rng, expected: number): number
-	local whole = math.floor(expected)
-	return whole + (if rng:next() < expected - whole then 1 else 0)
-end
-
-function Loot.drop(run, climber, kind: string, position: Vector3, amount: number)
+-- One pickup for one climber, by its Items.pickups id.
+function Loot.place(run, climber, def: string, position: Vector3, spread: number?)
 	run.nextPickupId += 1
 	local id = run.nextPickupId
-	local scatter = Vector3.new(run.rng:float(-2.5, 2.5), 0, run.rng:float(-2.5, 2.5))
+	local r = spread or 2.5
+	local scatter = Vector3.new(run.rng:float(-r, r), 0, run.rng:float(-r, r))
 	local at = Vector3.new(position.X, run.world.origin.Y + 1.2, position.Z) + scatter
-	run.pickups[id] = { id = id, owner = climber, kind = kind, position = at, amount = amount, born = os.clock() }
-	pickupsEvent:FireClient(climber.player, { op = "add", id = id, kind = kind, p = at, n = amount })
+	run.pickups[id] = { id = id, owner = climber, def = def, position = at, born = os.clock() }
+	pickupsEvent:FireClient(climber.player, { op = "add", id = id, d = def, p = at })
+end
+
+-- The old shorthand: "coin" with an amount, or "heart" in half-hearts.
+function Loot.drop(run, climber, kind: string, position: Vector3, amount: number)
+	if kind == "coin" then
+		for _, d in Items.coins(amount) do
+			Loot.place(run, climber, d.def :: string, position)
+		end
+	elseif kind == "heart" then
+		Loot.place(run, climber, if amount >= 2 then "full_heart" else "half_heart", position)
+	else
+		for _ = 1, amount do
+			Loot.place(run, climber, kind, position)
+		end
+	end
+end
+
+local function coinBonus(run, climber): number
+	return climber.stats.coin_bonus + (if run.world.plan.twist == "gilded" then 0.6 else 0)
+end
+
+-- Rolls a table for each climber and scatters what it gives.
+function Loot.rollFor(run, climber, tableId: string, position: Vector3, rng, source: string?)
+	local drops = Items.roll(tableId, rng or run.rng, climber.stats.luck, coinBonus(run, climber), climber.active, source)
+	for _, d in drops do
+		if d.def then
+			Loot.place(run, climber, d.def, position, if #drops > 1 then 3 else 0.5)
+		elseif d.active then
+			Loot.heldItem(run, climber, d.active, position + Vector3.new(0, 0, 4))
+		end
+	end
+	return drops
 end
 
 function Loot.foeDrops(run, foe)
-	local gilded = run.world.plan.twist == "gilded"
 	for _, climber in run.climbersList do
-		local coins = coinsFrom(run.rng, foe.def.coins * (1 + climber.stats.coin_bonus) * (if gilded then 2 else 1))
-		if coins > 0 then
-			Loot.drop(run, climber, "coin", foe.position, coins)
-		end
-		if run.rng:next() < 0.08 + 0.025 * climber.stats.luck then
-			Loot.drop(run, climber, "heart", foe.position, 1)
-		end
+		Loot.rollFor(run, climber, if foe.boss then "boss" else "enemy_common", foe.position)
 	end
 end
 
 function Loot.roomCleared(run, room)
 	for _, climber in run.climbersList do
-		if run.rng:next() < 0.4 then
-			Loot.drop(run, climber, "heart", room.center, 1)
-		end
+		Loot.rollFor(run, climber, "room_clear", room.center)
 	end
 end
 
@@ -66,15 +86,64 @@ function Loot.breakProp(run, prop, climber)
 	run.Spells.fx(run, { t = "burst", p = prop.position, c = Color3.fromHex("a08462"), n = 10 })
 	run.Spells.makeNoise(run, prop.position, 1)
 	prop.part:Destroy()
-	if not climber then
-		return
+	-- Broken for everyone; each climber gets their own drops from it.
+	for _, c in run.climbersList do
+		local rng = Rng.derive("prop", run.seed, run.floorNumber, prop.id, c.player.UserId)
+		Loot.rollFor(run, c, "breakable_small", prop.position, rng)
 	end
-	local coins = coinsFrom(run.rng, 0.45 * (1 + climber.stats.coin_bonus))
-	if coins > 0 then
-		Loot.drop(run, climber, "coin", prop.position, coins)
+	if climber then
+		climber.summary.props = (climber.summary.props or 0) + 1
 	end
-	if run.rng:next() < 0.06 then
-		Loot.drop(run, climber, "heart", prop.position, 1)
+end
+
+-- Whether a pickup would help right now (pickup_rules.gd): hearts wait
+-- until you are hurt, supplies until you are under their cap, batteries
+-- until your held item is recharging.
+function Loot.canCollect(climber, def: string): boolean
+	local pickup = Items.pickups[def]
+	if not pickup then
+		return false
+	end
+	local cap = pickup.cap or 99
+	local kind = pickup.kind
+	if kind == "coin" then
+		return true
+	elseif kind == "heal" then
+		return climber.hp < climber.stats.max_hp
+	elseif kind == "ward" then
+		return climber.wards < cap
+	elseif kind == "key" then
+		return climber.keys < cap
+	elseif kind == "bomb" then
+		return climber.bombs < cap
+	elseif kind == "battery" or kind == "battery_full" then
+		return climber.active ~= nil and climber.activeWait > 0
+	end
+	return false
+end
+
+function Loot.apply(run, climber, def: string)
+	local pickup = Items.pickups[def]
+	local cap = pickup.cap or 99
+	local kind = pickup.kind
+	if kind == "coin" then
+		climber.coins += pickup.value
+		run.Powers.onCoin(run, climber)
+	elseif kind == "heal" then
+		Party.heal(climber, pickup.value)
+	elseif kind == "ward" then
+		climber.wards = math.min(cap, climber.wards + pickup.value)
+	elseif kind == "key" then
+		climber.keys = math.min(cap, climber.keys + pickup.value)
+	elseif kind == "bomb" then
+		climber.bombs = math.min(cap, climber.bombs + pickup.value)
+	elseif kind == "battery" then
+		climber.activeWait = math.max(0, climber.activeWait - pickup.value)
+	elseif kind == "battery_full" then
+		climber.activeWait = 0
+	end
+	if kind ~= "coin" and kind ~= "heal" then
+		notify:FireClient(climber.player, { title = pickup.name, line = "", color = pickup.color, kind = "small" })
 	end
 end
 
@@ -90,17 +159,13 @@ function Loot.step(run)
 			continue
 		end
 		local d = Vector3.new(root.Position.X - pickup.position.X, 0, root.Position.Z - pickup.position.Z).Magnitude
-		if d > MAGNET or os.clock() - pickup.born < 0.35 then
+		if d > run.Powers.magnet(climber, MAGNET) or os.clock() - pickup.born < 0.35 then
 			continue
 		end
-		if pickup.kind == "coin" then
-			climber.coins += pickup.amount
-		elseif pickup.kind == "heart" then
-			if climber.hp >= climber.stats.max_hp then
-				continue -- hearts wait until you need them
-			end
-			Party.heal(climber, pickup.amount)
+		if not Loot.canCollect(climber, pickup.def) then
+			continue -- it waits until it can help
 		end
+		Loot.apply(run, climber, pickup.def)
 		run.pickups[id] = nil
 		Party.publish(climber)
 		pickupsEvent:FireClient(climber.player, { op = "take", id = id })
@@ -303,7 +368,7 @@ end
 -- A climber's pick from an offer.
 function Loot.choose(run, climber, key: string, index: number)
 	local offer = climber.offers and climber.offers[key]
-	if not offer or climber.takenHere[key] then
+	if not offer or not offer.ids or climber.takenHere[key] then
 		return
 	end
 	local id = offer.ids[index]
@@ -316,7 +381,155 @@ function Loot.choose(run, climber, key: string, index: number)
 	run.Director.giveRelic(run, climber, id)
 end
 
+-- Held items ----------------------------------------------------------------
+
+local function itemModel(run, def, position: Vector3, owner): (BasePart, ProximityPrompt)
+	local jar = Instance.new("Part")
+	jar.Name = "HeldItem"
+	jar.Anchored = true
+	jar.CanCollide = false
+	jar.Shape = Enum.PartType.Ball
+	jar.Size = Vector3.one * 2.2
+	jar.Material = Enum.Material.Neon
+	jar.Color = def.color
+	jar.CFrame = CFrame.new(Vector3.new(position.X, run.world.origin.Y + 3, position.Z))
+	jar:SetAttribute("Owner", owner.player.UserId)
+	jar:SetAttribute("Bob", true)
+	local light = Instance.new("PointLight")
+	light.Color = def.color
+	light.Range = 10
+	light.Brightness = 1.2
+	light.Parent = jar
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.ActionText = if owner.active then "Swap for" else "Take"
+	prompt.ObjectText = def.name
+	prompt.HoldDuration = 0
+	prompt.MaxActivationDistance = 10
+	prompt.RequiresLineOfSight = false
+	prompt.KeyboardKeyCode = Enum.KeyCode.E
+	prompt:SetAttribute("Owner", owner.player.UserId)
+	prompt.Parent = jar
+	jar.Parent = run.world.interact
+	return jar, prompt
+end
+
+-- A held item lying on the floor for one climber. Taking it swaps it with
+-- the one in hand, which is set down where they stand with its timer kept.
+function Loot.heldItem(run, climber, id: string, position: Vector3, wait: number?)
+	local def = Items.activeById[id]
+	if not def then
+		return
+	end
+	run.items = run.items or {}
+	local record = { id = id, owner = climber, wait = wait or 0 }
+	local jar, prompt = itemModel(run, def, position, climber)
+	record.part = jar
+	table.insert(run.items, record)
+	prompt.Triggered:Connect(function(player)
+		if player ~= climber.player or climber.downed or not jar.Parent then
+			return
+		end
+		local index = table.find(run.items, record)
+		if index then
+			table.remove(run.items, index)
+		end
+		jar:Destroy()
+		local previous, previousWait = climber.active, climber.activeWait
+		climber.active = id
+		climber.activeWait = record.wait
+		if previous then
+			local root = Party.root(climber)
+			Loot.heldItem(run, climber, previous, if root then root.Position else position, previousWait)
+		end
+		Party.publish(climber)
+		notify:FireClient(player, { title = def.name, line = def.description, color = def.color, kind = "item" })
+	end)
+end
+
+-- Chests ----------------------------------------------------------------------
+
+-- A chest each climber opens for themselves: a locked one costs a key.
+function Loot.chest(run, room, spec, position: Vector3)
+	local toward = Vector3.new(room.center.X - position.X, 0, room.center.Z - position.Z)
+	local front = if toward.Magnitude > 1 then toward.Unit else Vector3.new(0, 0, 1)
+	local body = Instance.new("Part")
+	body.Name = "Chest"
+	body.Anchored = true
+	body.Size = Vector3.new(5, 3, 3.4)
+	body.CFrame = CFrame.lookAt(position + Vector3.new(0, 1.5, 0), position + Vector3.new(0, 1.5, 0) + front)
+	body.Color = if spec.locked then Color3.fromHex("6b4a2a") else Color3.fromHex("8a6a3a")
+	body.Material = Enum.Material.WoodPlanks
+	local lid = Instance.new("Part")
+	lid.Name = "Lid"
+	lid.Anchored = true
+	lid.CanCollide = false
+	lid.Size = Vector3.new(5.2, 1.1, 3.6)
+	lid.CFrame = body.CFrame * CFrame.new(0, 2, 0)
+	lid.Color = body.Color:Lerp(Color3.new(0, 0, 0), 0.15)
+	lid.Material = Enum.Material.WoodPlanks
+	lid.Parent = body
+	for _, x in { -1.9, 1.9 } do
+		local band = Instance.new("Part")
+		band.Name = "Band"
+		band.Anchored = true
+		band.CanCollide = false
+		band.Size = Vector3.new(0.4, 4.2, 3.7)
+		band.CFrame = body.CFrame * CFrame.new(x, 0.55, 0)
+		band.Color = Color3.fromHex("c9a45a")
+		band.Material = Enum.Material.Metal
+		band.Parent = body
+	end
+	if spec.locked then
+		local lock = Instance.new("Part")
+		lock.Name = "Lock"
+		lock.Anchored = true
+		lock.CanCollide = false
+		lock.Size = Vector3.new(0.9, 1.1, 0.4)
+		lock.CFrame = body.CFrame * CFrame.new(0, 1.2, -1.8)
+		lock.Color = Color3.fromHex("e3c27a")
+		lock.Material = Enum.Material.Metal
+		lock.Parent = body
+	end
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.ActionText = if spec.locked then "Unlock (1 key)" else "Open"
+	prompt.ObjectText = if spec.locked then "Locked chest" else "Chest"
+	prompt.HoldDuration = 0.3
+	prompt.MaxActivationDistance = 10
+	prompt.RequiresLineOfSight = false
+	prompt.KeyboardKeyCode = Enum.KeyCode.E
+	prompt:SetAttribute("Taken", ",")
+	prompt.Parent = body
+	body.Parent = run.world.interact
+	local key = `chest:{run.floorNumber}:{spec.id}`
+	prompt.Triggered:Connect(function(player)
+		local climber = run.climbers[player]
+		if not climber or climber.downed or climber.takenHere[key] then
+			return
+		end
+		if spec.locked and climber.keys < 1 then
+			notify:FireClient(player, {
+				title = "This chest needs a key",
+				line = "Keys drop from foes, crates and bosses.",
+				color = Color3.fromHex("e8c39a"),
+				kind = "small",
+			})
+			return
+		end
+		if spec.locked then
+			climber.keys -= 1
+		end
+		climber.takenHere[key] = true
+		markTaken(prompt, climber)
+		run.Spells.fx(run, { t = "burst", p = position + Vector3.new(0, 3, 0), c = Color3.fromHex("ffd27a"), n = 14 })
+		local rng = Rng.derive("loot", run.seed, run.floorNumber, spec.id, player.UserId)
+		Loot.rollFor(run, climber, spec.table, position + front * 4, rng, "chest")
+		climber.summary.chests = (climber.summary.chests or 0) + 1
+		Party.publish(climber)
+	end)
+end
+
 function Loot.clearAll(run)
+	run.items = {}
 	for id, pickup in run.pickups do
 		pickupsEvent:FireClient(pickup.owner.player, { op = "take", id = id, silent = true })
 	end

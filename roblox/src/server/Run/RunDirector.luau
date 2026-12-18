@@ -24,9 +24,14 @@ local Rng = require(Shared.Rng)
 
 local Profiles = require(script.Parent.Parent.Profiles)
 local Teleport = require(script.Parent.Parent.Teleport)
+local Actives = require(script.Parent.Actives)
+local Altar = require(script.Parent.Altar)
 local Foes = require(script.Parent.Foes)
+local Hazards = require(script.Parent.Hazards)
 local Loot = require(script.Parent.Loot)
 local Party = require(script.Parent.Party)
+local Powers = require(script.Parent.Powers)
+local Residue = require(script.Parent.Residue)
 local Spells = require(script.Parent.Spells)
 local WorldBuilder = require(script.Parent.WorldBuilder)
 
@@ -69,6 +74,9 @@ function RunDirector.relight(run, _room, lantern, climber)
 	end
 	WorldBuilder.setLantern(lantern, true)
 	Spells.makeNoise(run, lantern.position, 1.5)
+	if run.boss and run.boss.alive and run.boss.spec.onRelight then
+		run.boss.spec.onRelight(run, run.boss)
+	end
 	Spells.fx(run, { t = "ring", p = lantern.position + Vector3.new(0, 8, 0), r = 4, c = Color3.fromHex("ffcf7a") })
 	if climber then
 		climber.summary.relights += 1
@@ -98,6 +106,7 @@ function RunDirector.hurtClimber(run, climber, amount: number, source: string)
 	if run.phase ~= "play" then
 		return
 	end
+	local shieldBefore = climber.shieldLeft
 	local landed = Party.hurt(climber, amount, os.clock(), function(c)
 		RunDirector.announce(
 			run,
@@ -105,8 +114,14 @@ function RunDirector.hurtClimber(run, climber, amount: number, source: string)
 			if #run.climbersList > 1 then "Stand beside them to rekindle their light." else "",
 			Color3.fromHex("e0a18b")
 		)
+	end, function(c)
+		return Altar.catchFall(run, c)
 	end)
+	if not landed and climber.shieldLeft < shieldBefore then
+		Powers.onBlocked(run, climber)
+	end
 	if landed then
+		Powers.onHurt(run, climber)
 		climber.lastHarm = source
 		fxEvent:FireClient(climber.player, { { t = "hurt" } })
 		if allDown(run) then
@@ -182,11 +197,22 @@ local function floorTitle(run): string
 	return if run.floorNumber > 1 then `{name} · Floor {run.floorNumber}` else name
 end
 
+-- A floor's twist gets its own banner a moment after the floor's name.
+local function announceTwist(run, player: Player)
+	local twist = Floors.twistById[run.world.plan.twist or ""]
+	if twist then
+		task.delay(3.5, function()
+			notify:FireClient(player, { title = twist.name, line = twist.line, color = Color3.fromHex("e8c0ff"), kind = "banner" })
+		end)
+	end
+end
+
 function RunDirector.addClimber(run, player: Player)
 	if run.climbers[player] then
 		return
 	end
 	local climber = Party.new(player)
+	climber.kindleCooling = if run.wind then 1.8 else 1
 	run.climbers[player] = climber
 	table.insert(run.climbersList, climber)
 	climber.joinedAt = os.clock()
@@ -202,17 +228,11 @@ function RunDirector.addClimber(run, player: Player)
 	placeCharacter(run, climber)
 	Party.rebuild(climber)
 	offerBooks(run, climber)
-	local floor = run.world.floor
-	notify:FireClient(player, { title = floorTitle(run), line = floor.epigraph, color = Color3.fromHex("ffd9a0"), kind = "floor" })
-	if run.world.plan.twist then
-		for _, twist in Floors.twists do
-			if twist.id == run.world.plan.twist then
-				task.delay(3.5, function()
-					notify:FireClient(player, { title = twist.name, line = twist.line, color = Color3.fromHex("e8c0ff"), kind = "banner" })
-				end)
-			end
-		end
-	end
+	notify:FireClient(
+		player,
+		{ title = floorTitle(run), line = run.world.floor.epigraph, color = Color3.fromHex("ffd9a0"), kind = "floor" }
+	)
+	announceTwist(run, player)
 end
 
 function RunDirector.removeClimber(run, player: Player)
@@ -274,6 +294,7 @@ local function beginFight(run, room, trigger)
 		runState:SetAttribute("BossName", boss.name)
 	end
 	Foes.spawnEncounter(run, room)
+	Altar.fightBegan(run, room)
 end
 
 local function buildStair(run, room)
@@ -295,7 +316,7 @@ local function buildStair(run, room)
 	light.Brightness = 3
 	light.Parent = column
 	local prompt = Instance.new("ProximityPrompt")
-	prompt.ActionText = if run.floorNumber < Config.FLOORS_IN_BUILD then "Climb the stair" else "Climb to the light"
+	prompt.ActionText = if run.floorNumber < Floors.FLOORS then "Climb the stair" else "Climb to the light"
 	prompt.ObjectText = "The way up"
 	prompt.HoldDuration = 0.6
 	prompt.MaxActivationDistance = 12
@@ -315,7 +336,7 @@ local function buildStair(run, room)
 		run.phase = "ending"
 		RunDirector.announce(run, "The way up", `{player.DisplayName} climbs toward the light`, Color3.fromHex("ffd27a"))
 		task.delay(2.5, function()
-			if run.floorNumber < Config.FLOORS_IN_BUILD then
+			if run.floorNumber < Floors.FLOORS then
 				RunDirector.nextFloor(run)
 			else
 				RunDirector.finish(run, true)
@@ -325,12 +346,14 @@ local function buildStair(run, room)
 end
 
 local function clearRoom(run, room)
+	Foes.clearScenery(run, room)
 	run.activeRoom = nil
 	run.roomState[room.id] = "cleared"
 	run.roomsCleared += 1
 	setRoomDoors(run, room, false)
 	Spells.clearAll(run)
 	Loot.roomCleared(run, room)
+	Altar.roomCleared(run, room)
 	if room.plan.type == "boss" then
 		Loot.reliquary(run, room.center + Vector3.new(0, 0, -12), 3, 2.5, `boss:{run.floorNumber}`)
 		buildStair(run, room)
@@ -343,12 +366,59 @@ local function clearRoom(run, room)
 		if climber.downed then
 			Party.revive(climber) -- a won fight rekindles the fallen
 		end
+		Powers.onRoomCleared(run, climber)
 	end
 end
 
 function RunDirector.bossDefeated(run, _foe)
 	run.bossKilled = true
-	RunDirector.announce(run, "The Hearth Warden falls", "Its lantern's light is yours.", Color3.fromHex("ffd27a"))
+	run.bossesKilled = (run.bossesKilled or 0) + 1
+	local boss = run.world.floor.boss
+	RunDirector.announce(run, `{boss.name} falls`, boss.defeated or "The way up opens.", Color3.fromHex("ffd27a"))
+end
+
+-- A rest room's fire: each climber may sit by it once, for a heart.
+local function buildRest(run, room)
+	local at = room.center
+	local fire = Instance.new("Part")
+	fire.Name = "Campfire"
+	fire.Anchored = true
+	fire.CanCollide = false
+	fire.Size = Vector3.new(5, 1, 5)
+	fire.Shape = Enum.PartType.Cylinder
+	fire.CFrame = CFrame.new(at + Vector3.new(0, 0.5, 0)) * CFrame.Angles(0, 0, math.rad(90))
+	fire.Color = Color3.fromHex("3a2a22")
+	fire.Material = Enum.Material.Slate
+	fire.Parent = run.world.interact
+	local flame = Instance.new("Fire")
+	flame.Size = 6
+	flame.Heat = 8
+	flame.Color = Color3.fromHex("ff9a4a")
+	flame.SecondaryColor = Color3.fromHex("ffd27a")
+	flame.Parent = fire
+	local light = Instance.new("PointLight")
+	light.Color = Color3.fromHex("ffb070")
+	light.Range = 26
+	light.Brightness = 2.2
+	light.Parent = fire
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.ActionText = "Rest by the fire"
+	prompt.ObjectText = "A heart, once"
+	prompt.HoldDuration = 1.2
+	prompt.MaxActivationDistance = 12
+	prompt.RequiresLineOfSight = false
+	prompt.Parent = fire
+	local rested = {}
+	prompt.Triggered:Connect(function(player)
+		local climber = run.climbers[player]
+		if not climber or rested[player] or climber.downed then
+			return
+		end
+		rested[player] = true
+		Party.heal(climber, 2)
+		Spells.fx(run, { t = "ring", p = at, r = 8, c = Color3.fromHex("ffd27a") })
+		notify:FireClient(player, { title = "Rested", line = "The fire mends a heart.", color = Color3.fromHex("ffd27a"), kind = "small" })
+	end)
 end
 
 local function tickRooms(run)
@@ -419,19 +489,49 @@ local function buildFloor(run)
 		run.spawn = nil
 	end
 	run.rayParams = nil
+	if run.residue then
+		run.residue:destroy()
+		run.residue = nil
+	end
 	local plan = FloorGen.generate(run.seed, run.floorNumber)
 	run.world = WorldBuilder.build(plan, Config.FLOOR_ORIGIN, Workspace)
 	run.roomState = {}
 	run.activeRoom = nil
+	run.blockers = {}
+	run.waves = {}
+	run.lobs = {}
+	run.residue = Residue.new(run, run.world, run.world.folder)
+	-- A windswept floor: one draught for the whole floor, from the seed.
+	run.wind = nil
+	if plan.twist == "windswept" then
+		local angle = (Rng.hash(`wind:{run.seed}:{run.floorNumber}`) % 3600) / 3600 * math.pi * 2
+		run.wind = Vector3.new(math.cos(angle), 0, math.sin(angle)) * 2.4 * Config.STUDS_PER_METRE
+	end
+	runState:SetAttribute("Wind", run.wind or Vector3.zero)
+	for _, climber in run.climbersList do
+		climber.kindleCooling = if run.wind then 1.8 else 1
+	end
+	Hazards.build(run)
 	for id, room in run.world.rooms do
 		local kind = room.plan.type
-		if kind == "start" or kind == "treasure" or kind == "shop" then
+		if kind == "start" or kind == "treasure" or kind == "shop" or kind == "rest" or kind == "secret" or kind == "dark" then
 			run.roomState[id] = "cleared"
+		end
+		local chest = room.plan.chest
+		if chest then
+			local spot = WorldBuilder.chestSpot(run.world, room, Rng.derive("chest-spot", run.seed, run.floorNumber, id))
+			if spot then
+				Loot.chest(run, room, chest, spot)
+			end
 		end
 		if kind == "treasure" then
 			Loot.reliquary(run, room.anchor, 3, 1, `treasure:{run.floorNumber}`)
 		elseif kind == "shop" then
 			Loot.shop(run, room)
+		elseif kind == "rest" then
+			buildRest(run, room)
+		elseif kind == "dark" then
+			Altar.build(run, room)
 		end
 	end
 	if not run.studio then
@@ -455,7 +555,9 @@ local function buildFloor(run)
 end
 
 function RunDirector.nextFloor(run)
+	Altar.leaveFloor(run)
 	run.floorNumber += 1
+	Actives.clearFloor(run)
 	Foes.clearAll(run)
 	Spells.clearAll(run)
 	Loot.clearAll(run)
@@ -466,11 +568,11 @@ function RunDirector.nextFloor(run)
 			Party.revive(climber)
 		end
 		placeCharacter(run, climber)
-		local floor = run.world.floor
 		notify:FireClient(
 			climber.player,
-			{ title = floorTitle(run), line = floor.epigraph, color = Color3.fromHex("ffd9a0"), kind = "floor" }
+			{ title = floorTitle(run), line = run.world.floor.epigraph, color = Color3.fromHex("ffd9a0"), kind = "floor" }
 		)
+		announceTwist(run, climber.player)
 	end
 end
 
@@ -577,7 +679,11 @@ function RunDirector.destroy(run)
 	if run.spawn then
 		run.spawn:Destroy()
 	end
-	for _, name in { "Active", "FloorName", "FloorNumber", "Twist", "Seed", "Phase", "BossName", "BossHP", "BossMaxHP" } do
+	if run.residue then
+		run.residue:destroy()
+		run.residue = nil
+	end
+	for _, name in { "Active", "FloorName", "FloorNumber", "Twist", "Seed", "Phase", "BossName", "BossHP", "BossMaxHP", "Wind" } do
 		runState:SetAttribute(name, nil)
 	end
 end
@@ -660,6 +766,12 @@ function RunDirector.start(players: { Player }, seed: number, opts)
 		foes = {},
 		shots = {},
 		pickups = {},
+		items = {},
+		bombs = {},
+		moths = {},
+		waves = {},
+		lobs = {},
+		blockers = {},
 		endedShots = {},
 		hitQueue = {},
 		fxQueue = {},
@@ -676,6 +788,12 @@ function RunDirector.start(players: { Player }, seed: number, opts)
 		Foes = Foes,
 		Spells = Spells,
 		Loot = Loot,
+		Party = Party,
+		Builder = WorldBuilder,
+		Powers = Powers,
+		Relics = Powers,
+		Actives = Actives,
+		Altar = Altar,
 	}
 	active = run
 	buildFloor(run)
@@ -695,6 +813,13 @@ function RunDirector.start(players: { Player }, seed: number, opts)
 		if run.phase == "play" or run.phase == "ending" then
 			Spells.step(run, dt)
 			Foes.step(run, dt)
+			Hazards.step(run, dt)
+			Powers.step(run, dt)
+			Actives.step(run, dt)
+			Altar.step(run, dt)
+			if run.residue then
+				run.residue:step(dt)
+			end
 		end
 		slow += dt
 		if slow >= 0.1 then
@@ -730,7 +855,7 @@ function RunDirector.bindRemotes(onReturn: ((Player) -> ())?)
 			Spells.cast(run, climber, aim, assisted == true)
 		end
 	end)
-	Net.event("Dash").OnServerEvent:Connect(function(player)
+	Net.event("Dash").OnServerEvent:Connect(function(player, dir)
 		local run = active
 		local climber = run and run.climbers[player]
 		if not climber or climber.downed then
@@ -745,6 +870,25 @@ function RunDirector.bindRemotes(onReturn: ((Player) -> ())?)
 		local root = Party.root(climber)
 		if root then
 			Spells.makeNoise(run, root.Position, 0.6)
+			if typeof(dir) ~= "Vector3" or dir.Magnitude < 0.1 or dir.Magnitude ~= dir.Magnitude then
+				dir = root.CFrame.LookVector
+			end
+			if run.phase == "play" then
+				Powers.onDash(run, climber, dir)
+				Altar.onDash(run, climber)
+			end
+		end
+	end)
+	Net.event("Act").OnServerEvent:Connect(function(player, what)
+		local run = active
+		local climber = run and run.climbers[player]
+		if not climber then
+			return
+		end
+		if what == "item" then
+			Actives.use(run, climber)
+		elseif what == "bomb" then
+			Actives.placeBomb(run, climber)
 		end
 	end)
 	Net.event("Choose").OnServerEvent:Connect(function(player, payload)
@@ -760,6 +904,8 @@ function RunDirector.bindRemotes(onReturn: ((Player) -> ())?)
 			if book then
 				Party.setBook(climber, book)
 			end
+		elseif kind == "bargain" and type(key) == "string" and type(index) == "number" and type(payload.price) == "string" then
+			Altar.seal(run, climber, key, math.floor(index), payload.price)
 		elseif kind == "relic" and type(key) == "string" and type(index) == "number" then
 			Loot.choose(run, climber, key, math.floor(index))
 		elseif kind == "results" and run.phase == "results" and (key == "lobby" or key == "again") then

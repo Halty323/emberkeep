@@ -492,10 +492,15 @@ function Decor.wallSide(
 	hasPortal: boolean,
 	roomType: string,
 	rng: Rng.Rng,
-	look: Floors.Look
+	look: Floors.Look,
+	hidden: boolean?
 )
 	local fight = roomType == "combat" or roomType == "boss"
-	if hasPortal then
+	if hidden then
+		-- A hidden doorway keeps a bare wall: nothing to give it away, and
+		-- nothing left hanging once a bomb opens it.
+		rng:chance(0.6)
+	elseif hasPortal then
 		doorFrame(parent, centre, d, look)
 	elseif rng:chance(0.6) then
 		sconce(parent, centre, d, 0)

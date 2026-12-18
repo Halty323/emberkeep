@@ -7,6 +7,7 @@
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Config = require(Shared.Config)
+local Death = require(Shared.Death)
 local Forge = require(Shared.Forge)
 local Relics = require(Shared.Relics)
 local Stats = require(Shared.Stats)
@@ -44,6 +45,17 @@ export type Climber = {
 	pairings: { [string]: boolean },
 	summary: Summary,
 	takenHere: { [string]: boolean }, -- reliquaries and stands already used
+	footing: number?, -- how much the floor underfoot drags (1 is none)
+	spectating: boolean?,
+	kindleCooling: number?, -- a draughty floor cools kindle faster
+	lastHarm: string?,
+	keys: number,
+	bombs: number,
+	wards: number, -- kept between rooms, spent after relic shields
+	active: string?, -- the held item
+	activeWait: number, -- seconds until it is ready
+	kettleUntil: number,
+	shelterUntil: number,
 }
 
 local Party = {}
@@ -75,6 +87,13 @@ function Party.new(player: Player): Climber
 		pairings = {},
 		summary = { kills = 0, reactions = 0, crossReactions = 0, relights = 0, newDiscoveries = {} },
 		takenHere = {},
+		keys = 0,
+		bombs = Config.START_BOMBS,
+		wards = 0,
+		active = nil,
+		activeWait = 0,
+		kettleUntil = 0,
+		shelterUntil = 0,
 	}
 	Party.rebuild(climber)
 	return climber
@@ -126,6 +145,16 @@ function Party.publish(climber: Climber)
 	p:SetAttribute("BookElement", if book then book.element else "")
 	p:SetAttribute("BookCooldown", if book then Party.cooldown(climber) else 0.3)
 	p:SetAttribute("DashCooldown", Party.dashCooldown(climber))
+	p:SetAttribute("Keys", climber.keys)
+	p:SetAttribute("Bombs", climber.bombs)
+	p:SetAttribute("Wards", climber.wards)
+	p:SetAttribute("Active", climber.active or "")
+	p:SetAttribute("ActiveWait", math.ceil(climber.activeWait))
+	local curses = {}
+	for _, curse in (climber :: any).curses or {} do
+		table.insert(curses, `{Death.curseName(curse)}: {Death.curseText(curse)}`)
+	end
+	p:SetAttribute("Curses", table.concat(curses, "\n"))
 end
 
 function Party.cooldown(climber: Climber): number
@@ -133,9 +162,16 @@ function Party.cooldown(climber: Climber): number
 	if not book then
 		return 0.3
 	end
+	local now = os.clock()
 	local rate = climber.stats.rate
-	if climber.killHasteUntil > os.clock() then
-		rate += 0.25
+	if climber.killHasteUntil > now then
+		rate += 0.25 + climber.stats.kill_haste
+	end
+	if ((climber :: any).frenzyUntil or 0) > now then
+		rate *= 2
+	end
+	if climber.kettleUntil > now then
+		rate *= 1.3 -- the Copper Kettle's boil
 	end
 	return book.cooldown / rate
 end
@@ -147,16 +183,24 @@ end
 -- Recomputes stats from relics and applies walk speed.
 function Party.rebuild(climber: Climber)
 	local oldMax = climber.stats.max_hp
-	climber.stats = Stats.fromRelics(climber.relics)
+	climber.stats = Stats.fromRelics(climber.relics, Death.statChanges((climber :: any).curses))
 	if climber.stats.max_hp > oldMax then
 		climber.hp = math.min(climber.stats.max_hp, climber.hp + climber.stats.max_hp - oldMax)
 	end
 	climber.hp = math.min(climber.hp, climber.stats.max_hp)
 	climber.elements = if climber.book then Stats.elementsOf(climber.book.element, climber.relics) else {}
 	climber.pairings = Relics.pairingsOf(climber.relics)
+	-- Resonance: relics that sing with the spellbook's element.
+	local c = climber :: any
+	c.resonance = if climber.book then Relics.resonanceOf(climber.book.element, climber.relics) else 0
+	if climber.book and climber.book.element == "tide" and c.resonance > 0 then
+		climber.stats.undertow = 0.12 * c.resonance
+	end
+	climber.player:SetAttribute("Orbitals", math.min(8, math.floor(climber.stats.orbitals)))
 	local humanoid = Party.humanoid(climber)
 	if humanoid then
-		humanoid.WalkSpeed = if climber.downed then Config.WALK_SPEED * 0.8 else Config.WALK_SPEED * climber.stats.speed
+		local footing = climber.footing or 1
+		humanoid.WalkSpeed = if climber.downed then Config.WALK_SPEED * 0.8 else Config.WALK_SPEED * climber.stats.speed * footing
 	end
 	Party.publish(climber)
 end
@@ -223,12 +267,19 @@ function Party.gutter(climber: Climber)
 end
 
 -- Damage in half-hearts. Returns true if it landed.
-function Party.hurt(climber: Climber, amount: number, now: number, onDowned: (Climber) -> ()): boolean
-	if climber.downed or now < climber.graceUntil or now < climber.dashUntil then
+-- `onFall`, when given, may catch a fall (a trial of Death's): it returns
+-- true and the climber is not downed.
+function Party.hurt(climber: Climber, amount: number, now: number, onDowned: (Climber) -> (), onFall: ((Climber) -> boolean)?): boolean
+	if climber.downed or now < climber.graceUntil or now < climber.dashUntil or os.clock() < climber.shelterUntil then
 		return false
 	end
-	if climber.shieldLeft > 0 then
-		climber.shieldLeft -= 1
+	-- Relic shields refresh each fight and go first; wards are kept until spent.
+	if climber.shieldLeft > 0 or climber.wards > 0 then
+		if climber.shieldLeft > 0 then
+			climber.shieldLeft -= 1
+		else
+			climber.wards -= 1
+		end
 		climber.graceUntil = now + Config.HURT_GRACE * 0.6
 		notify:FireClient(climber.player, { title = "Blocked", line = "", color = Color3.fromHex("ffe0a0"), kind = "small" })
 		Party.publish(climber)
@@ -237,6 +288,10 @@ function Party.hurt(climber: Climber, amount: number, now: number, onDowned: (Cl
 	climber.hp = math.max(0, climber.hp - amount)
 	climber.graceUntil = now + Config.HURT_GRACE
 	Party.gutter(climber)
+	if climber.hp <= 0 and onFall and onFall(climber) then
+		Party.publish(climber)
+		return true
+	end
 	if climber.hp <= 0 then
 		climber.downed = true
 		climber.rekindle = 0
@@ -261,11 +316,16 @@ function Party.newRoom(climber: Climber)
 	Party.publish(climber)
 end
 
+-- How far the glow a climber carries reaches: brighter as kindle rises.
+function Party.lightRadius(climber: Climber): number
+	return (3.2 + 0.6 * Party.kindleLevel(climber)) * Config.STUDS_PER_METRE
+end
+
 function Party.tick(climber: Climber, dt: number)
 	climber.kindleQuiet += dt
 	if climber.kindleQuiet > Config.KINDLE_FADE_AFTER and climber.kindleHeat > 0 then
 		local before = Party.kindleLevel(climber)
-		climber.kindleHeat = math.max(0, climber.kindleHeat - dt)
+		climber.kindleHeat = math.max(0, climber.kindleHeat - dt * (climber.kindleCooling or 1))
 		if Party.kindleLevel(climber) ~= before then
 			Party.publish(climber)
 		end
@@ -300,6 +360,14 @@ function Party.clear(player: Player)
 			"BookElement",
 			"BookCooldown",
 			"DashCooldown",
+			"Orbitals",
+			"Keys",
+			"Bombs",
+			"Wards",
+			"Active",
+			"ActiveWait",
+			"Curses",
+			"TrialLine",
 		}
 	do
 		player:SetAttribute(name, nil)
