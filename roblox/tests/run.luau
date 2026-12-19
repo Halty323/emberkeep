@@ -712,6 +712,183 @@ test("Death's offers: three, priced by power, each with a curse and a trial", fu
 	equal(Death.curseText({ id = "slow_hand", amount = -0.18 }), "You cast 18% slower.", "curse words")
 end)
 
+-- Coming back: calendar, streak, quests, heat, badges ---------------------------
+
+test("Daily: weeks start on Monday, seeds are dates", function()
+	local Daily = load("Daily")
+	-- 2026-12-21 is a Monday; 2026-12-20 a Sunday.
+	local monday = os.time({ year = 2026, month = 12, day = 21, hour = 12 }) // 86400
+	equal(Daily.weekOf(monday), Daily.weekOf(monday + 6), "Monday to Sunday is one week")
+	equal(Daily.weekOf(monday - 1) + 1, Daily.weekOf(monday), "Sunday ends the week before")
+	equal(Daily.weekStart(Daily.weekOf(monday + 3)), monday, "a week starts on its Monday")
+	equal(Daily.seedOf(monday), 20261221, "the daily seed is the date")
+	local t = monday * 86400 + 3600
+	equal(Daily.untilTomorrow(t), 86400 - 3600, "time to the daily reset")
+	equal(Daily.untilNextWeek(t), 7 * 86400 - 3600, "time to the weekly reset")
+	check(Daily.score(true, 5, 30, 90, 900) > Daily.score(true, 5, 30, 90, 1200), "a faster win scores more")
+	check(Daily.score(true, 5, 30, 90, 7000) > Daily.score(false, 4, 99, 99, 100), "any win beats any fall")
+	equal(Daily.scoreText(Daily.score(true, 5, 30, 90, 754)), "Won in 12:34", "score words")
+end)
+
+test("Ember Calendar: 28 boxes, cosmetics on 7, 14, 21, 28, new ones each month", function()
+	local Login = load("Login")
+	local Cosmetics = load("Cosmetics")
+	local seen = {}
+	for n = 1, 28 * 3 do
+		local box = Login.box(n)
+		equal(box.day, (n - 1) % 28 + 1, "day in the cycle")
+		if box.day % 7 == 0 then
+			check(box.cosmetic and Cosmetics.byId[box.cosmetic], `box {n} holds a known cosmetic`)
+			check(not seen[box.cosmetic], `box {n} brings a new cosmetic`)
+			seen[box.cosmetic] = true
+		else
+			check(box.cosmetic == nil and box.embers >= 40, `box {n} holds Embers`)
+		end
+		equal(box.glimmers, if box.day == 28 then 50 else 0, "Glimmers only on day 28")
+	end
+	equal(Login.box(28).cosmetic, "lantern_first", "the first month ends on the Legendary lantern")
+	equal(Cosmetics.byId.lantern_first.rarity, "legendary", "it is Legendary")
+	-- A duplicate turns into Embers.
+	local embers, _, cosmetic = Login.payout(Login.box(7), { trail_cinder = true })
+	check(cosmetic == nil and embers > 0, "a duplicate pays Embers instead")
+end)
+
+test("Login streak: a missed day resets, the weekly candle saves one", function()
+	local Login = load("Login")
+	local Daily = load("Daily")
+	local monday = os.time({ year = 2026, month = 12, day = 21, hour = 12 }) // 86400
+	local state = { loginDay = 0, streak = 0, candleWeek = -1 }
+	local first = Login.onLogin(state, monday)
+	check(first and first.streak == 1 and not first.welcomeBack, "the first login starts a streak")
+	check(Login.onLogin(state, monday) == nil, "a second login the same day pays nothing")
+	equal(Login.onLogin(state, monday + 1).streak, 2, "the next day adds one")
+	local saved = Login.onLogin(state, monday + 3)
+	check(saved.candleUsed and saved.streak == 3, "one missed day: the candle keeps the streak")
+	equal(state.candleWeek, Daily.weekOf(monday + 3), "the candle is spent for the week")
+	equal(Login.onLogin(state, monday + 5).streak, 1, "a second miss in the same week resets")
+	-- Next week the candle is back.
+	state = { loginDay = monday + 6, streak = 4, candleWeek = Daily.weekOf(monday) }
+	local again = Login.onLogin(state, monday + 8)
+	check(again.candleUsed and again.streak == 5, "a new week brings a new candle")
+	-- Two missed days are too many even with a candle.
+	state = { loginDay = monday, streak = 4, candleWeek = -1 }
+	equal(Login.onLogin(state, monday + 3).streak, 1, "two missed days reset")
+	-- Away two weeks: welcome back.
+	state = { loginDay = monday, streak = 9, candleWeek = -1 }
+	check(Login.onLogin(state, monday + 14).welcomeBack, "two weeks away earns the welcome-back gift")
+	equal(Login.streakEmbers(7), 100, "day 7 of the streak pays 100")
+	equal(Login.streakEmbers(8), 20, "then the cycle starts again")
+	equal(Login.xpScale(true, true), 2, "First Light and the welcome boost do not stack")
+end)
+
+test("Quests: three dailies, five weeklies, no repeats, fair rolls", function()
+	local Quests = load("Quests")
+	local social, heatQuest = 0, 0
+	for user = 1, 200 do
+		local daily = Quests.dailyFor(user, 20000, { heatUnlocked = 0 })
+		local weekly = Quests.weeklyFor(user, 2900, { heatUnlocked = 0 })
+		equal(#daily, 3, "three daily quests")
+		equal(#weekly, 5, "five weekly quests")
+		for _, list in { daily, weekly } do
+			local ids = {}
+			local socials = 0
+			for _, q in list do
+				check(not ids[q.id], `no quest twice ({q.id})`)
+				ids[q.id] = true
+				check(table.find(Quests.byId[q.id].need, q.need), "the amount is one of the quest's own")
+				check(Quests.text(q) ~= "" and not string.find(Quests.text(q), "%%"), "quest words are filled in")
+				if Quests.byId[q.id].social then
+					socials += 1
+				end
+				if Quests.byId[q.id].minHeat then
+					heatQuest += 1
+				end
+			end
+			check(socials <= 1, "at most one quest needs another player")
+			social += socials
+		end
+	end
+	equal(heatQuest, 0, "no heat quest for a climber without heat")
+	check(social > 0, "the friend quest does turn up")
+	-- Same climber, same day: same quests.
+	local a = Quests.dailyFor(42, 20000, { heatUnlocked = 0 })
+	local b = Quests.dailyFor(42, 20000, { heatUnlocked = 0 })
+	for i = 1, 3 do
+		equal(a[i].id, b[i].id, "quests stay the same all day")
+	end
+	local found = false
+	for user = 1, 300 do
+		for _, q in Quests.weeklyFor(user, 2900, { heatUnlocked = 3 }) do
+			found = found or q.id == "w_heat"
+		end
+	end
+	check(found, "climbers with heat 2 can get the heat quest")
+end)
+
+test("Quests: progress, preview and rerolls", function()
+	local Quests = load("Quests")
+	local list = { { id = "foes", need = 40, progress = 30, done = false }, { id = "rooms", need = 8, progress = 0, done = false } }
+	local preview = Quests.preview(list, { kills = 15 })
+	check(preview[1].finishes and preview[1].progress == 40, "preview sees a finish")
+	equal(list[1].progress, 30, "preview changes nothing")
+	local finished = Quests.advance(list, { kills = 15, roomsCleared = 3 })
+	equal(#finished, 1, "one quest finished")
+	check(list[1].done and list[1].progress == 40, "progress stops at the goal")
+	equal(#Quests.advance(list, { kills = 99 }), 0, "a done quest pays once")
+	equal(list[2].progress, 3, "the other quest moved")
+	check(not Quests.reroll(list, 1, false, 7, 1, { heatUnlocked = 0 }), "a done quest cannot be rerolled")
+	check(Quests.reroll(list, 2, false, 7, 1, { heatUnlocked = 0 }), "an open quest can")
+	check(list[2].id ~= "rooms" and list[2].id ~= "foes", "the reroll lands on a quest not in the list")
+	equal(list[2].progress, 0, "a rerolled quest starts fresh")
+	check(Quests.valid(list, 2) and not Quests.valid({ { id = "nope", need = 1, progress = 0 } }, 1), "saved lists are checked")
+end)
+
+test("Heat: each level keeps the ones below, and pays more", function()
+	local Heat = load("Heat")
+	equal(#Heat.LEVELS, Heat.MAX, "ten heat levels")
+	local last = Heat.rules(0)
+	equal(last.health, 1, "no heat changes nothing")
+	for level = 1, Heat.MAX do
+		local r = Heat.rules(level)
+		check(r.health >= last.health and r.tempo >= last.tempo and r.prices >= last.prices, `heat {level} is no easier`)
+		check(r.restHeal <= last.restHeal and r.encounter >= last.encounter, `heat {level} keeps every rule below`)
+		check(Heat.rewardScale(level) > Heat.rewardScale(level - 1), "more heat pays more")
+		equal(#Heat.lines(level), level, "one rule per level")
+		last = r
+	end
+	equal(Heat.forParty({ 4, 2, 7 }), 2, "a party climbs at its lowest choice")
+	equal(Heat.forParty({}), 0, "nobody, no heat")
+end)
+
+test("Badges: a first climb always earns one, and the rest follow the climb", function()
+	local Badges = load("Badges")
+	local climb = {
+		won = false,
+		bossKilled = false,
+		floorsCleared = 0,
+		heat = 0,
+		daily = false,
+		partySize = 1,
+		secrets = 0,
+		bargains = 0,
+		trialsWon = 0,
+		reactionsKnown = 0,
+		relicsKnown = 0,
+		reactionsTotal = 12,
+		relicsTotal = 80,
+	}
+	local earned = Badges.earned(climb)
+	equal(#earned, 1, "a quick fall earns only First Steps")
+	equal(earned[1], "first_climb", "First Steps")
+	climb.won, climb.bossKilled, climb.floorsCleared, climb.heat, climb.partySize = true, true, 5, 10, 3
+	local keys = {}
+	for _, key in Badges.earned(climb) do
+		check(Badges.byKey[key], `badge {key} exists`)
+		keys[key] = true
+	end
+	check(keys.first_win and keys.heat_5 and keys.heat_10 and keys.together and keys.top_floor, "a big win earns the big badges")
+end)
+
 -- Report -------------------------------------------------------------------------
 
 print(`{passed} passed, {failed} failed`)

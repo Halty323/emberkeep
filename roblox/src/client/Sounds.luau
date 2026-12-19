@@ -5,6 +5,8 @@
 
 local SoundService = game:GetService("SoundService")
 
+local Settings = require(script.Parent.Settings)
+
 local Sounds = {}
 
 local IDS: { [string]: string } = {
@@ -50,7 +52,7 @@ function Sounds.play(name: string, volume: number?, pitch: number?)
 		sound = s
 	end
 	local s = sound :: Sound
-	s.Volume = volume or 0.5
+	s.Volume = (volume or 0.5) * Settings.get("volume")
 	s.PlaybackSpeed = pitch or 1
 	s:Play()
 end

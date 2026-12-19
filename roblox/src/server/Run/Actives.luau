@@ -364,6 +364,7 @@ function Actives.detonate(run, bomb)
 	for id, seam in run.world.seams do
 		if not seam.revealed and flat(seam.point - at).Magnitude <= radius + 0.6 * S then
 			WorldBuilder.revealSeam(run.world, id)
+			run.Director.revealOnMap(run, id)
 			run.Spells.fx(run, { t = "burst", p = seam.point + Vector3.new(0, 4, 0), c = Color3.fromHex("d7c3e8"), n = 18 })
 			run.Director.announce(run, "A hidden passage", "The old wall gives way.", Color3.fromHex("d7c3e8"))
 			for _, c in run.climbersList do

@@ -48,10 +48,30 @@ function Ui.fit(object: GuiObject): UIScale
 	return s
 end
 
+-- Menus need to stay readable and easy to tap on a phone, so they scale
+-- to fit their own size on screen, and never below `low`.
+local fitted: { { scale: UIScale, w: number, h: number, low: number } } = {}
+
+local function fitValue(w: number, h: number, low: number): number
+	local view = Workspace.CurrentCamera.ViewportSize
+	return math.clamp(math.min(view.X / w, view.Y / h, 1), low, 1)
+end
+
+function Ui.fitTo(object: GuiObject, w: number, h: number, low: number): UIScale
+	local s = Instance.new("UIScale")
+	s.Scale = fitValue(w, h, low)
+	s.Parent = object
+	table.insert(fitted, { scale = s, w = w, h = h, low = low })
+	return s
+end
+
 local function refit()
 	local value = Ui.scale()
 	for _, s in scales do
 		s.Scale = value
+	end
+	for _, f in fitted do
+		f.scale.Scale = fitValue(f.w, f.h, f.low)
 	end
 end
 Workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(refit)

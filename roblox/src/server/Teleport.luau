@@ -12,7 +12,7 @@ local Teleport = {}
 
 local notify = Net.event("Notify")
 
-export type RunTicket = { seed: number, party: { number }, kind: string }
+export type RunTicket = { seed: number, party: { number }, kind: string, heat: number, daily: boolean }
 
 -- A reserved server made by TeleportService:ReserveServer has a
 -- PrivateServerId but no owner.
@@ -27,7 +27,7 @@ local function tell(players: { Player }, title: string, line: string)
 end
 
 -- Sends a party to a fresh climb. Returns false if Roblox refused.
-function Teleport.toNewRun(players: { Player }, seed: number): boolean
+function Teleport.toNewRun(players: { Player }, seed: number, heat: number, daily: boolean): boolean
 	local party = {}
 	for _, player in players do
 		table.insert(party, player.UserId)
@@ -37,7 +37,7 @@ function Teleport.toNewRun(players: { Player }, seed: number): boolean
 		-- The bundled type definitions miss this documented property.
 		local options: any = Instance.new("TeleportOptions")
 		options.ReservedServerAccessCode = code
-		options:SetTeleportData({ seed = seed, party = party, kind = "climb" } :: RunTicket)
+		options:SetTeleportData({ seed = seed, party = party, kind = "climb", heat = heat, daily = daily } :: RunTicket)
 		TeleportService:TeleportAsync(game.PlaceId, players, options)
 	end)
 	if not ok then
@@ -81,7 +81,8 @@ function Teleport.ticketOf(player: Player): RunTicket?
 			end
 		end
 	end
-	return { seed = math.floor(ticket.seed) % 2147483647, party = party, kind = "climb" }
+	local heat = if type(ticket.heat) == "number" then math.clamp(math.floor(ticket.heat), 0, 10) else 0
+	return { seed = math.floor(ticket.seed) % 2147483647, party = party, kind = "climb", heat = heat, daily = ticket.daily == true }
 end
 
 TeleportService.TeleportInitFailed:Connect(function(player: Player, result: Enum.TeleportResult, message: string)

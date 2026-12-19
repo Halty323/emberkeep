@@ -14,13 +14,20 @@ local Net = require(Shared.Net)
 
 local Decor = require(script.Parent.Run.Decor)
 local Floors = require(Shared.Floors)
+local Daily = require(Shared.Daily)
+local Heat = require(Shared.Heat)
+local Quests = require(Shared.Quests)
 local Rng = require(Shared.Rng)
+local Retention = require(script.Parent.Retention)
 local Teleport = require(script.Parent.Teleport)
 
 local Lobby = {}
 
+export type LaunchOptions = { heat: number, daily: boolean }
+
 type Pad = {
 	index: number,
+	daily: boolean,
 	part: BasePart,
 	label: TextLabel,
 	members: { Player },
@@ -30,7 +37,7 @@ type Pad = {
 
 local pads: { Pad } = {}
 local notify = Net.event("Notify")
-local onLaunch: ((players: { Player }, seed: number) -> boolean)? = nil
+local onLaunch: ((players: { Player }, seed: number, opts: LaunchOptions) -> boolean)? = nil
 local hub: Model? = nil
 
 local PAD_RADIUS = 8
@@ -239,13 +246,14 @@ local function buildHub(): Model
 	return model
 end
 
-local function buildPad(model: Model, index: number, at: Vector3): Pad
+local function buildPad(model: Model, index: number, at: Vector3, daily: boolean): Pad
 	local base =
 		cylinder(model, "QueuePad", PAD_RADIUS * 2, 0.6, at + Vector3.new(0, 0.3, 0), Color3.fromHex("3a2a1e"), Enum.Material.Slate)
-	local ring = cylinder(model, "PadRing", PAD_RADIUS * 2 + 1, 0.3, at + Vector3.new(0, 0.2, 0), WARM, Enum.Material.Neon)
+	local glow = if daily then Color3.fromHex("9fd3ff") else WARM
+	local ring = cylinder(model, "PadRing", PAD_RADIUS * 2 + 1, 0.3, at + Vector3.new(0, 0.2, 0), glow, Enum.Material.Neon)
 	ring.CanCollide = false
 	local light = Instance.new("PointLight")
-	light.Color = WARM
+	light.Color = glow
 	light.Range = 16
 	light.Brightness = 1.2
 	light.Parent = ring
@@ -282,7 +290,7 @@ local function buildPad(model: Model, index: number, at: Vector3): Pad
 	label.Text = "CLIMB\n0/4"
 	label.Parent = board
 	board.Parent = arch
-	return { index = index, part = base, label = label, members = {}, countdown = nil, launching = false }
+	return { index = index, daily = daily, part = base, label = label, members = {}, countdown = nil, launching = false }
 end
 
 local function onPad(pad: Pad, player: Player): boolean
@@ -295,14 +303,30 @@ local function onPad(pad: Pad, player: Player): boolean
 	return Vector3.new(d.X, 0, d.Z).Magnitude < PAD_RADIUS and math.abs(d.Y) < 8
 end
 
+-- The heat a pad's party would climb at.
+local function padHeat(pad: Pad): number
+	if pad.daily then
+		return 0
+	end
+	local choices = {}
+	for _, member in pad.members do
+		local level = (member:GetAttribute("Level") :: number?) or 1
+		table.insert(choices, if level >= Heat.LEVEL then (member:GetAttribute("HeatChoice") :: number?) or 0 else 0)
+	end
+	return Heat.forParty(choices)
+end
+
 local function refresh(pad: Pad)
 	local count = #pad.members
+	local name = if pad.daily then "DAILY CLIMB" else "CLIMB"
+	local heat = padHeat(pad)
+	local suffix = if heat > 0 then ` · HEAT {heat}` else ""
 	if pad.launching then
 		pad.label.Text = "CLIMBING..."
 	elseif pad.countdown then
-		pad.label.Text = `CLIMB {count}/{Config.MAX_PARTY}\nstarts in {math.ceil(pad.countdown)}`
+		pad.label.Text = `{name} {count}/{Config.MAX_PARTY}{suffix}\nstarts in {math.ceil(pad.countdown)}`
 	else
-		pad.label.Text = `CLIMB\n{count}/{Config.MAX_PARTY}`
+		pad.label.Text = `{name}{suffix}\n{count}/{Config.MAX_PARTY}`
 	end
 	for _, member in pad.members do
 		member:SetAttribute("Pad", pad.index)
@@ -318,13 +342,14 @@ local function launch(pad: Pad)
 	pad.launching = true
 	refresh(pad)
 	local party = table.clone(pad.members)
-	local seed = Random.new():NextInteger(1, 2147483646)
+	local heat = padHeat(pad)
+	local seed = if pad.daily then Daily.seedOf(Daily.dayOf(os.time())) else Random.new():NextInteger(1, 2147483646)
 	for _, player in party do
 		player:SetAttribute("Pad", nil)
 		player:SetAttribute("PadCount", nil)
 		player:SetAttribute("PadTime", nil)
 	end
-	local ok = if onLaunch then onLaunch(party, seed) else false
+	local ok = if onLaunch then onLaunch(party, seed, { heat = heat, daily = pad.daily }) else false
 	if not ok then
 		for _, player in party do
 			notify:FireClient(player, {
@@ -363,7 +388,21 @@ local function tick(dt: number)
 		for _, player in Players:GetPlayers() do
 			if not table.find(pad.members, player) and not player:GetAttribute("InRun") and onPad(pad, player) then
 				local elsewhere = player:GetAttribute("Pad")
-				if elsewhere == nil or elsewhere == pad.index then
+				local level = (player:GetAttribute("Level") :: number?) or 1
+				if pad.daily and level < Quests.DAILY_LEVEL then
+					if not player:GetAttribute("PadFullWarned") then
+						player:SetAttribute("PadFullWarned", true)
+						notify:FireClient(player, {
+							title = "The daily climb opens at level 3",
+							line = "Climb from the other pads first. Every climb pays XP, win or lose.",
+							color = Color3.fromHex("9fd3ff"),
+							kind = "small",
+						})
+						task.delay(5, function()
+							player:SetAttribute("PadFullWarned", nil)
+						end)
+					end
+				elseif elsewhere == nil or elsewhere == pad.index then
 					if #pad.members < Config.MAX_PARTY then
 						table.insert(pad.members, player)
 					elseif not player:GetAttribute("PadFullWarned") then
@@ -396,6 +435,38 @@ local function tick(dt: number)
 	end
 end
 
+-- The menu bar's Climb button: carries a player onto the pad with the most
+-- room, so nobody has to walk to start a climb.
+local function goToPad(player: Player, daily: boolean)
+	if player:GetAttribute("InRun") or player:GetAttribute("Pad") ~= nil then
+		return
+	end
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not root then
+		return
+	end
+	local best: Pad? = nil
+	for _, pad in pads do
+		if pad.daily == daily and not pad.launching and #pad.members < Config.MAX_PARTY then
+			if not best or #pad.members < #best.members then
+				best = pad
+			end
+		end
+	end
+	if not best then
+		notify:FireClient(player, {
+			title = "Every pad is full",
+			line = "A pad frees up as soon as its party leaves.",
+			color = Color3.fromHex("e0a18b"),
+			kind = "small",
+		})
+		return
+	end
+	local spot = best.part.Position + Vector3.new(math.random(-3, 3), 4, math.random(-3, 3))
+	root.CFrame = CFrame.new(spot) * root.CFrame.Rotation
+end
+
 -- Puts a climber back in the Hearth (Studio test runs only).
 function Lobby.returnPlayer(player: Player)
 	if not player.Parent then
@@ -413,13 +484,70 @@ function Lobby.returnPlayer(player: Player)
 	end)
 end
 
-function Lobby.start(launcher: (players: { Player }, seed: number) -> boolean)
+-- Today's daily climb board, on the wall behind the daily pad.
+local function buildBoard(model: Model)
+	local board = part(
+		model,
+		"DailyBoard",
+		Vector3.new(26, 16, 1),
+		CFrame.lookAt(Vector3.new(0, 11, -69), Vector3.new(0, 11, 0)),
+		Color3.fromHex("3f2c1e"),
+		Enum.Material.Wood
+	)
+	local gui = Instance.new("SurfaceGui")
+	gui.Face = Enum.NormalId.Front
+	gui.CanvasSize = Vector2.new(520, 320)
+	gui.LightInfluence = 0
+	gui.Parent = board
+	local text = Instance.new("TextLabel")
+	text.Size = UDim2.fromScale(1, 1)
+	text.BackgroundTransparency = 1
+	text.Font = Enum.Font.FredokaOne
+	text.TextColor3 = Color3.fromHex("ffe1b0")
+	text.TextSize = 20
+	text.TextYAlignment = Enum.TextYAlignment.Top
+	text.Text = "TODAY'S CLIMB"
+	text.Parent = gui
+	task.spawn(function()
+		while board.Parent do
+			local day = Daily.dayOf(os.time())
+			local rows = Retention.board(Daily.seedOf(day))
+			local lines = { `TODAY'S CLIMB · {string.upper(Daily.label(day))}`, "Everyone climbs the same tower today.", "" }
+			for i, row in rows do
+				table.insert(lines, `{i}. {row.name}  ·  {row.score}`)
+			end
+			if #rows == 0 then
+				table.insert(lines, "Nobody has climbed it yet. Be the first.")
+			end
+			text.Text = table.concat(lines, "\n")
+			task.wait(60)
+		end
+	end)
+end
+
+function Lobby.start(launcher: (players: { Player }, seed: number, opts: LaunchOptions) -> boolean)
 	onLaunch = launcher
 	hub = buildHub()
 	local model = hub :: Model
-	table.insert(pads, buildPad(model, 1, Vector3.new(-28, 0, -26)))
-	table.insert(pads, buildPad(model, 2, Vector3.new(28, 0, -26)))
-	Net.event("Lobby").OnServerEvent:Connect(function(player, action)
+	table.insert(pads, buildPad(model, 1, Vector3.new(-28, 0, -26), false))
+	table.insert(pads, buildPad(model, 2, Vector3.new(28, 0, -26), false))
+	table.insert(pads, buildPad(model, 3, Vector3.new(0, 0, -42), true))
+	buildBoard(model)
+	Net.event("Heat").OnServerEvent:Connect(function(player, level)
+		if type(level) ~= "number" or level ~= level then
+			return
+		end
+		local unlocked = (player:GetAttribute("HeatUnlocked") :: number?) or 0
+		if ((player:GetAttribute("Level") :: number?) or 1) < Heat.LEVEL then
+			unlocked = 0
+		end
+		player:SetAttribute("HeatChoice", math.clamp(math.floor(level), 0, unlocked))
+	end)
+	Net.event("Lobby").OnServerEvent:Connect(function(player, action, kind)
+		if action == "go" then
+			goToPad(player, kind == "daily")
+			return
+		end
 		if action ~= "start" then
 			return
 		end
@@ -440,8 +568,8 @@ function Lobby.start(launcher: (players: { Player }, seed: number) -> boolean)
 end
 
 -- The launcher a published Hearth uses: teleport the party to a reserved climb.
-function Lobby.teleportLauncher(players: { Player }, seed: number): boolean
-	return Teleport.toNewRun(players, seed)
+function Lobby.teleportLauncher(players: { Player }, seed: number, opts: LaunchOptions): boolean
+	return Teleport.toNewRun(players, seed, opts.heat, opts.daily)
 end
 
 return Lobby

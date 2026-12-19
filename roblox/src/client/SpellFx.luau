@@ -14,6 +14,7 @@ local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Net = require(Shared.Net)
 
 local CameraController = require(script.Parent.CameraController)
+local Settings = require(script.Parent.Settings)
 local Sounds = require(script.Parent.Sounds)
 
 local SpellFx = {}
@@ -521,9 +522,10 @@ function SpellFx.start()
 				floatText(hit.p, hit.r, hit.c, 34, 5)
 				Sounds.play("reaction", 0.6, 1)
 			elseif hit.d then
-				if hit.g then
+				local shown = Settings.get("numbers") ~= false -- off: the hit still sounds
+				if shown and hit.g then
 					floatText(hit.p, `{hit.d}`, Color3.fromHex("8f8578"), 16, 3)
-				else
+				elseif shown then
 					floatText(hit.p, `{hit.d}{if hit.x then "!" else ""}`, hit.c, if hit.x then 28 else 20, 4)
 				end
 				if os.clock() - hitSoundAt > 0.05 then

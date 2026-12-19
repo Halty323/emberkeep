@@ -311,7 +311,7 @@ function Loot.shop(run, room)
 	for i, ware in wares do
 		local isHeart = ware == "heart"
 		local relic = Relics.byId[ware]
-		local price = if isHeart then HEART_PRICE else PRICES[relic.rarity]
+		local price = math.floor((if isHeart then HEART_PRICE else PRICES[relic.rarity]) * (run.heatPrices or 1) + 0.5)
 		local name = if isHeart then "A whole heart" else relic.name
 		local color = if isHeart then Color3.fromHex("e86a6a") else Relics.RARITY_COLOR[relic.rarity]
 		local stand, prompt = pedestal(run, spots[i], color, `Buy for {price} coins`)
