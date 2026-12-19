@@ -1,26 +1,60 @@
 --!strict
--- Small helpers for building the interface in code: warm parchment text on
--- dark stone slabs edged in old brass, after the Godot game's HUD slab.
+-- Small helpers for building the interface in code, after the Godot game's
+-- scripts/ui.gd: parchment ink on small slabs of mossy stone edged in old
+-- brass, diamonds for hearts and relics, and quiet round touch rings.
 
 local Players = game:GetService("Players")
+local Workspace = game:GetService("Workspace")
 
 local Ui = {}
 
 Ui.colors = {
-	panel = Color3.fromHex("1f1d1b"),
-	panelEdge = Color3.fromHex("8a7752"),
-	text = Color3.fromHex("f3e9d6"),
-	muted = Color3.fromHex("b3a68e"),
-	warm = Color3.fromHex("ffc27f"),
-	gold = Color3.fromHex("ffd47e"),
-	heart = Color3.fromHex("e8524a"),
-	heartEmpty = Color3.fromHex("4a2e2a"),
-	danger = Color3.fromHex("e0a18b"),
+	panel = Color3.fromHex("42433a"),
+	panelEdge = Color3.fromHex("a18c62"),
+	text = Color3.fromHex("f5ead2"),
+	muted = Color3.fromHex("c4bda7"),
+	warm = Color3.fromHex("ffb14e"),
+	gold = Color3.fromHex("f1cc8a"),
+	heart = Color3.fromHex("f4c68c"),
+	heartEmpty = Color3.fromHex("717061"),
+	shadow = Color3.fromHex("252c27"),
+	ring = Color3.fromHex("2e352e"),
+	danger = Color3.fromHex("e07a5f"),
+	ward = Color3.fromHex("b7ddc0"),
+	curse = Color3.fromHex("cdb6ef"),
 }
 
--- Clean sans like the original's Open Sans, rather than a cartoon face.
-Ui.font = Enum.Font.GothamBold
-Ui.bodyFont = Enum.Font.Gotham
+-- Open Sans and DejaVu Serif in the original; Source Sans and Merriweather
+-- are Roblox's nearest built-in faces.
+Ui.font = Enum.Font.SourceSansBold
+Ui.bodyFont = Enum.Font.SourceSans
+Ui.headFont = Enum.Font.Merriweather
+
+-- The original lays its HUD out on a 1280 x 720 canvas and scales it to the
+-- screen, so a phone gets a smaller HUD than a monitor. Every group that
+-- registers here follows the same scale.
+local scales: { UIScale } = {}
+
+function Ui.scale(): number
+	local view = Workspace.CurrentCamera.ViewportSize
+	return math.clamp(math.min(view.X / 1280, view.Y / 720), 0.55, 1)
+end
+
+function Ui.fit(object: GuiObject): UIScale
+	local s = Instance.new("UIScale")
+	s.Scale = Ui.scale()
+	s.Parent = object
+	table.insert(scales, s)
+	return s
+end
+
+local function refit()
+	local value = Ui.scale()
+	for _, s in scales do
+		s.Scale = value
+	end
+end
+Workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(refit)
 
 function Ui.screen(name: string, order: number?): ScreenGui
 	local gui = Instance.new("ScreenGui")
@@ -66,8 +100,46 @@ function Ui.slab(parent: GuiObject, edge: Color3?)
 	Ui.stroke(parent, edge, 1.5)
 	local shade = Instance.new("UIGradient")
 	shade.Rotation = 90
-	shade.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(160, 155, 150))
+	shade.Color = ColorSequence.new(Color3.fromRGB(255, 252, 240), Color3.fromRGB(150, 150, 140))
 	shade.Parent = parent
+end
+
+-- The original's diamond: hearts, relics, the held item. `r` is the distance
+-- from the centre to a point.
+function Ui.diamond(parent: Instance, at: Vector2, r: number, color: Color3, props: { [string]: any }?): Frame
+	local side = r * 1.414
+	local d = Ui.frame(parent, {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromOffset(at.X, at.Y),
+		Size = UDim2.fromOffset(side, side),
+		Rotation = 45,
+		BackgroundColor3 = color,
+	})
+	if props then
+		for k, v in props do
+			(d :: any)[k] = v
+		end
+	end
+	return d
+end
+
+-- A small circle, for coins, bombs and touch rings.
+function Ui.circle(parent: Instance, at: Vector2, r: number, color: Color3, props: { [string]: any }?): Frame
+	local c = Ui.frame(parent, {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromOffset(at.X, at.Y),
+		Size = UDim2.fromOffset(r * 2, r * 2),
+		BackgroundColor3 = color,
+	})
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0.5, 0)
+	corner.Parent = c
+	if props then
+		for k, v in props do
+			(c :: any)[k] = v
+		end
+	end
+	return c
 end
 
 function Ui.padding(parent: Instance, px: number)
@@ -112,14 +184,14 @@ end
 function Ui.button(parent: Instance, text: string, color: Color3?, props: { [string]: any }?): TextButton
 	local b = Instance.new("TextButton")
 	b.AutoButtonColor = true
-	b.BackgroundColor3 = color or Color3.fromHex("6b3f22")
+	b.BackgroundColor3 = color or Color3.fromHex("5a4a32")
 	b.Font = Ui.font
 	b.TextSize = 22
 	b.TextColor3 = Ui.colors.text
 	b.Text = text
 	b.Size = UDim2.fromOffset(220, 48)
 	Ui.corner(b, 8)
-	Ui.stroke(b, Ui.colors.warm, 1.5)
+	Ui.stroke(b, Ui.colors.panelEdge, 1.5)
 	local shade = Instance.new("UIGradient")
 	shade.Rotation = 90
 	shade.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(175, 165, 155))

@@ -557,7 +557,14 @@ function Spells.ray(run, climber, origin: Vector3, dir: Vector3, damage: number,
 		local hits = {}
 		for _, foe in run.foes do
 			if foe.alive and foe.targetable and not hitIds[foe.id] then
-				local t = touch(p, stop, run.Foes.center(foe), foe.radius + 0.9 * stats.size, foe.position.Y, foe.position.Y + foe.height)
+				local t = touch(
+					p,
+					stop,
+					run.Foes.center(foe),
+					foe.radius + 0.9 * stats.size,
+					foe.position.Y + foe.lift,
+					foe.position.Y + foe.lift + foe.height
+				)
 				if t then
 					table.insert(hits, { t = t, foe = foe })
 				end
@@ -1123,7 +1130,14 @@ local function stepFriendly(run, shot, dt: number)
 	local hits = {}
 	for _, foe in run.foes do
 		if foe.alive and foe.targetable and not shot.hit[foe.id] then
-			local t = touch(from, stop, run.Foes.center(foe), foe.radius + shot.radius, foe.position.Y, foe.position.Y + foe.height)
+			local t = touch(
+				from,
+				stop,
+				run.Foes.center(foe),
+				foe.radius + shot.radius,
+				foe.position.Y + foe.lift,
+				foe.position.Y + foe.lift + foe.height
+			)
 			if t then
 				table.insert(hits, { t = t, foe = foe })
 			end
