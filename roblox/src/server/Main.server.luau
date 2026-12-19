@@ -22,11 +22,11 @@ if Teleport.isRunServer() then
 	print("[Emberkeep] Climb server ready")
 elseif RunService:IsStudio() then
 	RunDirector.bindRemotes(Lobby.returnPlayer)
-	Lobby.start(function(players, seed)
+	Lobby.start(function(players, seed, opts)
 		if RunDirector.current() then
 			return false -- one test climb at a time in Studio
 		end
-		RunDirector.start(players, seed, { studio = true })
+		RunDirector.start(players, seed, { studio = true, heat = opts.heat, daily = opts.daily })
 		return true
 	end)
 	print("[Emberkeep] Studio: the Hearth starts climbs in this server")

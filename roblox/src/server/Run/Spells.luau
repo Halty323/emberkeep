@@ -980,8 +980,20 @@ end
 
 -- Foes' embers, always crimson with a dark rim.
 function Spells.hostile(run, origin: Vector3, dir: Vector3, speed: number?)
-	local shot =
-		newShot(run, nil, false, origin, dir, speed or Config.HOSTILE_SHOT_SPEED, 4.0, HOSTILE_RADIUS, 1, nil, {}, Color3.fromHex("f29d8c"))
+	local shot = newShot(
+		run,
+		nil,
+		false,
+		origin,
+		dir,
+		(speed or Config.HOSTILE_SHOT_SPEED) * (run.heatShots or 1),
+		4.0,
+		HOSTILE_RADIUS,
+		1,
+		nil,
+		{},
+		Color3.fromHex("f29d8c")
+	)
 	broadcastShots("h", { shot }, nil)
 	return shot
 end
@@ -998,7 +1010,7 @@ function Spells.hostileFan(run, origin: Vector3, dir: Vector3, count: number, sp
 				false,
 				origin,
 				yaw(dir, angle),
-				speed or Config.HOSTILE_SHOT_SPEED,
+				(speed or Config.HOSTILE_SHOT_SPEED) * (run.heatShots or 1),
 				4.0,
 				HOSTILE_RADIUS,
 				1,

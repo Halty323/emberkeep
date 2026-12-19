@@ -269,9 +269,14 @@ local function refreshLobby()
 	local need = player:GetAttribute("LevelNeed") or 100
 	xpFill.Size = UDim2.fromScale(math.clamp(into / need, 0, 1), 1)
 	xpLabel.Text = `{into} / {need} XP`
-	embersLabel.Text = `Embers {player:GetAttribute("Embers") or 0}   ·   Climbs won {player:GetAttribute("Wins") or 0}`
+	local glimmers = player:GetAttribute("Glimmers") or 0
+	embersLabel.Text = `Embers {player:GetAttribute("Embers") or 0}`
+		.. (if glimmers > 0 then `   ·   Glimmers {glimmers}` else "")
+		.. `   ·   Won {player:GetAttribute("Wins") or 0}`
 	local pad = player:GetAttribute("Pad")
 	padPanel.Visible = pad ~= nil and player:GetAttribute("InRun") ~= true
+	-- Above the menu bar, which is 86 tall on the canvas and at least 0.75 of it.
+	padPanel.Position = UDim2.new(0.5, 0, 1, -math.floor(16 + 92 * math.max(0.75, Ui.scale())))
 	if pad then
 		local count = player:GetAttribute("PadCount") or 1
 		local time = player:GetAttribute("PadTime")
@@ -698,7 +703,7 @@ local function buildLobby()
 	xpFill = Ui.frame(xpBar, { Size = UDim2.fromScale(0, 1), BackgroundColor3 = C.gold })
 	xpLabel = Ui.text(lobbyPanel, "", 14, C.muted, { LayoutOrder = 4, Font = Ui.bodyFont })
 	embersLabel = Ui.text(lobbyPanel, "", 16, C.text, { LayoutOrder = 5 })
-	Ui.text(lobbyPanel, "Step on a glowing pad to climb, alone or with up to three friends.", 14, C.muted, {
+	Ui.text(lobbyPanel, "Step on a glowing pad to climb, alone or with up to three friends, or press Climb below.", 14, C.muted, {
 		LayoutOrder = 6,
 		TextWrapped = true,
 		Size = UDim2.new(1, 0, 0, 34),
@@ -765,7 +770,7 @@ function Hud.start()
 	do
 		player:GetAttributeChangedSignal(name):Connect(refreshRun)
 	end
-	for _, name in { "Level", "LevelXP", "LevelNeed", "Embers", "Title", "Wins", "Pad", "PadCount", "PadTime", "InRun" } do
+	for _, name in { "Level", "LevelXP", "LevelNeed", "Embers", "Glimmers", "Title", "Wins", "Pad", "PadCount", "PadTime", "InRun" } do
 		player:GetAttributeChangedSignal(name):Connect(refreshLobby)
 	end
 	for _, name in { "BossName", "BossHP", "BossMaxHP" } do

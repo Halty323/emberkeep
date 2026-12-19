@@ -1,9 +1,12 @@
 --!strict
 -- Remote events, made by the server and found by clients.
 --
--- Client to server: Cast, Dash, Act (held item, bomb), Choose, Lobby
+-- Client to server: Cast, Dash, Act (held item, bomb), Choose, Lobby,
+--                   Settings, Journal (asks), Heat (a heat choice),
+--                   Meta (calendar box, quest reroll, daily board)
 -- Server to client: Spell, ShotEnd, Hits, Fx, Notify, Offer, Results,
---                   Pickups, Profile
+--                   Pickups, Profile, Journal (answers), Map,
+--                   Meta (quests and calendar state, board, box opened)
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -25,6 +28,11 @@ Net.NAMES = {
 	"Results",
 	"Pickups",
 	"Profile",
+	"Settings",
+	"Journal",
+	"Map",
+	"Heat",
+	"Meta",
 }
 
 local folder: Folder

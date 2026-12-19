@@ -69,6 +69,8 @@ downed teammate by standing near them for 3 seconds.
 | Light a bomb | B | D-pad down | BOMB |
 | First / third person | V | Y | VIEW |
 | Interact (reliquary, shop, chest, altar, stairs) | E | X | Tap the prompt |
+| Floor map | M | Back | Tap the small map |
+| Close a menu | Escape | B | X, or tap outside |
 
 ### What to look for
 
@@ -82,6 +84,37 @@ downed teammate by standing near them for 3 seconds.
 - **Death.** On floors 2 to 5, find the dark room. Try paying with a curse (the slab shows it in purple), and try each trial.
 - **Feel.** Is anything too dark, too fast, too slow or too punishing? The numbers are all in `src/shared/Config.luau`.
 - **Look.** Global light, fog, bloom and colour grade are in `default.project.json` (under `Lighting`). Each floor's colours, materials and ambient tint are in `src/shared/Floors.luau` (`look`), and ceilings, lanterns, furniture and other dressing are built in `src/server/Run/Decor.luau`.
+
+### Coming back: the menu bar, quests and the calendar
+
+Studio keeps profiles in memory unless **Game Settings > Security > Enable
+Studio Access to API Services** is on. With it off, every Play starts a new
+player; with it on, your test profile is saved like a real one.
+
+- **Menu bar.** In the Hearth a row of diamonds sits at the bottom centre:
+  Climb, Quests, Events, More. Each opens a panel in the middle of the
+  screen. Check it on a phone-sized view (**Test > Device**): the bar and
+  panels should shrink with the HUD and nothing should overlap the
+  thumbstick or the jump button.
+- **Climb.** "Go to a climb pad" should carry you onto a pad and start its
+  countdown. "Go to the daily pad" works from level 3. Heat buttons appear
+  from level 5 once you have won a climb.
+- **Quests.** The first login of a day shows banners for the streak and
+  today's box, and the Quests diamond has an orange dot until you open the
+  box on the Calendar tab. Daily quests show from level 3, weekly from
+  level 5. The first reroll each day is free, then 60 Embers.
+- **During a climb.** Quest progress should toast at halfway and when the
+  climb would finish a quest, and pay on the results screen. The first
+  climb of the day shows a "First Light" line with double XP.
+- **The map.** The small map sits top right in a climb; M or a tap opens the
+  whole floor. The MENU diamond under it opens Settings and the Journal.
+- **Settings.** Sound, camera speed, screen shake and damage numbers should
+  apply at once and come back after you rejoin (with API access on).
+- **Events.** The Events panel shows today's board and when the daily and
+  weekly resets come.
+
+To test a new day without waiting, change `Daily.dayOf` in
+`src/shared/Daily.luau` to add a day, and Play again.
 
 ## Publishing (real teleports)
 
@@ -154,11 +187,15 @@ roblox/
     Death                Death's offers, curses and trials
     Reactions            all twelve reactions
     Progression          profile, XP curve, titles, unlocks, run rewards
+    Daily, Login         the UTC clock and daily seed; the Ember Calendar, streak and candle
+    Quests, Heat, Badges daily and weekly quests, the ten heat levels, Roblox badges
+    Cosmetics            the cosmetic catalog (so far, what the calendar gives)
     Foes, Net            every foe's numbers, remote events
   src/server/            ServerScriptService.Server
     Main                 decides lobby or climb server
     Lobby, Teleport      the Hearth, queue pads, reserved servers
     Profiles             DataStore save with session locking
+    Retention            calendar, streak, quests, First Light, the daily board, badges
     Run/                 one climb: RunDirector, WorldBuilder, Party, Spells, Foes, Loot,
                          Residue (what lies on the floor), Hazards (pools, vents, blades),
                          Powers (relic powers), Actives (held items, bombs), Altar (Death)
@@ -166,6 +203,11 @@ roblox/
   src/client/            StarterPlayerScripts.Client
     CameraController     over-the-shoulder camera, first-person toggle
     Controls, Hud, Menus, SpellFx, Pickups, Sounds, Ui
+    MapView, Markers     the floor map, foe markers
+    MenuBar, MetaState   the Hearth's menu bar and the quests-and-calendar state it reads
+    Settings             saved settings, read by the camera, effects and sounds
+    Panels/              Panel (the shared frame) and one screen each: Climb, Quests,
+                         Events, More (Journal and Settings)
   tests/run.luau         unit tests for src/shared, run with Lune
 ```
 
@@ -186,5 +228,7 @@ rojo build -o Emberkeep.rbxl
 
 - The paintings in galleries (their frames are in; the collection comes with the paintings).
 - Real sounds. The sounds are placeholders, and real audio needs uploaded assets.
-- Monetization: the Lantern Pass, the cosmetics shop and daily rewards.
-- Kindling heat levels.
+- Monetization: the Lantern Pass and the cosmetics shop.
+- Wearing cosmetics: the calendar's trails, titles, familiars and lanterns are
+  kept on your profile and become wearable with the Satchel.
+- The Ember Tree, parties, guilds, events and raids (see the player-ready plan).

@@ -1,0 +1,387 @@
+--!nonstrict
+-- The floor map, ported from the Godot game's minimap and full map
+-- (ui.gd draw_floor_map). The map knows the rooms you have walked through
+-- and every room glimpsed through one of their open doorways, so it shows
+-- each way on that is still unexplored. A hidden doorway shows nothing
+-- until a bomb opens it.
+--
+-- A small map sits top right during a climb; M (gamepad Back, touch MAP)
+-- opens the whole floor, and so does tapping the small map.
+
+local ContextActionService = game:GetService("ContextActionService")
+local Players = game:GetService("Players")
+local GuiService = game:GetService("GuiService")
+local RunService = game:GetService("RunService")
+local StarterGui = game:GetService("StarterGui")
+local UserInputService = game:GetService("UserInputService")
+
+local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local Net = require(Shared.Net)
+
+local Ui = require(script.Parent.Ui)
+
+local MapView = {}
+
+local player = Players.LocalPlayer
+
+local COLORS = {
+	current = Color3.fromHex("f3e6c8"),
+	treasure = Color3.fromHex("ffd27a"),
+	shop = Color3.fromHex("afcfaa"),
+	dark = Color3.fromHex("b98ae0"),
+	boss = Color3.fromHex("da9b80"),
+	secret = Color3.fromHex("b9a2c9"),
+	rest = Color3.fromHex("ffb070"),
+	cleared = Color3.fromHex("9b9e82"),
+	unexplored = Color3.fromHex("626957"),
+}
+
+local floor = nil -- the plan the server sent
+local visited: { [string]: boolean } = {}
+local current: string? = nil
+local changed = true
+
+local gui: ScreenGui
+local mini: Frame
+local miniContent: Frame
+local full: Frame
+local fullContent: Frame
+local fullLine: TextLabel
+
+local function ownerAt(x: number, z: number): string?
+	return floor and floor.owners[`{x},{z}`]
+end
+
+-- Rooms you may know about: walked through, or seen through an open door.
+local function known(): { [string]: boolean }
+	local out = {}
+	for id in visited do
+		out[id] = true
+		for _, portal in floor.portalsOf[id] or {} do
+			if not portal.hidden then
+				out[if portal.a == id then portal.b else portal.a] = true
+			end
+		end
+	end
+	return out
+end
+
+local function colorOf(room): Color3
+	if room.id == current then
+		return COLORS.current
+	end
+	if COLORS[room.t] and room.t ~= "combat" then
+		return COLORS[room.t]
+	end
+	return if visited[room.id] then COLORS.cleared else COLORS.unexplored
+end
+
+-- Draws the known rooms into `content`, one square per cell, with short
+-- bars for doorways. Returns the pixel position of a cell coordinate.
+local function draw(content: Frame, px: number): (number, number) -> Vector2
+	for _, child in content:GetChildren() do
+		child:Destroy()
+	end
+	local minX, minZ = math.huge, math.huge
+	for _, room in floor.rooms do
+		for _, c in room.cells do
+			minX, minZ = math.min(minX, c[1]), math.min(minZ, c[2])
+		end
+	end
+	local function at(x: number, z: number): Vector2
+		return Vector2.new((x - minX) * px, (z - minZ) * px)
+	end
+	local seen = known()
+	local inset = math.max(2, px * 0.12)
+	for _, room in floor.rooms do
+		if not seen[room.id] then
+			continue
+		end
+		local color = colorOf(room)
+		local walked = visited[room.id]
+		local own = {}
+		for _, c in room.cells do
+			own[`{c[1]},{c[2]}`] = true
+		end
+		for _, c in room.cells do
+			local x, z = c[1], c[2]
+			-- Cells of one room merge across their own seams.
+			local left = if own[`{x - 1},{z}`] then 0 else inset
+			local right = if own[`{x + 1},{z}`] then 0 else inset
+			local top = if own[`{x},{z - 1}`] then 0 else inset
+			local bottom = if own[`{x},{z + 1}`] then 0 else inset
+			local p = at(x, z)
+			local square = Ui.frame(content, {
+				Position = UDim2.fromOffset(p.X + left, p.Y + top),
+				Size = UDim2.fromOffset(px - left - right, px - top - bottom),
+				BackgroundColor3 = color,
+				BackgroundTransparency = if walked then 0.15 else 0.75,
+				BorderSizePixel = 0,
+			})
+			if room.id == current then
+				Ui.stroke(square, Color3.fromHex("ffd27a"), 1.5)
+			end
+		end
+	end
+	for _, portal in floor.portals do
+		if portal.hidden or not seen[portal.a] or not seen[portal.b] then
+			continue
+		end
+		local p = at(portal.x, portal.z) + Vector2.new(px / 2, px / 2) + Vector2.new(portal.dx, portal.dz) * (px / 2)
+		local long = math.max(4, px * 0.32)
+		local thin = math.max(2, px * 0.14)
+		local size = if portal.dx ~= 0 then Vector2.new(inset * 2 + 2, long) else Vector2.new(long, inset * 2 + 2)
+		if size.X < thin then
+			size = Vector2.new(thin, size.Y)
+		end
+		Ui.frame(content, {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromOffset(p.X, p.Y),
+			Size = UDim2.fromOffset(size.X, size.Y),
+			BackgroundColor3 = Color3.fromHex("9d9878"),
+			BorderSizePixel = 0,
+		})
+	end
+	return at
+end
+
+-- Where you stand, in cells (fractional).
+local function standing(): Vector2?
+	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+	if not root or not floor then
+		return nil
+	end
+	local p = root.Position - floor.origin
+	return Vector2.new(p.X / floor.cell, p.Z / floor.cell)
+end
+
+local miniAt: ((number, number) -> Vector2)? = nil
+
+local function update()
+	if not floor or player:GetAttribute("InRun") ~= true then
+		mini.Visible = false
+		full.Visible = false
+		return
+	end
+	mini.Visible = not full.Visible
+	local here = standing()
+	if here then
+		local id = ownerAt(math.floor(here.X), math.floor(here.Y))
+		if id and id ~= current then
+			current = id
+			changed = true
+		end
+		if id and not visited[id] then
+			visited[id] = true
+			changed = true
+		end
+	end
+	if changed then
+		changed = false
+		miniAt = draw(miniContent, 18)
+		if full.Visible then
+			MapView.drawFull()
+		end
+	end
+	if here and miniAt then
+		local p = miniAt(0, 0) + here * 18
+		miniContent.Position = UDim2.new(0.5, -p.X, 0.5, -p.Y)
+	end
+end
+
+function MapView.drawFull()
+	local w, h = 0, 0
+	local minX, minZ, maxX, maxZ = math.huge, math.huge, -math.huge, -math.huge
+	for _, room in floor.rooms do
+		for _, c in room.cells do
+			minX, minZ = math.min(minX, c[1]), math.min(minZ, c[2])
+			maxX, maxZ = math.max(maxX, c[1]), math.max(maxZ, c[2])
+		end
+	end
+	w, h = maxX - minX + 1, maxZ - minZ + 1
+	local px = math.floor(math.min(560 / w, 380 / h, 56))
+	fullContent.Size = UDim2.fromOffset(w * px, h * px)
+	local at = draw(fullContent, px)
+	local here = standing()
+	if here then
+		local p = at(0, 0) + here * px
+		Ui.frame(fullContent, {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromOffset(p.X, p.Y),
+			Size = UDim2.fromOffset(10, 10),
+			BackgroundColor3 = Color3.fromHex("ffd27a"),
+			ZIndex = 3,
+		})
+	end
+	local main, seen = 0, 0
+	for _, room in floor.rooms do
+		if room.t ~= "secret" then
+			main += 1
+			if visited[room.id] then
+				seen += 1
+			end
+		end
+	end
+	fullLine.Text =
+		`Floor {floor.floor} · {seen} of {main} rooms visited · gold: reliquary · green: merchant · purple: Death · red: the boss`
+end
+
+function MapView.toggle()
+	if not floor or player:GetAttribute("InRun") ~= true then
+		return
+	end
+	full.Visible = not full.Visible
+	if full.Visible then
+		MapView.drawFull()
+	end
+	update()
+end
+
+local function topInset(): number
+	return math.max(0, GuiService:GetGuiInset().Y)
+end
+
+local function build()
+	gui = Ui.screen("EmberkeepMap", 2)
+	gui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
+	-- The small map: a dark slab top right, on the HUD's 1280 x 720 canvas.
+	mini = Ui.frame(gui, {
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -12, 0, topInset() + 6),
+		Size = UDim2.fromOffset(168, 168),
+		BackgroundColor3 = Ui.colors.shadow,
+		BackgroundTransparency = 0.2,
+		ClipsDescendants = true,
+		Visible = false,
+	})
+	Ui.corner(mini, 8)
+	Ui.stroke(mini, Ui.colors.panelEdge, 1.5)
+	Ui.fit(mini)
+	miniContent = Ui.frame(mini, { BackgroundTransparency = 1, Size = UDim2.fromOffset(1, 1) })
+	Ui.diamond(mini, Vector2.new(84, 84), 6, Ui.colors.gold, {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		ZIndex = 3,
+	})
+	Ui.text(mini, if UserInputService.TouchEnabled then "TAP" else "M", 12, Ui.colors.muted, {
+		AnchorPoint = Vector2.new(1, 1),
+		Position = UDim2.new(1, -6, 1, -2),
+		Size = UDim2.fromOffset(30, 16),
+		TextXAlignment = Enum.TextXAlignment.Right,
+		ZIndex = 4,
+	})
+	-- Tapping the small map opens the whole floor.
+	local tap = Instance.new("TextButton")
+	tap.Text = ""
+	tap.BackgroundTransparency = 1
+	tap.Size = UDim2.fromScale(1, 1)
+	tap.ZIndex = 5
+	tap.Parent = mini
+	tap.Activated:Connect(function()
+		MapView.toggle()
+	end)
+
+	full = Ui.frame(gui, {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(660, 500),
+		BackgroundTransparency = 0.04,
+		Visible = false,
+	})
+	Ui.slab(full)
+	Ui.fit(full)
+	Ui.text(full, "The way home", 26, Ui.colors.gold, {
+		Position = UDim2.fromOffset(20, 14),
+		Size = UDim2.new(1, -140, 0, 32),
+		Font = Ui.headFont,
+	})
+	fullContent = Ui.frame(full, {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0.5, 0, 0.5, 6),
+		BackgroundTransparency = 1,
+	})
+	fullLine = Ui.text(full, "", 14, Ui.colors.muted, {
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.new(0, 16, 1, -10),
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextWrapped = true,
+		Size = UDim2.new(1, -32, 0, 34),
+		Font = Ui.bodyFont,
+	})
+	local close = Ui.button(full, "Close", Ui.colors.ring, {
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -14, 0, 14),
+		Size = UDim2.fromOffset(96, 34),
+		TextSize = 16,
+	})
+	close.Activated:Connect(MapView.toggle)
+end
+
+-- Whether the whole map is open (it frees the cursor like a menu).
+function MapView.isOpen(): boolean
+	return full ~= nil and full.Visible
+end
+
+function MapView.start()
+	build()
+	Net.event("Map").OnClientEvent:Connect(function(message)
+		if message.op == "floor" then
+			local owners, portalsOf = {}, {}
+			for _, room in message.rooms do
+				for _, c in room.cells do
+					owners[`{c[1]},{c[2]}`] = room.id
+				end
+			end
+			for _, portal in message.portals do
+				for _, side in { portal.a, portal.b } do
+					portalsOf[side] = portalsOf[side] or {}
+					table.insert(portalsOf[side], portal)
+				end
+			end
+			message.owners = owners
+			message.portalsOf = portalsOf
+			floor = message
+			visited = {}
+			current = nil
+			changed = true
+		elseif message.op == "reveal" and floor then
+			for _, portal in floor.portals do
+				if portal.id == message.id then
+					portal.hidden = false
+					changed = true
+				end
+			end
+		end
+	end)
+	ContextActionService:BindAction("EmberkeepMap", function(_, state)
+		if player:GetAttribute("InRun") ~= true then
+			return Enum.ContextActionResult.Pass
+		end
+		if state == Enum.UserInputState.Begin then
+			MapView.toggle()
+		end
+		return Enum.ContextActionResult.Sink
+	end, false, Enum.KeyCode.M, Enum.KeyCode.ButtonSelect)
+	-- The player list would sit on the map; it returns in the Hearth.
+	player:GetAttributeChangedSignal("InRun"):Connect(function()
+		local inRun = player:GetAttribute("InRun") == true
+		pcall(function()
+			StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, not inRun)
+		end)
+		if not inRun then
+			floor = nil
+			full.Visible = false
+		end
+		update()
+	end)
+	local acc = 0
+	RunService.RenderStepped:Connect(function(dt)
+		acc += dt
+		if acc >= 0.1 then
+			acc = 0
+			update()
+		end
+	end)
+end
+
+return MapView

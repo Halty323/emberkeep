@@ -14,8 +14,11 @@ local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local Daily = require(Shared.Daily)
 local Net = require(Shared.Net)
 local Progression = require(Shared.Progression)
+
+local Retention = require(script.Parent.Retention)
 
 local STORE_NAME = "EmberkeepProfiles_v1"
 local LOCK_STALE_SECONDS = 30
@@ -90,6 +93,7 @@ local function publish(player: Player, data: Progression.Profile)
 	if winsValue then
 		winsValue.Value = data.wins
 	end
+	Retention.publish(player, data)
 	profileEvent:FireClient(player, { level = level, xp = data.xp, embers = data.embers })
 end
 
@@ -179,6 +183,7 @@ function Profiles.grant(player: Player, reward: Progression.Reward, apply: (Prog
 		return 1, 1
 	end
 	local before = Progression.levelOf(data.xp)
+	Retention.boost(data, reward, os.time())
 	data.xp += reward.xp
 	data.embers += reward.embers
 	apply(data)
@@ -196,8 +201,25 @@ local function onPlayerAdded(player: Player)
 	if not player.Parent then
 		return
 	end
-	entries[player] = { data = data, persistent = persistent, dirty = false, released = false }
+	local changed = Retention.loaded(player, data, os.time())
+	entries[player] = { data = data, persistent = persistent, dirty = changed, released = false }
 	publish(player, data)
+end
+
+-- A setting the player changed, kept with their profile.
+function Profiles.setting(player: Player, key: string, value: any)
+	local clean = Retention.SETTINGS[key]
+	local entry = entries[player]
+	if not clean or not entry then
+		return
+	end
+	local v = clean(value)
+	if v == nil then
+		return
+	end
+	entry.data.settings[key] = v
+	entry.dirty = true
+	player:SetAttribute(`Set_{key}`, v)
 end
 
 local function release(player: Player)
@@ -209,7 +231,91 @@ local function release(player: Player)
 	entries[player] = nil
 end
 
+-- One request per player at a time, a few a second at most.
+local lastAsk: { [Player]: number } = {}
+local function tooSoon(player: Player, gap: number): boolean
+	local now = os.clock()
+	if now - (lastAsk[player] or 0) < gap then
+		return true
+	end
+	lastAsk[player] = now
+	return false
+end
+
+-- Opening a calendar box, rerolling a quest, reading the daily board.
+local metaEvent = Net.event("Meta")
+local function onMeta(player: Player, message: any)
+	if type(message) ~= "table" or type(message.op) ~= "string" or tooSoon(player, 0.4) then
+		return
+	end
+	local entry = entries[player]
+	if not entry then
+		return
+	end
+	local data = entry.data
+	local now = os.time()
+	if message.op == "claim" then
+		local result = Retention.claimBox(player, data, now)
+		if result then
+			entry.dirty = true
+			metaEvent:FireClient(player, result)
+			publish(player, data)
+			task.spawn(saveData, player, entry, false)
+		end
+	elseif message.op == "reroll" then
+		local index = message.index
+		if type(index) ~= "number" or index ~= index then
+			return
+		end
+		if Retention.reroll(player, data, message.weekly == true, math.floor(index), now) then
+			entry.dirty = true
+			publish(player, data)
+		end
+	elseif message.op == "board" then
+		local rows = Retention.board(Daily.seedOf(Daily.dayOf(now)))
+		metaEvent:FireClient(player, { op = "board", day = Daily.dayOf(now), rows = rows })
+	elseif message.op == "state" then
+		metaEvent:FireClient(player, Retention.state(data, now))
+	end
+end
+
 function Profiles.start()
+	Net.event("Settings").OnServerEvent:Connect(function(player, key, value)
+		if type(key) == "string" then
+			Profiles.setting(player, key, value)
+		end
+	end)
+	Net.event("Journal").OnServerEvent:Connect(function(player)
+		if tooSoon(player, 1) then
+			return
+		end
+		local data = Profiles.get(player, 5)
+		if data then
+			Net.event("Journal"):FireClient(player, Retention.journal(data))
+		end
+	end)
+	metaEvent.OnServerEvent:Connect(onMeta)
+	Players.PlayerRemoving:Connect(function(player)
+		lastAsk[player] = nil
+	end)
+	-- Midnight UTC: a player who stays in the Hearth gets the new day's
+	-- box, streak and quests without rejoining.
+	task.spawn(function()
+		local day = Daily.dayOf(os.time())
+		while true do
+			task.wait(30)
+			local now = os.time()
+			if Daily.dayOf(now) ~= day then
+				day = Daily.dayOf(now)
+				for player, entry in entries do
+					if Retention.loaded(player, entry.data, now) then
+						entry.dirty = true
+					end
+					publish(player, entry.data)
+				end
+			end
+		end
+	end)
 	Players.PlayerAdded:Connect(onPlayerAdded)
 	for _, player in Players:GetPlayers() do
 		task.spawn(onPlayerAdded, player)

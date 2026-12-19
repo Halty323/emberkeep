@@ -204,7 +204,7 @@ local function healthFor(run, def, kind: string): number
 	local tough = FoeKinds.TOUGHNESS[math.clamp(depth, 1, #FoeKinds.TOUGHNESS)]
 	local heat = run.heatHealth or 1
 	if def.boss then
-		return def.health * (1 + 0.16 * (depth - 1)) * partyScale * power * tough * heat
+		return def.health * (1 + 0.16 * (depth - 1)) * partyScale * power * tough * heat * (run.heatBoss or 1)
 	end
 	local swarm = if run.world.plan.twist == "swarming" then 0.8 else 1
 	if def.inert and kind ~= "shackle_post" then
@@ -1275,7 +1275,7 @@ function Foes.encounterCount(run, room): number
 		count = math.floor(count * 1.35 + 0.5)
 	end
 	local party = math.max(1, #run.climbersList)
-	return math.floor(count * (1 + Config.PARTY_FOE_COUNT * (party - 1)) + 0.5)
+	return math.floor(count * (1 + Config.PARTY_FOE_COUNT * (party - 1)) * (run.heatCrowd or 1) + 0.5)
 end
 
 function Foes.spot(run, room, rng, avoid: { Vector3 })

@@ -3,6 +3,7 @@
 -- currency), and what each level unlocks. Every run pays out, win or lose,
 -- and what it pays buys variety and status, never raw power (design doc).
 
+local Heat = require(script.Parent.Heat)
 local Relics = require(script.Parent.Relics)
 
 export type Profile = {
@@ -19,6 +20,36 @@ export type Profile = {
 	reactions: { [string]: boolean },
 	title: string?,
 	created: number,
+	-- Kindling: the highest heat this player may climb at.
+	heatUnlocked: number,
+	heatBest: number, -- the highest heat won, -1 for none
+	-- The journal: pairings ("p:id") and resonances ("e:element") found,
+	-- and floor themes reached.
+	combos: { [string]: boolean },
+	floors: { [string]: boolean },
+	-- Coming back: the login streak and its candle, the Ember Calendar,
+	-- First Light, the welcome-back boost, quests, the daily climb.
+	loginDay: number,
+	streak: number,
+	candleWeek: number,
+	calendarBoxes: number, -- boxes opened, ever
+	calendarDay: number, -- the day the last box was opened
+	firstLightDay: number, -- the day First Light was last spent
+	boostUntil: number, -- the last day of welcome-back double XP
+	questDay: number,
+	quests: { any },
+	questWeek: number,
+	weekly: { any },
+	rerollDay: number,
+	rerolls: number, -- used on rerollDay
+	dailyDay: number,
+	dailyBest: number,
+	dailyRuns: number,
+	badges: { [string]: boolean },
+	settings: { [string]: any },
+	-- Between climbs everything owned is cosmetic.
+	glimmers: number,
+	owned: { [string]: boolean },
 }
 
 export type RunSummary = {
@@ -32,13 +63,14 @@ export type RunSummary = {
 	relights: number,
 	newDiscoveries: number,
 	seconds: number,
+	heat: number?,
 }
 
 export type Reward = { xp: number, embers: number, lines: { { label: string, xp: number } } }
 
 local Progression = {}
 
-Progression.PROFILE_VERSION = 1
+Progression.PROFILE_VERSION = 3
 
 function Progression.newProfile(now: number): Profile
 	return {
@@ -55,6 +87,30 @@ function Progression.newProfile(now: number): Profile
 		reactions = {},
 		title = nil,
 		created = now,
+		heatUnlocked = 0,
+		heatBest = -1,
+		combos = {},
+		floors = {},
+		loginDay = 0,
+		streak = 0,
+		candleWeek = -1,
+		calendarBoxes = 0,
+		calendarDay = 0,
+		firstLightDay = 0,
+		boostUntil = 0,
+		questDay = 0,
+		quests = {},
+		questWeek = 0,
+		weekly = {},
+		rerollDay = 0,
+		rerolls = 0,
+		dailyDay = 0,
+		dailyBest = 0,
+		dailyRuns = 0,
+		badges = {},
+		settings = {},
+		glimmers = 0,
+		owned = {},
 	}
 end
 
@@ -72,9 +128,7 @@ function Progression.migrate(data: any, now: number): Profile
 	if type(data.discovered) ~= "table" then
 		data.discovered = {}
 	end
-	if type(data.reactions) ~= "table" then
-		data.reactions = {}
-	end
+	data.heatUnlocked = math.clamp(math.floor(data.heatUnlocked), 0, Heat.MAX)
 	data.version = Progression.PROFILE_VERSION
 	return data :: Profile
 end
@@ -152,6 +206,12 @@ function Progression.reward(summary: RunSummary): Reward
 	local xp = 0
 	for _, line in lines do
 		xp += line.xp
+	end
+	local heat = summary.heat or 0
+	if heat > 0 then
+		local bonus = math.floor(xp * (Heat.rewardScale(heat) - 1) + 0.5)
+		add(`Heat {heat}`, bonus)
+		xp += bonus
 	end
 	-- Every run pays something, even a quick fall.
 	xp = math.max(xp, 15)

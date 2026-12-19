@@ -11,6 +11,8 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
+local Settings = require(script.Parent.Settings)
+
 local CameraController = {}
 
 local player = Players.LocalPlayer
@@ -56,6 +58,9 @@ function CameraController.takeTouch(input: InputObject)
 end
 
 function CameraController.shake(amount: number)
+	if Settings.get("shake") == false then
+		return
+	end
 	shake = math.max(shake, amount)
 end
 
@@ -144,8 +149,9 @@ local function update(dt: number)
 	UserInputService.MouseIconEnabled = free
 	-- Gamepad right stick.
 	if gamepadLook.Magnitude > 0.15 then
-		yaw -= gamepadLook.X * GAMEPAD_SPEED * dt
-		pitch = math.clamp(pitch + gamepadLook.Y * GAMEPAD_SPEED * 0.7 * dt, MIN_PITCH, MAX_PITCH)
+		local k = GAMEPAD_SPEED * Settings.get("sensitivity")
+		yaw -= gamepadLook.X * k * dt
+		pitch = math.clamp(pitch + gamepadLook.Y * k * 0.7 * dt, MIN_PITCH, MAX_PITCH)
 	end
 	humanoid.AutoRotate = false
 	local rotation = CFrame.Angles(0, yaw, 0) * CFrame.Angles(pitch, 0, 0)
@@ -201,16 +207,18 @@ function CameraController.start()
 			return
 		end
 		if input.UserInputType == Enum.UserInputType.MouseMovement and not cursorFree() then
-			yaw -= input.Delta.X * MOUSE_SENSITIVITY
-			pitch = math.clamp(pitch - input.Delta.Y * MOUSE_SENSITIVITY, MIN_PITCH, MAX_PITCH)
+			local k = MOUSE_SENSITIVITY * Settings.get("sensitivity")
+			yaw -= input.Delta.X * k
+			pitch = math.clamp(pitch - input.Delta.Y * k, MIN_PITCH, MAX_PITCH)
 		elseif input.UserInputType == Enum.UserInputType.Gamepad1 and input.KeyCode == Enum.KeyCode.Thumbstick2 then
 			gamepadLook = Vector2.new(input.Position.X, input.Position.Y)
 		elseif input.UserInputType == Enum.UserInputType.Touch and input == lookTouch then
 			local last = lookTouchLast or input.Position
 			local delta = input.Position - last
 			lookTouchLast = input.Position
-			yaw -= delta.X * TOUCH_SENSITIVITY
-			pitch = math.clamp(pitch - delta.Y * TOUCH_SENSITIVITY, MIN_PITCH, MAX_PITCH)
+			local k = TOUCH_SENSITIVITY * Settings.get("sensitivity")
+			yaw -= delta.X * k
+			pitch = math.clamp(pitch - delta.Y * k, MIN_PITCH, MAX_PITCH)
 		end
 	end)
 	-- Touch: a swipe that starts on the right of the screen turns the camera.
