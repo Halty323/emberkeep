@@ -14,10 +14,13 @@ local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local Config = require(Shared.Config)
 local Daily = require(Shared.Daily)
 local Net = require(Shared.Net)
 local Progression = require(Shared.Progression)
+local Tree = require(Shared.Tree)
 
+local Growth = require(script.Parent.Growth)
 local Retention = require(script.Parent.Retention)
 
 local STORE_NAME = "EmberkeepProfiles_v1"
@@ -201,6 +204,16 @@ local function onPlayerAdded(player: Player)
 	if not player.Parent then
 		return
 	end
+	if RunService:IsStudio() and not persistent and Config.STUDIO_TEST_LEVEL > 1 then
+		local xp = 0
+		for level = 1, Config.STUDIO_TEST_LEVEL - 1 do
+			xp += Progression.xpToNext(level)
+		end
+		data.xp = math.max(data.xp, xp)
+		for _, element in Tree.ELEMENTS do
+			data.elementWins[element] = true
+		end
+	end
 	local changed = Retention.loaded(player, data, os.time())
 	entries[player] = { data = data, persistent = persistent, dirty = changed, released = false }
 	publish(player, data)
@@ -279,6 +292,46 @@ local function onMeta(player: Player, message: any)
 	end
 end
 
+-- The Tree screen's asks. The tree only changes in the Hearth: a climb
+-- keeps the tree it started with.
+local function onTree(player: Player, message: any)
+	if type(message) ~= "table" or type(message.op) ~= "string" or tooSoon(player, 0.15) then
+		return
+	end
+	local entry = entries[player]
+	if not entry or player:GetAttribute("InRun") == true then
+		return
+	end
+	local data = entry.data
+	local op = message.op
+	local id = if type(message.id) == "string" then message.id else ""
+	local slot = if type(message.slot) == "number" and message.slot == message.slot then math.floor(message.slot) else 0
+	local changed = false
+	if op == "learn" then
+		changed = Growth.learn(player, data, id)
+	elseif op == "path" then
+		changed = Growth.learnPath(player, data, id)
+	elseif op == "forget" then
+		changed = Growth.forget(player, data, id)
+	elseif op == "reset" then
+		changed = Growth.reset(player, data)
+	elseif op == "save" then
+		changed = Growth.saveBuild(player, data, slot)
+	elseif op == "load" then
+		changed = Growth.loadBuild(player, data, slot)
+	elseif op == "delete" then
+		changed = Growth.deleteBuild(player, data, slot)
+	elseif op == "import" and type(message.code) == "string" then
+		changed = Growth.importCode(player, data, message.code)
+	elseif op == "slot" then
+		changed = Growth.buySlot(player, data)
+	end
+	if changed then
+		entry.dirty = true
+		publish(player, data)
+	end
+end
+
 function Profiles.start()
 	Net.event("Settings").OnServerEvent:Connect(function(player, key, value)
 		if type(key) == "string" then
@@ -295,6 +348,7 @@ function Profiles.start()
 		end
 	end)
 	metaEvent.OnServerEvent:Connect(onMeta)
+	Net.event("Tree").OnServerEvent:Connect(onTree)
 	Players.PlayerRemoving:Connect(function(player)
 		lastAsk[player] = nil
 	end)

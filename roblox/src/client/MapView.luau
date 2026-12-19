@@ -58,7 +58,7 @@ local function known(): { [string]: boolean }
 	for id in visited do
 		out[id] = true
 		for _, portal in floor.portalsOf[id] or {} do
-			if not portal.hidden then
+			if not portal.hidden or portal.hint then
 				out[if portal.a == id then portal.b else portal.a] = true
 			end
 		end
@@ -124,7 +124,7 @@ local function draw(content: Frame, px: number): (number, number) -> Vector2
 		end
 	end
 	for _, portal in floor.portals do
-		if portal.hidden or not seen[portal.a] or not seen[portal.b] then
+		if (portal.hidden and not portal.hint) or not seen[portal.a] or not seen[portal.b] then
 			continue
 		end
 		local p = at(portal.x, portal.z) + Vector2.new(px / 2, px / 2) + Vector2.new(portal.dx, portal.dz) * (px / 2)
@@ -138,7 +138,8 @@ local function draw(content: Frame, px: number): (number, number) -> Vector2
 			AnchorPoint = Vector2.new(0.5, 0.5),
 			Position = UDim2.fromOffset(p.X, p.Y),
 			Size = UDim2.fromOffset(size.X, size.Y),
-			BackgroundColor3 = Color3.fromHex("9d9878"),
+			-- A hidden doorway the Cartographer knows of: a bomb opens it.
+			BackgroundColor3 = if portal.hidden then COLORS.secret else Color3.fromHex("9d9878"),
 			BorderSizePixel = 0,
 		})
 	end

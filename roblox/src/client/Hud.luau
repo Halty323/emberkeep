@@ -20,6 +20,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared.Net)
 local Items = require(Shared.Items)
 local Relics = require(Shared.Relics)
+local Progression = require(Shared.Progression)
 
 local Controls = require(script.Parent.Controls)
 local CameraController = require(script.Parent.CameraController)
@@ -263,7 +264,7 @@ end
 
 local function refreshLobby()
 	local level = player:GetAttribute("Level") or 1
-	levelLabel.Text = `Level {level}`
+	levelLabel.Text = Progression.levelText(level)
 	titleLabel.Text = player:GetAttribute("Title") or "Captive Spark"
 	local into = player:GetAttribute("LevelXP") or 0
 	local need = player:GetAttribute("LevelNeed") or 100

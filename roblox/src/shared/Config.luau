@@ -64,4 +64,9 @@ Config.BOSS_REACTION_COOLDOWN = 2
 -- Results
 Config.RESULTS_SECONDS = 60
 
+-- Studio testing: a profile kept only in memory (API access off) starts at
+-- this level, with a win in every element, so the Ember Tree's later rings
+-- and Oaths can be tried at once. 0 or 1 plays as a new player.
+Config.STUDIO_TEST_LEVEL = 0
+
 return Config

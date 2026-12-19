@@ -67,9 +67,13 @@ function Stats.base(): Stats
 end
 
 -- Stats from a relic inventory (ids, duplicates stack), less any of
--- Death's curses ({ stat, amount } pairs, amounts negative).
-function Stats.fromRelics(inventory: { string }, curses: { { stat: string, amount: number } }?): Stats
+-- Death's curses ({ stat, amount } pairs, amounts negative), plus `extra`
+-- (the Ember Tree's layer, already held to its caps).
+function Stats.fromRelics(inventory: { string }, curses: { { stat: string, amount: number } }?, extra: Stats?): Stats
 	local stats = Stats.base()
+	for k, v in extra or {} do
+		stats[k] = (stats[k] or 0) + v
+	end
 	for _, id in inventory do
 		local relic = Relics.byId[id]
 		if relic then

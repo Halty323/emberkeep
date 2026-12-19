@@ -18,6 +18,7 @@ local ClimbPanel = require(script.Parent.Panels.ClimbPanel)
 local EventsPanel = require(script.Parent.Panels.EventsPanel)
 local MorePanel = require(script.Parent.Panels.MorePanel)
 local QuestsPanel = require(script.Parent.Panels.QuestsPanel)
+local TreePanel = require(script.Parent.Panels.TreePanel)
 
 local player = Players.LocalPlayer
 
@@ -44,6 +45,18 @@ MorePanel.start()
 -- The menu bar, in the order the plan gives (later updates add the Tree,
 -- the Satchel, the Shop and Guilds between these).
 MenuBar.add({ key = "climb", label = "Climb", order = 10, open = ClimbPanel.open })
+MenuBar.add({
+	key = "tree",
+	label = "Tree",
+	order = 20,
+	color = Color3.fromHex("ffb14e"),
+	open = function()
+		TreePanel.open()
+	end,
+	dot = function()
+		return (player:GetAttribute("Level") or 1) >= 2 and TreePanel.freePoints() > 0
+	end,
+})
 MenuBar.add({
 	key = "quests",
 	label = "Quests",
@@ -74,14 +87,15 @@ end)
 -- Open screens redraw when what they show changes.
 MetaState.changed:Connect(function()
 	local key = Panel.current()
-	if key == "quests" or key == "events" or key == "climb" then
+	if key == "quests" or key == "events" or key == "climb" or key == "tree" then
 		Panel.refresh()
 	end
 	MenuBar.refresh()
 end)
 for _, name in { "HeatChoice", "HeatUnlocked", "Level" } do
 	player:GetAttributeChangedSignal(name):Connect(function()
-		if Panel.current() == "climb" then
+		local key = Panel.current()
+		if key == "climb" or key == "tree" then
 			Panel.refresh()
 		end
 	end)
