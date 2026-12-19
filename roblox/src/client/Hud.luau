@@ -1,9 +1,15 @@
 --!nonstrict
--- The play screen keeps out of the way: one small slab top left (hearts,
--- coins, sparks, kindle, spellbook, relics), a crosshair, the boss's bar only
--- while it fights, and short banners. In the Hearth it shows your level,
--- XP and Embers, and the queue pad's countdown.
+-- The play screen, after the original's scripts/ui.gd. It is laid out on a
+-- 1280 x 720 canvas in three groups that scale with the screen (Ui.fit), so a
+-- phone gets the same small HUD the original shows there:
+--   left:   one small slab (hearts, kindle, coins, keys, bombs, wards,
+--           spellbook, held item) with relics and curses beneath it;
+--   middle: the boss's plate while it fights, banners, the room's state;
+--   right:  on touch, the action rings where the original puts them
+--           (CAST, JUMP, DASH, ITEM, BOMB) and a small VIEW toggle.
+-- In the Hearth it shows your level, XP and Embers, and the queue pad.
 
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -24,35 +30,43 @@ local Hud = {}
 
 local player = Players.LocalPlayer
 local runState = ReplicatedStorage:WaitForChild("RunState")
+local C = Ui.colors
+
+local MAX_HEARTS = 7
+local RELICS_SHOWN = 12
 
 local gui: ScreenGui
-local slab: Frame
-local heartsRow: Frame
+local leftGroup: Frame
+local hearts = {}
+local moreHearts: TextLabel
+local flames = {}
+local sparkDots = {}
 local coinsLabel: TextLabel
-local sparksLabel: TextLabel
-local kindleBar: Frame
-local kindleFill: Frame
+local keysLabel: TextLabel
+local bombsLabel: TextLabel
+local wardsLabel: TextLabel
+local guardLabel: TextLabel
 local bookLabel: TextLabel
-local relicRow: Frame
-local suppliesLabel: TextLabel
-local cursesLabel: TextLabel
-local trialLabel: TextLabel
-local itemFrame: Frame
+local itemDiamond: Frame
 local itemName: TextLabel
 local itemWait: TextLabel
-local itemKey: TextLabel
+local relicRow: Frame
+local cursesLabel: TextLabel
+local trialLabel: TextLabel
 local crosshair: Frame
 local bossFrame: Frame
 local bossName: TextLabel
 local bossFill: Frame
-local banner: Frame
+local banner: CanvasGroup
 local bannerTitle: TextLabel
 local bannerLine: TextLabel
 local toast: TextLabel
+local roomLabel: TextLabel
 local vignette: Frame
 local downed: Frame
 local downedFill: Frame
-local touchButtons: Frame
+local touchGroup: Frame
+local rings = {}
 local lobbyPanel: Frame
 local levelLabel: TextLabel
 local titleLabel: TextLabel
@@ -61,101 +75,190 @@ local xpLabel: TextLabel
 local embersLabel: TextLabel
 local padPanel: Frame
 local padLabel: TextLabel
+local hidJump = false
 
 local bannerQueue = {}
 local bannerBusy = false
 
-local function heart(parent: Instance, fill: number)
-	local holder = Ui.frame(parent, { BackgroundTransparency = 1, Size = UDim2.fromOffset(26, 24) })
-	local empty =
-		Ui.text(holder, "♥", 26, Ui.colors.heartEmpty, { Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center })
-	empty.TextYAlignment = Enum.TextYAlignment.Center
-	if fill > 0 then
-		local clip = Ui.frame(holder, { BackgroundTransparency = 1, ClipsDescendants = true, Size = UDim2.new(fill, 0, 1, 0) })
-		local full =
-			Ui.text(clip, "♥", 26, Ui.colors.heart, { Size = UDim2.fromOffset(26, 24), TextXAlignment = Enum.TextXAlignment.Center })
-		full.TextYAlignment = Enum.TextYAlignment.Center
+local function topInset(): number
+	local inset = GuiService:GetGuiInset()
+	return math.max(inset.Y, 36)
+end
+
+local function label(parent: Instance, text: string, size: number, color: Color3, at: Vector2, props): TextLabel
+	local t = Ui.text(parent, text, size, color, {
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.fromOffset(at.X, at.Y),
+		Size = UDim2.fromOffset(120, size + 4),
+		TextStrokeTransparency = 0.75,
+		TextStrokeColor3 = Color3.fromHex("060908"),
+	})
+	if props then
+		for k, v in props do
+			t[k] = v
+		end
 	end
+	return t
+end
+
+-- Resource icons, drawn the way the original draws them.
+local function keyIcon(parent: Instance, at: Vector2)
+	local tint = Color3.fromHex("e3c27a")
+	local bow = Ui.circle(parent, at + Vector2.new(-4, 0), 4.5, tint, { BackgroundTransparency = 1 })
+	Ui.stroke(bow, tint, 2.2)
+	Ui.frame(parent, {
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.fromOffset(at.X, at.Y),
+		Size = UDim2.fromOffset(9, 2.4),
+		BackgroundColor3 = tint,
+	})
+	Ui.frame(parent, { Position = UDim2.fromOffset(at.X + 6, at.Y), Size = UDim2.fromOffset(2.2, 4), BackgroundColor3 = tint })
+end
+
+local function bombIcon(parent: Instance, at: Vector2)
+	Ui.circle(parent, at + Vector2.new(0, 2), 7, C.shadow)
+	Ui.circle(parent, at + Vector2.new(0, 1), 6.5, Color3.fromHex("8f9497"))
+	Ui.frame(parent, {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromOffset(at.X + 4.5, at.Y - 7),
+		Size = UDim2.fromOffset(1.6, 5),
+		Rotation = 35,
+		BackgroundColor3 = Color3.fromHex("c9b183"),
+	})
+	Ui.circle(parent, at + Vector2.new(6.5, -9.5), 1.8, Color3.fromHex("ffd38a"))
+end
+
+local function wardIcon(parent: Instance, at: Vector2)
+	Ui.diamond(parent, at, 7, Color3.fromHex("a3dacf"))
+	Ui.frame(parent, {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromOffset(at.X, at.Y),
+		Size = UDim2.fromOffset(1.2, 9),
+		BackgroundColor3 = Color3.fromHex("e9f5ef"),
+	})
+end
+
+local function coinIcon(parent: Instance, at: Vector2)
+	Ui.circle(parent, at + Vector2.new(1, 2), 7, Color3.fromHex("302f23"))
+	Ui.circle(parent, at, 6, Color3.fromHex("ceab68"))
+	Ui.frame(parent, {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromOffset(at.X, at.Y),
+		Size = UDim2.fromOffset(1.4, 6),
+		BackgroundColor3 = Color3.fromHex("f7dfa5"),
+	})
 end
 
 local function refreshHearts()
-	for _, child in heartsRow:GetChildren() do
-		if child:IsA("Frame") or child:IsA("TextLabel") then
-			child:Destroy()
-		end
-	end
 	local hp = player:GetAttribute("HP") or 0
 	local max = player:GetAttribute("MaxHP") or 6
-	for i = 1, math.ceil(max / 2) do
-		local value = math.clamp(hp - (i - 1) * 2, 0, 2)
-		heart(heartsRow, value / 2)
+	local count = math.ceil(max / 2)
+	for i, h in hearts do
+		local shown = i <= math.min(count, MAX_HEARTS)
+		h.shadow.Visible = shown
+		h.base.Visible = shown
+		local fill = math.clamp((hp - (i - 1) * 2) / 2, 0, 1)
+		h.fill.Visible = shown and fill > 0
+		local r = if fill < 1 then 10 * 0.58 else 10
+		h.fill.Size = UDim2.fromOffset(r * 1.414, r * 1.414)
 	end
-	local shield = player:GetAttribute("Shield") or 0
-	for _ = 1, shield do
-		local s = Ui.text(heartsRow, "◆", 20, Color3.fromHex("ffe0a0"), { Size = UDim2.fromOffset(20, 24) })
-		s.TextXAlignment = Enum.TextXAlignment.Center
-	end
+	moreHearts.Visible = count > MAX_HEARTS
+	moreHearts.Text = `+{count - MAX_HEARTS}`
 end
 
 local function refreshRelics()
 	for _, child in relicRow:GetChildren() do
-		if child:IsA("TextLabel") then
-			child:Destroy()
+		child:Destroy()
+	end
+	local list = {}
+	for _, id in string.split(player:GetAttribute("Relics") or "", ",") do
+		if Relics.byId[id] then
+			table.insert(list, Relics.byId[id])
 		end
 	end
-	local list = string.split(player:GetAttribute("Relics") or "", ",")
-	for _, id in list do
-		local relic = Relics.byId[id]
-		if relic then
-			local chip = Ui.text(relicRow, "●", 16, Relics.RARITY_COLOR[relic.rarity], { Size = UDim2.fromOffset(14, 16) })
-			chip.TextXAlignment = Enum.TextXAlignment.Center
+	for i, relic in list do
+		if i > RELICS_SHOWN then
+			label(relicRow, `+{#list - RELICS_SHOWN}`, 14, C.gold, Vector2.new(4 + RELICS_SHOWN * 17, 8))
+			break
 		end
+		Ui.diamond(relicRow, Vector2.new(12 + (i - 1) * 17, 8), 6, Relics.RARITY_COLOR[relic.rarity])
 	end
+end
+
+local function refreshItem()
+	local held = Items.activeById[player:GetAttribute("Active") or ""]
+	itemDiamond.Visible = held ~= nil
+	itemWait.Visible = held ~= nil
+	if not held then
+		itemName.Text = "No item in hand"
+		itemName.TextColor3 = C.muted
+		itemName.Position = UDim2.fromOffset(14, 97)
+		return
+	end
+	local wait = player:GetAttribute("ActiveWait") or 0
+	itemDiamond.BackgroundColor3 = held.color
+	itemName.Text = held.name
+	itemName.TextColor3 = C.text
+	itemName.Position = UDim2.fromOffset(32, 97)
+	local key = if UserInputService.TouchEnabled then "" elseif UserInputService.GamepadEnabled then " · RB" else " · F"
+	itemWait.Text = if wait > 0 then `{wait}s` else `ready{key}`
+	itemWait.TextColor3 = if wait > 0 then C.muted else C.gold
 end
 
 local function refreshRun()
 	local inRun = player:GetAttribute("InRun") == true
-	slab.Visible = inRun
+	leftGroup.Visible = inRun
 	crosshair.Visible = inRun
 	lobbyPanel.Visible = not inRun
-	touchButtons.Visible = inRun and UserInputService.TouchEnabled
+	touchGroup.Visible = inRun and UserInputService.TouchEnabled
 	if not inRun then
 		return
 	end
 	refreshHearts()
-	coinsLabel.Text = `● {player:GetAttribute("Coins") or 0}`
+	coinsLabel.Text = string.format("%02d", player:GetAttribute("Coins") or 0)
 	local sparks = player:GetAttribute("Sparks") or 0
-	sparksLabel.Text = string.rep("✦", sparks) .. string.rep("·", 3 - sparks)
+	for i, dot in sparkDots do
+		dot.Visible = i <= sparks
+	end
 	local kindle = player:GetAttribute("Kindle") or 0
-	kindleFill.Size = UDim2.fromScale(kindle / 3, 1)
-	kindleFill.BackgroundColor3 = if kindle >= 3 then Color3.fromHex("ffe27a") else Ui.colors.warm
+	for i, flame in flames do
+		local lit = i <= kindle
+		flame.BackgroundTransparency = if lit then 0 else 1
+		flame.BackgroundColor3 = if kindle >= 3 then Color3.fromHex("ffe08a") else C.warm
+		flame.UIStroke.Transparency = if lit then 1 else 0.5
+	end
+	local keys, bombs, wards = player:GetAttribute("Keys") or 0, player:GetAttribute("Bombs") or 0, player:GetAttribute("Wards") or 0
+	keysLabel.Text = tostring(keys)
+	keysLabel.TextColor3 = if keys > 0 then C.text else C.muted
+	bombsLabel.Text = tostring(bombs)
+	bombsLabel.TextColor3 = if bombs > 0 then C.text else C.muted
+	wardsLabel.Text = tostring(wards)
+	wardsLabel.TextColor3 = if wards > 0 then C.ward else C.muted
+	local shield = player:GetAttribute("Shield") or 0
+	guardLabel.Visible = shield > 0
+	guardLabel.Text = `{shield} guard`
 	local book = player:GetAttribute("BookName") or ""
 	bookLabel.Text = if book == "" then "Choose a spellbook" else book
-	bookLabel.TextColor3 = player:GetAttribute("BookColor") or Ui.colors.text
+	bookLabel.TextColor3 = if book == "" then C.muted else (player:GetAttribute("BookColor") or C.text)
 	refreshRelics()
-	local keys, bombs, wards = player:GetAttribute("Keys") or 0, player:GetAttribute("Bombs") or 0, player:GetAttribute("Wards") or 0
-	suppliesLabel.Text = `⚷ {keys}   ● {bombs} bomb{if bombs == 1 then "" else "s"}{if wards > 0
-		then `   ◇ {wards} ward{if wards == 1 then "" else "s"}`
-		else ""}`
+	refreshItem()
 	local curses = player:GetAttribute("Curses") or ""
-	cursesLabel.Text = curses
+	cursesLabel.Text = if curses == "" then "" else "CURSED · " .. string.upper(curses)
 	cursesLabel.Visible = curses ~= ""
 	local trial = player:GetAttribute("TrialLine") or ""
 	trialLabel.Text = trial
 	trialLabel.Visible = trial ~= ""
-	local held = Items.activeById[player:GetAttribute("Active") or ""]
-	itemFrame.Visible = held ~= nil
-	if held then
-		local wait = player:GetAttribute("ActiveWait") or 0
-		itemName.Text = held.name
-		itemName.TextColor3 = held.color
-		itemWait.Text = if wait > 0 then `{wait}s` else "Ready"
-		itemWait.TextColor3 = if wait > 0 then Ui.colors.muted else Ui.colors.gold
-		itemKey.Text = if UserInputService.TouchEnabled then "ITEM" elseif UserInputService.GamepadEnabled then "RB" else "F"
-	end
-	local isDown = player:GetAttribute("Downed") == true
-	downed.Visible = isDown
+	downed.Visible = player:GetAttribute("Downed") == true
 	downedFill.Size = UDim2.fromScale(player:GetAttribute("Rekindle") or 0, 1)
+end
+
+local function refreshRoom()
+	local left = runState:GetAttribute("Remaining")
+	if left and left > 0 then
+		roomLabel.Text = if left == 1 then "1 little trouble remains" else `{left} little troubles remain`
+	else
+		roomLabel.Text = "Doorways are open · keep exploring"
+	end
 end
 
 local function refreshLobby()
@@ -194,7 +297,7 @@ local function showNextBanner()
 	bannerBusy = true
 	local item = table.remove(bannerQueue, 1)
 	bannerTitle.Text = item.title
-	bannerTitle.TextColor3 = item.color or Ui.colors.gold
+	bannerTitle.TextColor3 = item.color or C.gold
 	bannerLine.Text = item.line or ""
 	banner.Visible = true
 	banner.GroupTransparency = 1
@@ -212,7 +315,7 @@ end
 function Hud.notify(item)
 	if item.kind == "small" then
 		toast.Text = item.title .. (if item.line ~= "" then `  ·  {item.line}` else "")
-		toast.TextColor3 = item.color or Ui.colors.text
+		toast.TextColor3 = item.color or C.text
 		toast.TextTransparency = 0
 		toast.Visible = true
 		task.delay(2, function()
@@ -232,158 +335,264 @@ function Hud.flashHurt()
 	TweenService:Create(vignette, TweenInfo.new(0.45), { BackgroundTransparency = 1 }):Play()
 end
 
-local function touchButton(parent: Instance, text: string, size: number, position: UDim2): TextButton
+-- A touch ring the way the original draws them: a dark disc with a soft
+-- shadow and a thin rim that turns gold when the action is ready.
+local function ring(name: string, at: Vector2, r: number)
+	Ui.circle(touchGroup, at + Vector2.new(0, 4), r, Color3.fromHex("050807"), { BackgroundTransparency = 0.3 })
 	local b = Instance.new("TextButton")
-	b.Text = text
-	b.Font = Ui.font
-	b.TextSize = math.floor(size / 4)
-	b.TextColor3 = Ui.colors.text
-	b.BackgroundColor3 = Color3.fromHex("3a2418")
-	b.BackgroundTransparency = 0.25
-	b.Size = UDim2.fromOffset(size, size)
-	b.Position = position
-	b.AnchorPoint = Vector2.new(0.5, 0.5)
+	b.Name = name
+	b.Text = ""
 	b.AutoButtonColor = false
-	Ui.corner(b, size)
-	Ui.stroke(b, Ui.colors.warm, 2)
-	b.Parent = parent
-	return b
+	b.AnchorPoint = Vector2.new(0.5, 0.5)
+	b.Position = UDim2.fromOffset(at.X, at.Y)
+	b.Size = UDim2.fromOffset(r * 2, r * 2)
+	b.BackgroundColor3 = C.ring
+	b.BackgroundTransparency = 0.12
+	b.BorderSizePixel = 0
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0.5, 0)
+	corner.Parent = b
+	local rim = Instance.new("UIStroke")
+	rim.Color = C.muted
+	rim.Transparency = 0.55
+	rim.Thickness = 2
+	rim.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	rim.Parent = b
+	b.Parent = touchGroup
+	local text = Ui.text(b, "", 18, C.gold, {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0.5, 0, 0.5, 0),
+		Size = UDim2.fromScale(1, 0.4),
+		TextXAlignment = Enum.TextXAlignment.Center,
+	})
+	b.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+			b.BackgroundTransparency = 0
+		end
+	end)
+	b.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+			b.BackgroundTransparency = 0.12
+		end
+	end)
+	local entry = { button = b, rim = rim, text = text, r = r }
+	rings[name] = entry
+	return entry
 end
 
-local function build()
-	gui = Ui.screen("EmberkeepHud", 1)
+local function setRing(entry, ready: boolean, color: Color3?)
+	entry.rim.Color = if ready then (color or C.gold) else C.muted
+	entry.rim.Transparency = if ready then 0 else 0.55
+	entry.rim.Thickness = if ready then 2.5 else 2
+end
 
-	-- The slab, top left.
-	slab = Ui.frame(gui, {
-		Position = UDim2.fromOffset(16, 56),
-		Size = UDim2.fromOffset(300, 0),
-		AutomaticSize = Enum.AutomaticSize.Y,
-		BackgroundTransparency = 0.2,
+local function refreshTouch()
+	local dashLeft = Controls.dashLeft()
+	local dash = rings.dash
+	setRing(dash, dashLeft <= 0)
+	dash.text.Text = if dashLeft > 0 then string.format("%.1f", dashLeft) else "DASH"
+	dash.text.TextColor3 = if dashLeft > 0 then C.muted else C.gold
+	local item = rings.item
+	local held = Items.activeById[player:GetAttribute("Active") or ""]
+	local wait = player:GetAttribute("ActiveWait") or 0
+	item.diamond.Visible = held ~= nil
+	if held then
+		item.diamond.BackgroundColor3 = held.color
+		item.diamond.BackgroundTransparency = if wait > 0 then 0.6 else 0
+		setRing(item, wait <= 0, C.gold)
+		item.text.Text = if wait > 0 then tostring(wait) else "USE"
+		item.text.TextColor3 = if wait > 0 then C.text else C.gold
+		item.text.Position = UDim2.new(0.5, 0, 0.5, 22)
+	else
+		setRing(item, false)
+		item.text.Text = "ITEM"
+		item.text.TextColor3 = C.muted
+		item.text.Position = UDim2.new(0.5, 0, 0.5, 0)
+	end
+	local bombs = player:GetAttribute("Bombs") or 0
+	setRing(rings.bomb, bombs > 0)
+	rings.bomb.text.Text = `×{bombs}`
+	rings.bomb.text.TextColor3 = if bombs > 0 then C.text else C.muted
+	setRing(rings.fire, true)
+	setRing(rings.jump, true)
+	rings.view.text.Text = if CameraController.isFirstPerson() then "3RD" else "1ST"
+end
+
+-- Roblox's own jump button would sit on top of CAST; in a climb ours
+-- replaces it, in its place in the original's layout.
+local function hideRobloxJump(hide: boolean)
+	local touch = player.PlayerGui:FindFirstChild("TouchGui")
+	local jump = touch and touch:FindFirstChild("JumpButton", true)
+	if not jump then
+		return
+	end
+	if hide then
+		jump.Visible = false
+		hidJump = true
+	elseif hidJump then
+		jump.Visible = true
+		hidJump = false
+	end
+end
+
+local function buildLeft()
+	-- Under Roblox's own buttons at the top left, where the original keeps it.
+	leftGroup = Ui.frame(gui, {
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(12, topInset() + 6),
+		Size = UDim2.fromOffset(292, 170),
 	})
+	Ui.fit(leftGroup)
+	local slab = Ui.frame(leftGroup, { Size = UDim2.fromOffset(292, 112), BackgroundTransparency = 0.12 })
 	Ui.slab(slab)
-	Ui.padding(slab, 10)
-	Ui.list(slab, Enum.FillDirection.Vertical, 6)
-	heartsRow = Ui.frame(slab, { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 24), LayoutOrder = 1 })
-	Ui.list(heartsRow, Enum.FillDirection.Horizontal, 2)
-	local row = Ui.frame(slab, { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 22), LayoutOrder = 2 })
-	Ui.list(row, Enum.FillDirection.Horizontal, 14)
-	coinsLabel = Ui.text(row, "● 0", 20, Ui.colors.gold, { Size = UDim2.fromOffset(70, 22) })
-	sparksLabel = Ui.text(row, "···", 20, Color3.fromHex("fff3c4"), { Size = UDim2.fromOffset(60, 22) })
-	local kindleHolder = Ui.frame(row, { BackgroundTransparency = 1, Size = UDim2.fromOffset(120, 22) })
-	Ui.text(kindleHolder, "Kindle", 14, Ui.colors.muted, { Size = UDim2.fromOffset(50, 22) })
-	kindleBar = Ui.frame(
-		kindleHolder,
-		{ Position = UDim2.fromOffset(52, 6), Size = UDim2.fromOffset(64, 10), BackgroundColor3 = Color3.fromHex("3a2a1e") }
-	)
-	Ui.corner(kindleBar, 5)
-	kindleFill = Ui.frame(kindleBar, { Size = UDim2.fromScale(0, 1), BackgroundColor3 = Ui.colors.warm })
-	Ui.corner(kindleFill, 5)
-	bookLabel = Ui.text(slab, "", 18, Ui.colors.text, { LayoutOrder = 3, TextTruncate = Enum.TextTruncate.AtEnd })
-	relicRow =
-		Ui.frame(slab, { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 4, AutomaticSize = Enum.AutomaticSize.Y })
-	suppliesLabel = Ui.text(slab, "", 16, Ui.colors.muted, { LayoutOrder = 5, Size = UDim2.new(1, 0, 0, 20) })
-	cursesLabel = Ui.text(slab, "", 13, Color3.fromHex("cdb6ef"), {
-		LayoutOrder = 7,
-		TextWrapped = true,
-		AutomaticSize = Enum.AutomaticSize.Y,
-		Size = UDim2.new(1, 0, 0, 0),
+	for i = 1, MAX_HEARTS do
+		local at = Vector2.new(20 + (i - 1) * 24, 22)
+		hearts[i] = {
+			shadow = Ui.diamond(slab, at + Vector2.new(0, 2), 11, C.shadow),
+			base = Ui.diamond(slab, at, 10, C.heartEmpty),
+			fill = Ui.diamond(slab, at, 10, C.heart),
+		}
+	end
+	moreHearts = label(slab, "+0", 15, C.gold, Vector2.new(20 + MAX_HEARTS * 24 - 8, 22), { Font = Ui.font })
+	-- The kindle: three small flames, lit one by one; caught sparks beside.
+	for i = 1, 3 do
+		local flame = Ui.diamond(slab, Vector2.new(276 - (3 - i) * 16, 22), 7, C.warm)
+		Ui.stroke(flame, C.muted, 1.2)
+		flames[i] = flame
+	end
+	for i = 1, 3 do
+		sparkDots[i] = Ui.circle(slab, Vector2.new(276 - 32 - 22 - (i - 1) * 9, 23), 2.6, Color3.fromHex("fff3c4"), { Visible = false })
+	end
+	coinIcon(slab, Vector2.new(20, 50))
+	coinsLabel = label(slab, "00", 18, C.gold, Vector2.new(31, 50))
+	keyIcon(slab, Vector2.new(86, 50))
+	keysLabel = label(slab, "0", 18, C.text, Vector2.new(100, 50))
+	bombIcon(slab, Vector2.new(138, 50))
+	bombsLabel = label(slab, "0", 18, C.text, Vector2.new(152, 50))
+	wardIcon(slab, Vector2.new(190, 50))
+	wardsLabel = label(slab, "0", 18, C.text, Vector2.new(204, 50))
+	guardLabel = label(slab, "", 14, C.ward, Vector2.new(278, 50), {
+		AnchorPoint = Vector2.new(1, 0.5),
+		TextXAlignment = Enum.TextXAlignment.Right,
 		Visible = false,
 	})
-	cursesLabel.Font = Ui.bodyFont
-	trialLabel = Ui.text(gui, "", 18, Color3.fromHex("cdb6ef"), {
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 104),
-		Size = UDim2.fromOffset(640, 24),
-		TextXAlignment = Enum.TextXAlignment.Center,
-		TextStrokeTransparency = 0.4,
-		Visible = false,
-	})
-	itemFrame = Ui.frame(slab, { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 22), LayoutOrder = 6, Visible = false })
-	itemKey = Ui.text(itemFrame, "F", 14, Ui.colors.text, {
-		Size = UDim2.fromOffset(40, 20),
-		BackgroundTransparency = 0.3,
-		BackgroundColor3 = Color3.fromHex("3a2418"),
-		TextXAlignment = Enum.TextXAlignment.Center,
-	})
-	Ui.corner(itemKey, 4)
-	itemName = Ui.text(itemFrame, "", 17, Ui.colors.text, {
-		Position = UDim2.fromOffset(46, 0),
-		Size = UDim2.new(1, -110, 1, 0),
+	bookLabel = label(slab, "", 16, C.text, Vector2.new(14, 75), {
+		Size = UDim2.fromOffset(264, 20),
 		TextTruncate = Enum.TextTruncate.AtEnd,
+		Font = Ui.bodyFont,
 	})
-	itemWait = Ui.text(itemFrame, "", 15, Ui.colors.gold, {
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.fromScale(1, 0),
-		Size = UDim2.fromOffset(60, 22),
+	itemDiamond = Ui.diamond(slab, Vector2.new(20, 97), 6, C.gold)
+	itemName = label(slab, "", 15, C.text, Vector2.new(32, 97), {
+		Size = UDim2.fromOffset(180, 19),
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		Font = Ui.bodyFont,
+	})
+	itemWait = label(slab, "", 14, C.gold, Vector2.new(278, 97), {
+		AnchorPoint = Vector2.new(1, 0.5),
 		TextXAlignment = Enum.TextXAlignment.Right,
 	})
-	local grid = Instance.new("UIGridLayout")
-	grid.CellSize = UDim2.fromOffset(14, 16)
-	grid.CellPadding = UDim2.fromOffset(2, 2)
-	grid.Parent = relicRow
-
-	-- Crosshair.
-	crosshair = Ui.frame(gui, {
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(8, 8),
-		BackgroundColor3 = Color3.fromHex("fff3d8"),
-		BackgroundTransparency = 0.15,
+	relicRow = Ui.frame(leftGroup, { BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 120), Size = UDim2.fromOffset(292, 16) })
+	cursesLabel = label(leftGroup, "", 12, C.curse, Vector2.new(6, 148), {
+		Size = UDim2.fromOffset(292, 16),
+		TextWrapped = true,
+		Visible = false,
 	})
-	Ui.corner(crosshair, 4)
-	Ui.stroke(crosshair, Color3.fromHex("1a1210"), 1.5)
+end
 
-	-- Boss bar.
+local function buildMiddle()
+	local inset = topInset()
+	-- The boss's plate, top centre.
 	bossFrame = Ui.frame(gui, {
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 52),
-		Size = UDim2.fromOffset(520, 46),
+		Position = UDim2.new(0.5, 0, 0, inset - 30),
+		Size = UDim2.fromOffset(308, 46),
 		BackgroundTransparency = 1,
 		Visible = false,
 	})
-	bossName = Ui.text(bossFrame, "", 22, Color3.fromHex("ffb38a"), { TextXAlignment = Enum.TextXAlignment.Center })
+	Ui.fit(bossFrame)
+	bossName = Ui.text(bossFrame, "", 15, Color3.fromHex("efbd9f"), {
+		TextXAlignment = Enum.TextXAlignment.Center,
+		Size = UDim2.new(1, 0, 0, 20),
+		TextStrokeTransparency = 0.7,
+	})
 	local bossBar = Ui.frame(
 		bossFrame,
-		{ Position = UDim2.fromOffset(0, 26), Size = UDim2.new(1, 0, 0, 14), BackgroundColor3 = Color3.fromHex("2a1a14") }
+		{ Position = UDim2.fromOffset(0, 24), Size = UDim2.new(1, 0, 0, 6), BackgroundColor3 = Color3.fromHex("252b27") }
 	)
-	Ui.corner(bossBar, 7)
-	Ui.stroke(bossBar, Color3.fromHex("6b3f22"), 2)
-	bossFill = Ui.frame(bossBar, { Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.fromHex("e8784a") })
-	Ui.corner(bossFill, 7)
+	bossFill = Ui.frame(bossBar, { Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.fromHex("d79275") })
+
+	trialLabel = Ui.text(gui, "", 17, C.curse, {
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, inset + 22),
+		Size = UDim2.fromOffset(640, 22),
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextStrokeTransparency = 0.6,
+		Visible = false,
+	})
+	Ui.fit(trialLabel)
 
 	-- Banner.
 	local group = Instance.new("CanvasGroup")
 	group.AnchorPoint = Vector2.new(0.5, 0)
-	group.Position = UDim2.new(0.5, 0, 0.16, 0)
-	group.Size = UDim2.fromOffset(640, 90)
+	group.Position = UDim2.new(0.5, 0, 0.18, 0)
+	group.Size = UDim2.fromOffset(640, 84)
 	group.BackgroundTransparency = 1
 	group.Visible = false
 	group.Parent = gui
-	banner = group :: any
-	bannerTitle = Ui.text(
-		group,
-		"",
-		40,
-		Ui.colors.gold,
-		{ TextXAlignment = Enum.TextXAlignment.Center, TextStrokeTransparency = 0.5, Size = UDim2.new(1, 0, 0, 46) }
-	)
-	bannerTitle.Font = Enum.Font.Fantasy
-	bannerLine = Ui.text(group, "", 20, Ui.colors.text, {
+	banner = group
+	Ui.fit(group)
+	bannerTitle = Ui.text(group, "", 34, C.gold, {
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextStrokeTransparency = 0.6,
+		Size = UDim2.new(1, 0, 0, 44),
+		Font = Ui.headFont,
+	})
+	bannerLine = Ui.text(group, "", 18, C.text, {
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextStrokeTransparency = 0.6,
+		Position = UDim2.fromOffset(0, 48),
+		Size = UDim2.new(1, 0, 0, 24),
+		Font = Ui.bodyFont,
+	})
+
+	toast = Ui.text(gui, "", 18, C.text, {
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, -86),
+		Size = UDim2.fromOffset(560, 24),
 		TextXAlignment = Enum.TextXAlignment.Center,
 		TextStrokeTransparency = 0.5,
-		Position = UDim2.fromOffset(0, 50),
-		Size = UDim2.new(1, 0, 0, 26),
-	})
-	bannerLine.Font = Ui.bodyFont
-
-	toast = Ui.text(gui, "", 20, Ui.colors.text, {
-		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 1, -120),
-		Size = UDim2.fromOffset(600, 26),
-		TextXAlignment = Enum.TextXAlignment.Center,
-		TextStrokeTransparency = 0.4,
 		Visible = false,
 	})
+	Ui.fit(toast)
+
+	-- The room's state, bottom centre, as in the original.
+	roomLabel = Ui.text(gui, "", 15, C.muted, {
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, -10),
+		Size = UDim2.fromOffset(420, 20),
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextStrokeTransparency = 0.6,
+		Font = Ui.bodyFont,
+	})
+	Ui.fit(roomLabel)
+
+	-- The sight: a small dot with a tick either side.
+	crosshair = Ui.frame(gui, {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(26, 6),
+		BackgroundTransparency = 1,
+	})
+	local dot = Ui.circle(crosshair, Vector2.new(13, 3), 2, C.text)
+	Ui.stroke(dot, Color3.fromHex("0c0f0d"), 1)
+	for _, side in { -1, 1 } do
+		Ui.frame(crosshair, {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromOffset(13 + side * 9.5, 3),
+			Size = UDim2.fromOffset(5, 1.5),
+			BackgroundColor3 = C.gold,
+		})
+	end
 
 	vignette =
 		Ui.frame(gui, { Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.fromHex("8a1a12"), BackgroundTransparency = 1, ZIndex = 0 })
@@ -393,89 +602,139 @@ local function build()
 	downed = Ui.frame(gui, {
 		AnchorPoint = Vector2.new(0.5, 0),
 		Position = UDim2.new(0.5, 0, 0.62, 0),
-		Size = UDim2.fromOffset(460, 70),
-		BackgroundTransparency = 0.25,
+		Size = UDim2.fromOffset(420, 64),
+		BackgroundTransparency = 0.12,
 		Visible = false,
 	})
-	Ui.slab(downed, Ui.colors.danger)
+	Ui.slab(downed, C.danger)
+	Ui.fit(downed)
 	Ui.padding(downed, 10)
-	Ui.text(
-		downed,
-		"Your light is out. A teammate standing beside you rekindles it.",
-		16,
-		Ui.colors.text,
-		{ TextWrapped = true, Size = UDim2.new(1, 0, 0, 36), TextXAlignment = Enum.TextXAlignment.Center }
-	)
-	local downBar =
-		Ui.frame(downed, { Position = UDim2.fromOffset(0, 40), Size = UDim2.new(1, 0, 0, 10), BackgroundColor3 = Color3.fromHex("3a2a1e") })
-	Ui.corner(downBar, 5)
-	downedFill = Ui.frame(downBar, { Size = UDim2.fromScale(0, 1), BackgroundColor3 = Ui.colors.gold })
-	Ui.corner(downedFill, 5)
+	Ui.text(downed, "Your light is out. A teammate standing beside you rekindles it.", 16, C.text, {
+		TextWrapped = true,
+		Size = UDim2.new(1, 0, 0, 34),
+		TextXAlignment = Enum.TextXAlignment.Center,
+		Font = Ui.bodyFont,
+	})
+	local downBar = Ui.frame(downed, { Position = UDim2.fromOffset(0, 38), Size = UDim2.new(1, 0, 0, 6), BackgroundColor3 = C.shadow })
+	downedFill = Ui.frame(downBar, { Size = UDim2.fromScale(0, 1), BackgroundColor3 = C.gold })
+end
 
-	-- Touch buttons.
-	touchButtons = Ui.frame(gui, { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false })
-	local fire = touchButton(touchButtons, "FIRE", 110, UDim2.new(1, -110, 1, -150))
-	local dash = touchButton(touchButtons, "DASH", 76, UDim2.new(1, -230, 1, -90))
-	local view = touchButton(touchButtons, "VIEW", 56, UDim2.new(1, -60, 0, 140))
-	local item = touchButton(touchButtons, "ITEM", 64, UDim2.new(1, -60, 1, -260))
-	local bomb = touchButton(touchButtons, "BOMB", 56, UDim2.new(1, -150, 1, -250))
-	item.Activated:Connect(Controls.useItem)
-	bomb.Activated:Connect(Controls.bomb)
-	fire.InputBegan:Connect(function(input)
+-- The right group: the original's ACTION_BUTTONS, measured from the bottom
+-- right corner of its 1280 x 720 canvas.
+local GROUP = Vector2.new(440, 360)
+local function spot(x: number, y: number): Vector2
+	return Vector2.new(GROUP.X - (1280 - x), GROUP.Y - (720 - y))
+end
+
+local function buildTouch()
+	touchGroup = Ui.frame(gui, {
+		AnchorPoint = Vector2.new(1, 1),
+		Position = UDim2.fromScale(1, 1),
+		Size = UDim2.fromOffset(GROUP.X, GROUP.Y),
+		BackgroundTransparency = 1,
+		Visible = false,
+	})
+	Ui.fit(touchGroup)
+	local fire = ring("fire", spot(1178, 552), 56)
+	fire.text.Text = "CAST"
+	local jump = ring("jump", spot(1178, 660), 48)
+	jump.text.Text = "JUMP"
+	jump.text.TextSize = 15
+	ring("dash", spot(973, 610), 48)
+	local item = ring("item", spot(904, 510), 44)
+	item.text.TextSize = 15
+	item.diamond = Ui.diamond(item.button, Vector2.new(44, 38), 13, C.gold, { Visible = false })
+	local bomb = ring("bomb", spot(1032, 486), 38)
+	bomb.text.TextSize = 15
+	bomb.text.Position = UDim2.new(0.5, 0, 0.5, 14)
+	bombIcon(bomb.button, Vector2.new(38, 30))
+	local view = ring("view", spot(1240, 456), 24)
+	view.text.TextSize = 13
+	view.text.TextColor3 = C.muted
+
+	-- CAST: hold to cast; the same thumb drags to turn while it casts. The
+	-- thumb may slide off the ring while turning, so the cast ends when that
+	-- touch lifts, wherever it is.
+	local fireTouch: InputObject? = nil
+	fire.button.InputBegan:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.Touch then
+			fireTouch = input
 			Controls.setFiring(true, true)
+			CameraController.takeTouch(input)
 		end
 	end)
-	fire.InputEnded:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.Touch then
+	UserInputService.TouchEnded:Connect(function(input)
+		if input == fireTouch then
+			fireTouch = nil
 			Controls.setFiring(false)
+			fire.button.BackgroundTransparency = 0.12
 		end
 	end)
-	dash.Activated:Connect(Controls.dash)
-	view.Activated:Connect(CameraController.toggleView)
+	jump.button.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.Touch then
+			Controls.jump()
+		end
+	end)
+	rings.dash.button.Activated:Connect(Controls.dash)
+	item.button.Activated:Connect(Controls.useItem)
+	bomb.button.Activated:Connect(Controls.bomb)
+	view.button.Activated:Connect(CameraController.toggleView)
+end
 
-	-- The Hearth: your level and Embers.
+local function buildLobby()
 	lobbyPanel = Ui.frame(gui, {
-		Position = UDim2.fromOffset(16, 56),
-		Size = UDim2.fromOffset(300, 0),
+		Position = UDim2.fromOffset(12, topInset() + 6),
+		Size = UDim2.fromOffset(292, 0),
 		AutomaticSize = Enum.AutomaticSize.Y,
-		BackgroundTransparency = 0.2,
+		BackgroundTransparency = 0.12,
 	})
 	Ui.slab(lobbyPanel)
+	Ui.fit(lobbyPanel)
 	Ui.padding(lobbyPanel, 12)
 	Ui.list(lobbyPanel, Enum.FillDirection.Vertical, 4)
-	titleLabel = Ui.text(lobbyPanel, "Captive Spark", 16, Ui.colors.muted, { LayoutOrder = 1 })
-	levelLabel = Ui.text(lobbyPanel, "Level 1", 28, Ui.colors.gold, { LayoutOrder = 2 })
-	local xpBar = Ui.frame(lobbyPanel, { Size = UDim2.new(1, 0, 0, 12), BackgroundColor3 = Color3.fromHex("3a2a1e"), LayoutOrder = 3 })
-	Ui.corner(xpBar, 6)
-	xpFill = Ui.frame(xpBar, { Size = UDim2.fromScale(0, 1), BackgroundColor3 = Ui.colors.warm })
-	Ui.corner(xpFill, 6)
-	xpLabel = Ui.text(lobbyPanel, "", 14, Ui.colors.muted, { LayoutOrder = 4 })
-	embersLabel = Ui.text(lobbyPanel, "", 16, Ui.colors.text, { LayoutOrder = 5 })
-	Ui.text(
-		lobbyPanel,
-		"Step on a glowing pad to climb, alone or with up to three friends.",
-		14,
-		Ui.colors.muted,
-		{ LayoutOrder = 6, TextWrapped = true, Size = UDim2.new(1, 0, 0, 36) }
-	).Font =
-		Ui.bodyFont
+	titleLabel = Ui.text(lobbyPanel, "Captive Spark", 15, C.muted, { LayoutOrder = 1, Font = Ui.bodyFont })
+	levelLabel = Ui.text(lobbyPanel, "Level 1", 24, C.gold, { LayoutOrder = 2, Font = Ui.headFont })
+	local xpBar = Ui.frame(lobbyPanel, { Size = UDim2.new(1, 0, 0, 6), BackgroundColor3 = C.shadow, LayoutOrder = 3 })
+	xpFill = Ui.frame(xpBar, { Size = UDim2.fromScale(0, 1), BackgroundColor3 = C.gold })
+	xpLabel = Ui.text(lobbyPanel, "", 14, C.muted, { LayoutOrder = 4, Font = Ui.bodyFont })
+	embersLabel = Ui.text(lobbyPanel, "", 16, C.text, { LayoutOrder = 5 })
+	Ui.text(lobbyPanel, "Step on a glowing pad to climb, alone or with up to three friends.", 14, C.muted, {
+		LayoutOrder = 6,
+		TextWrapped = true,
+		Size = UDim2.new(1, 0, 0, 34),
+		Font = Ui.bodyFont,
+	})
 
 	padPanel = Ui.frame(gui, {
 		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 1, -40),
-		Size = UDim2.fromOffset(420, 100),
-		BackgroundTransparency = 0.15,
+		Position = UDim2.new(0.5, 0, 1, -24),
+		Size = UDim2.fromOffset(380, 96),
+		BackgroundTransparency = 0.12,
 		Visible = false,
 	})
-	Ui.slab(padPanel, Ui.colors.warm)
+	Ui.slab(padPanel, C.gold)
+	Ui.fit(padPanel)
 	Ui.padding(padPanel, 10)
-	padLabel = Ui.text(padPanel, "", 22, Ui.colors.gold, { TextXAlignment = Enum.TextXAlignment.Center })
-	local go = Ui.button(padPanel, "Climb now", nil, { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, 0) })
+	padLabel = Ui.text(padPanel, "", 20, C.gold, { TextXAlignment = Enum.TextXAlignment.Center })
+	local go = Ui.button(padPanel, "Climb now", nil, {
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, 0),
+		Size = UDim2.fromOffset(200, 40),
+	})
 	go.Activated:Connect(function()
 		Sounds.play("click", 0.5, 1)
 		Net.event("Lobby"):FireServer("start")
 	end)
+end
+
+local function build()
+	gui = Ui.screen("EmberkeepHud", 1)
+	-- Clear of notches and rounded corners; Roblox's top bar is avoided by hand.
+	gui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
+	buildLeft()
+	buildMiddle()
+	buildTouch()
+	buildLobby()
 end
 
 function Hud.start()
@@ -512,6 +771,7 @@ function Hud.start()
 	for _, name in { "BossName", "BossHP", "BossMaxHP" } do
 		runState:GetAttributeChangedSignal(name):Connect(refreshBoss)
 	end
+	runState:GetAttributeChangedSignal("Remaining"):Connect(refreshRoom)
 	local lastCoins = player:GetAttribute("Coins") or 0
 	player:GetAttributeChangedSignal("Coins"):Connect(function()
 		local coins = player:GetAttribute("Coins") or 0
@@ -523,8 +783,17 @@ function Hud.start()
 	refreshRun()
 	refreshLobby()
 	refreshBoss()
-	RunService.Heartbeat:Connect(function()
-		crosshair.Visible = player:GetAttribute("InRun") == true
+	refreshRoom()
+	RunService.RenderStepped:Connect(function()
+		local inRun = player:GetAttribute("InRun") == true
+		crosshair.Visible = inRun
+		roomLabel.Visible = inRun
+		local touch = inRun and UserInputService.TouchEnabled
+		touchGroup.Visible = touch
+		if touch then
+			refreshTouch()
+		end
+		hideRobloxJump(touch)
 	end)
 end
 

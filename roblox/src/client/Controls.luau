@@ -4,7 +4,8 @@
 --   your held item, B to light a bomb, V for view.
 --   Gamepad: right trigger casts, left shoulder dashes, right shoulder uses
 --   the item, d-pad down lights a bomb, Y switches view.
---   Touch: FIRE, DASH, ITEM, BOMB and VIEW buttons; swipe on the right to look.
+--   Touch: CAST, DASH, ITEM, BOMB, JUMP and VIEW buttons; swipe on the right,
+--   or drag a thumb held on CAST, to look.
 -- The server checks every cast and dash; this side only asks, and moves you
 -- at once so a dash never waits for the network.
 
@@ -90,6 +91,20 @@ function Controls.dash()
 	end)
 	SpellFx.ring(root.Position - Vector3.new(0, 2.8, 0), 4, Color3.fromHex("9a8f7a"), 0.3)
 	Sounds.play("dash", 0.4, 1.1)
+end
+
+-- Seconds until the dash is back, for the DASH ring.
+function Controls.dashLeft(): number
+	return math.max(0, dashReady - os.clock())
+end
+
+-- A jump from the touch JUMP button (Roblox's own is hidden in a climb so
+-- the buttons can sit together the way the original lays them out).
+function Controls.jump()
+	local humanoid = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+	if humanoid and humanoid.FloorMaterial ~= Enum.Material.Air and player:GetAttribute("Downed") ~= true then
+		humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
+	end
 end
 
 function Controls.useItem()

@@ -296,6 +296,9 @@ function Foes.spawn(run, kind: string, room, position: Vector3, opts)
 	}
 	buildBody(foe, def)
 	foe.baseSize = foe.body.Size
+	-- For the client's foe markers.
+	foe.model:SetAttribute("Foe", true)
+	foe.model:SetAttribute("Inert", foe.inert)
 	foe.model.Parent = run.world.foes
 	table.insert(run.foes, foe)
 	if foe.spec.setup then
@@ -309,6 +312,9 @@ function Foes.spawn(run, kind: string, room, position: Vector3, opts)
 	end
 	-- A foe that has just appeared cannot hurt by touch for a moment.
 	foe.graceUntil = os.clock() + Config.FOE_SPAWN_GRACE
+	if room then
+		room.progressAt = math.max(room.progressAt or 0, os.clock())
+	end
 	if not foe.inert then
 		Spells.fx(run, { t = "burst", p = Foes.center(foe), c = def.color, n = 8 })
 	end
@@ -716,6 +722,9 @@ function Foes.damage(run, foe, amount: number, info): number
 	end
 	foe.hp -= dealt
 	foe.hurtAt = now
+	if foe.room then
+		foe.room.progressAt = now
+	end
 	if info.owner then
 		foe.lastHitBy = info.owner
 	end
@@ -926,6 +935,68 @@ local function dashThrough(run, foe)
 	end
 end
 
+-- Safety nets against a room that can never be cleared. A foe out of reach
+-- for too long comes back into the fight; one pushed out of its room returns
+-- to it; and a fight where no foe has been hurt for a long while ends, so a
+-- climb can never be soft-locked by a foe nobody can touch.
+local OUT_OF_REACH = 12
+local OUTSIDE = 2
+local STALL = 75
+
+local function unstick(run, dt: number, now: number)
+	local stalled = {}
+	local bossIn = {}
+	for _, foe in run.foes do
+		if not foe.alive or foe.inert or not foe.room then
+			continue
+		end
+		if foe.boss then
+			bossIn[foe.room] = true
+			continue
+		end
+		if foe.targetable then
+			foe.hiddenFor = 0
+		else
+			foe.hiddenFor = (foe.hiddenFor or 0) + dt
+			if foe.hiddenFor > OUT_OF_REACH then
+				foe.hiddenFor = 0
+				foe.targetable = true
+				foe.contact = foe.def.contact
+				foe.thrown = nil
+				foe.lift = if foe.def.flying then 6 else 0
+				Foes.setFade(foe, 0)
+			end
+		end
+		if WorldBuilder.inside(run.world, foe.room, foe.position, 0) then
+			foe.outsideFor = 0
+		else
+			foe.outsideFor = (foe.outsideFor or 0) + dt
+			if foe.outsideFor > OUTSIDE then
+				foe.outsideFor = 0
+				local back = WorldBuilder.randomPoint(run.world, foe.room, foe.rng, foe.radius + 2)
+				foe.position = Vector3.new(back.X, foe.position.Y, back.Z)
+				Spells.fx(run, { t = "burst", p = Foes.center(foe), c = foe.def.color, n = 8 })
+			end
+		end
+		if now - (foe.room.progressAt or now) > STALL then
+			stalled[foe.room] = true
+		end
+	end
+	for room in stalled do
+		room.progressAt = now
+		if bossIn[room] then
+			continue
+		end
+		for _, foe in table.clone(run.foes) do
+			if foe.alive and foe.room == room and not foe.inert and not foe.boss then
+				foe.targetable = true
+				Foes.kill(run, foe, nil)
+			end
+		end
+	end
+end
+Foes.unstick = unstick
+
 function Foes.step(run, dt: number)
 	local now = os.clock()
 	stepWaves(run, dt)
@@ -1067,6 +1138,16 @@ function Foes.step(run, dt: number)
 		end
 		if foe.alive then
 			place(foe)
+			-- What the foe markers need, sent only when it changes.
+			local striking = foe.windup > 0 or foe.chargeTime > 0
+			if striking ~= foe.markStriking then
+				foe.markStriking = striking
+				foe.model:SetAttribute("Striking", striking)
+			end
+			if foe.targetable ~= foe.markReach then
+				foe.markReach = foe.targetable
+				foe.model:SetAttribute("Hidden", not foe.targetable)
+			end
 		end
 	end
 	-- Keep foes from stacking into one blob.
@@ -1088,6 +1169,7 @@ function Foes.step(run, dt: number)
 			end
 		end
 	end
+	unstick(run, dt, now)
 	local kept = {}
 	for _, foe in run.foes do
 		if foe.alive then

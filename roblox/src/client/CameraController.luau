@@ -48,6 +48,13 @@ function CameraController.toggleView()
 	firstPerson = not firstPerson
 end
 
+-- A touch that began on a button (CAST) also turns the camera as it drags,
+-- so you can keep casting while you turn.
+function CameraController.takeTouch(input: InputObject)
+	lookTouch = input
+	lookTouchLast = input.Position
+end
+
 function CameraController.shake(amount: number)
 	shake = math.max(shake, amount)
 end

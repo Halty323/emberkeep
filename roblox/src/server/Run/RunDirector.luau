@@ -427,7 +427,13 @@ local function tickRooms(run)
 	end
 	if run.activeRoom then
 		local room = run.world.rooms[run.activeRoom]
-		if Foes.aliveIn(run, room) == 0 then
+		local left = Foes.aliveIn(run, room)
+		-- How many foes still hold the room shut, for the HUD and the markers.
+		if runState:GetAttribute("Remaining") ~= left then
+			runState:SetAttribute("Remaining", left)
+		end
+		if left == 0 then
+			runState:SetAttribute("Remaining", nil)
 			clearRoom(run, room)
 		end
 		return
@@ -555,6 +561,7 @@ local function buildFloor(run)
 end
 
 function RunDirector.nextFloor(run)
+	runState:SetAttribute("Remaining", nil)
 	Altar.leaveFloor(run)
 	run.floorNumber += 1
 	Actives.clearFloor(run)
@@ -584,6 +591,7 @@ function RunDirector.finish(run, won: boolean)
 	end
 	run.phase = "results"
 	runState:SetAttribute("Phase", "results")
+	runState:SetAttribute("Remaining", nil)
 	runState:SetAttribute("BossName", nil)
 	Spells.clearAll(run)
 	Foes.clearAll(run)
