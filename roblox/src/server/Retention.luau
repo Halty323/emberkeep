@@ -25,6 +25,8 @@ local Quests = require(Shared.Quests)
 local Reactions = require(Shared.Reactions)
 local Relics = require(Shared.Relics)
 
+local Growth = require(script.Parent.Growth)
+
 local Retention = {}
 
 local notify = Net.event("Notify")
@@ -45,6 +47,10 @@ export type Climb = {
 	reactionsSeen: { [string]: boolean },
 	combos: { string },
 	floors: { string },
+	element: string?, -- the book carried at the end
+	pattern: string?,
+	floorRooms: { [string]: number },
+	bossesBeaten: { string },
 }
 
 local GOLD = Color3.fromHex("f1cc8a")
@@ -151,7 +157,7 @@ function Retention.state(data: Progression.Profile, now: number): { [string]: an
 	for id in data.owned do
 		table.insert(owned, id)
 	end
-	return {
+	local state = {
 		op = "state",
 		today = today,
 		level = levelOf(data),
@@ -170,6 +176,10 @@ function Retention.state(data: Progression.Profile, now: number): { [string]: an
 		dailyBest = if data.dailyDay == today then data.dailyBest else 0,
 		owned = owned,
 	}
+	for k, v in Growth.state(data) do
+		state[k] = v
+	end
+	return state
 end
 
 -- The numbers the HUD, lobby and panels read.
@@ -201,6 +211,7 @@ function Retention.claimBox(player: Player, data: Progression.Profile, now: numb
 	data.embers += embers
 	data.glimmers += glimmers
 	local name = if cosmetic then give(data, cosmetic) else nil
+	Growth.journey(player, data, "box")
 	local parts = {}
 	if name then
 		table.insert(parts, name)
@@ -467,7 +478,25 @@ function Retention.afterClimb(player: Player, data: Progression.Profile, climb: 
 	if level >= Quests.WEEKLY_LEVEL then
 		for _, quest in Quests.advance(data.weekly, numbers) do
 			pay(quest)
+			Growth.journey(player, data, "weekly")
 		end
+	end
+	-- Masteries, element wins and the Journey.
+	for _, line in
+		Growth.afterClimb(player, data, {
+			won = climb.won,
+			element = climb.element,
+			pattern = climb.pattern,
+			kills = climb.kills,
+			floorsCleared = climb.floorsCleared,
+			floorRooms = climb.floorRooms,
+			bossesBeaten = climb.bossesBeaten,
+			heat = heat,
+			daily = climb.daily,
+			partySize = climb.partySize,
+		})
+	do
+		table.insert(lines, line)
 	end
 	-- Badges.
 	for _, key in

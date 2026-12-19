@@ -889,6 +889,184 @@ test("Badges: a first climb always earns one, and the rest follow the climb", fu
 	check(keys.first_win and keys.heat_5 and keys.heat_10 and keys.together and keys.top_floor, "a big win earns the big badges")
 end)
 
+-- The Ember Tree, masteries and levels ------------------------------------------
+
+test("Ember Tree: about 360 nodes, every link two-way, all joined to the centre", function()
+	local Tree = load("Tree")
+	check(#Tree.nodes >= 350 and #Tree.nodes <= 400, `node count {#Tree.nodes}`)
+	local kinds = {}
+	for i, node in Tree.nodes do
+		equal(node.index, i, "indices follow order")
+		equal(Tree.byId[node.id], node, "ids are unique")
+		kinds[node.kind] = (kinds[node.kind] or 0) + 1
+		check(node.text ~= "" and not string.find(node.text, "nil"), `{node.id} has words`)
+		for _, l in node.links do
+			check(Tree.byId[l], `{node.id} links to a real node`)
+			check(table.find(Tree.byId[l].links, node.id), `{node.id} - {l} goes both ways`)
+		end
+	end
+	equal(kinds.keystone, 16, "eight Oath pairs")
+	equal(kinds.attune, 8, "an attunement per Root")
+	equal(kinds.kinship, 32, "the Kinship band")
+	check(kinds.notable >= 56, "named notables")
+	-- Every node can be reached from the centre.
+	local all = {}
+	for _, node in Tree.nodes do
+		all[node.id] = true
+	end
+	local reach = Tree.reachable(all)
+	for _, node in Tree.nodes do
+		check(node.kind == "start" or reach[node.id], `{node.id} is joined to the centre`)
+	end
+end)
+
+test("Ember Tree: caps hold for a full tree, alone and in a party", function()
+	local Tree = load("Tree")
+	local all = {}
+	for _, node in Tree.nodes do
+		all[node.id] = true
+	end
+	for _, element in Tree.ELEMENTS do
+		for _, party in { 1, 4 } do
+			local e = Tree.effects(all, element, party)
+			for stat, v in e.stats do
+				check(not Tree.CAPS[stat] or v <= Tree.CAPS[stat] + 1e-9, `{stat} capped ({v})`)
+			end
+			check((e.stats.damage or 0) <= 0.3 + 1e-9, "at most 30% more damage")
+			check((e.stats.max_hp or 0) <= 4, "at most two more hearts")
+			check((e.stats.dash_cd or 0) <= 0.25 + 1e-9, "at most 20% faster dashes")
+		end
+	end
+	-- Kinship counts in a party, Lone Flame alone.
+	local kin = { ["kin.1.2"] = true }
+	local solo = { ["kin.1.solo"] = true }
+	check(next(Tree.effects(kin, "ember", 1).flags) == nil, "Shared Hearth needs company")
+	check(Tree.effects(kin, "ember", 2).flags.shared_hearth, "Shared Hearth works in a party")
+	check((Tree.effects(solo, "ember", 1).stats.damage or 0) > 0, "Lone Flame works alone")
+	check(Tree.effects(solo, "ember", 3).stats.damage == nil, "Lone Flame sleeps in a party")
+	-- Book nodes follow the book.
+	local book = { ["ember.entry"] = true }
+	check((Tree.effects(book, "ember", 1).stats.damage or 0) > 0, "an Ember node helps an Ember book")
+	check(Tree.effects(book, "frost", 1).stats.damage == nil, "and not a Frost book")
+end)
+
+test("Ember Tree: learning follows paths, gates and Oaths", function()
+	local Tree = load("Tree")
+	local ctx = { level = 10, wins = {} }
+	local set = {}
+	check(not Tree.canLearn(set, "ember.1c1", ctx, 50), "a node far from anything learned is out of reach")
+	check(Tree.canLearn(set, "h.in1", ctx, 50), "the Hearthwood's inner ring is open")
+	check(not Tree.canLearn(set, "h.in1", { level = 1, wins = {} }, 50), "the tree opens at level 2")
+	check(not Tree.canLearn(set, "h.in1", ctx, 0), "learning costs a point")
+	local path = Tree.path(set, "ember.1c3", ctx)
+	check(path and #path > 1, "a path to an Ember notable")
+	for _, id in path do
+		check(Tree.canLearn(set, id, ctx, 50), `{id} learnable in order`)
+		set[id] = true
+	end
+	check(set["ember.1c3"], "the path ends on the target")
+	check(Tree.byId["ember.1c3"].kind == "notable", "it is a notable")
+	-- The second ring needs level 15.
+	check(Tree.path(set, "ember.2c4", ctx) == nil, "no path through a closed gate")
+	check(Tree.path(set, "ember.2c4", { level = 15, wins = {} }) ~= nil, "it opens at 15")
+	-- Forgetting: only what nothing else rests on.
+	check(Tree.canForget(set, "ember.1c3"), "the tip can be forgotten")
+	check(not Tree.canForget(set, path[1]), "a node others rest on cannot")
+	-- Oaths: one of each pair, and only after a win with that element.
+	local high = { level = 60, wins = {} }
+	local full = {}
+	for _, id in Tree.path({}, "ember.4c3", high) do
+		full[id] = true
+	end
+	check(not Tree.canLearn(full, "ember.k1", high, 999), "an Oath needs a win with its element")
+	high.wins.ember = true
+	check(Tree.canLearn(full, "ember.k1", high, 999), "after the win it opens")
+	full["ember.k1"] = true
+	check(not Tree.canLearn(full, "ember.k2", high, 999), "its pair is shut")
+	equal(Tree.byId["ember.k1"].cost, 2, "keystones cost two points")
+end)
+
+test("Ember Tree: old saves are repaired and refunded; build codes round-trip", function()
+	local Tree = load("Tree")
+	local ctx = { level = 20, wins = {} }
+	local good = Tree.path({}, "frost.1c3", ctx)
+	local list = table.clone(good)
+	table.insert(list, "no.such.node") -- removed in an update
+	table.insert(list, "glass.3c4") -- cut off and gated
+	table.insert(list, "ember.k1") -- an Oath without the win
+	local set, refund = Tree.clean(list, ctx, 99)
+	for _, id in good do
+		check(set[id], `{id} kept`)
+	end
+	check(not set["glass.3c4"] and not set["ember.k1"], "unreachable and gated nodes go")
+	check(refund >= 3, "their points come back")
+	-- Over budget: trimmed from the outside, still joined.
+	local trimmed = Tree.clean(good, ctx, 2)
+	equal(Tree.spent(trimmed), 2, "trimmed to the points in hand")
+	local reach = Tree.reachable(trimmed)
+	for id in trimmed do
+		check(reach[id], "what is left is still joined")
+	end
+	-- Codes.
+	local code = Tree.encode(set)
+	check(string.sub(code, 1, 4) == "ET1." and #code < 80, `a short code ({code})`)
+	local back = Tree.decode(code)
+	equal(#back, #Tree.list(set), "the code holds every node")
+	for _, id in back do
+		check(set[id], "and only those")
+	end
+	check(Tree.decode("hello") == nil and Tree.decode("ET1.!!") == nil, "bad codes are refused")
+end)
+
+test("Levels, masteries and the Journey", function()
+	local Progression = load("Progression")
+	local Mastery = load("Mastery")
+	local Journey = load("Journey")
+	local xp = 0
+	for level = 1, 99 do
+		xp += Progression.xpToNext(level)
+	end
+	equal(xp, 300960, "level 100 takes about 301,000 XP")
+	equal((Progression.levelOf(xp)), 100, "and that is level 100")
+	equal((Progression.levelOf(xp + 25000)), 101, "each Rekindled level is 25,000 more")
+	equal(Progression.levelText(103), "Level 100 · Rekindled 3", "Rekindled levels show beside the 100")
+	local titled = 0
+	for level = 5, 100, 5 do
+		titled += if Progression.TITLES[level] then 1 else 0
+	end
+	equal(titled, 20, "a title every five levels")
+	-- Masteries hold about fifty points.
+	equal(#Mastery.PATTERNS, 12, "twelve spellbook patterns")
+	equal(#Mastery.FLOORS, 8, "eight floors")
+	equal(Mastery.maxPoints(), 50, "fifty mastery points")
+	local full = Mastery.new()
+	for _, id in Mastery.PATTERNS do
+		full.p[id] = Mastery.patternNeed(10)
+	end
+	for _, id in Mastery.FLOORS do
+		full.f[id] = Mastery.FLOOR_NEED[5]
+		full.b[id] = 10
+	end
+	equal(Mastery.points(full, Mastery.journalTotal()), 50, "a full record pays all fifty")
+	local m = Mastery.new()
+	local lines = Mastery.advance(m, {
+		pattern = "bolt",
+		kills = 80,
+		floorsCleared = 5,
+		won = true,
+		floorRooms = { cellar = 9 },
+		bossesBeaten = { "cellar" },
+		heat = 3,
+	})
+	check(#lines >= 2, "a good climb ranks up")
+	equal(Mastery.bossTier(m.b.cellar), 2, "beaten at heat 3: two tiers")
+	equal(Mastery.patternRank(m.p.bolt), 2, "480 bolt XP: rank 2")
+	-- Journey.
+	equal(#Journey.STEPS, 12, "twelve Journey steps")
+	equal(Journey.next({}).id, "climb", "it starts with a climb")
+	check(not Journey.complete({ climb = true }), "not done after one")
+end)
+
 -- Report -------------------------------------------------------------------------
 
 print(`{passed} passed, {failed} failed`)

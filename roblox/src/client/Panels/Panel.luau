@@ -24,6 +24,7 @@ local body: ScrollingFrame? = nil
 local tabRow: Frame? = nil
 local titleLabel: TextLabel? = nil
 local open: Def? = nil
+local fitScale: UIScale? = nil
 local tabIndex = 1
 local listeners: { (string?) -> () } = {}
 
@@ -52,11 +53,29 @@ function Panel.close()
 		return
 	end
 	open = nil
+	if body then
+		for _, child in body:GetChildren() do
+			if child:GetAttribute("Keep") then
+				child.Parent = nil
+			end
+		end
+	end
 	if shade then
 		shade.Visible = false
 	end
 	ContextActionService:UnbindAction("EmberkeepPanelClose")
 	changed()
+end
+
+-- How much the panel is scaled on this screen.
+function Panel.scale(): number
+	return if fitScale then fitScale.Scale else 1
+end
+
+-- The body's size on the canvas, for screens that lay out by hand.
+function Panel.bodySize(): Vector2
+	local many = open ~= nil and #open.tabs > 1
+	return Vector2.new(WIDTH - 36 - 12, HEIGHT - (if many then 110 else 74))
 end
 
 -- Next layout slot in a list, so builders need not count.
@@ -121,7 +140,11 @@ function Panel.refresh(top: boolean?)
 	end
 	local scroll = body.CanvasPosition
 	for _, child in body:GetChildren() do
-		if not child:IsA("UIListLayout") and not child:IsA("UIPadding") then
+		if child:GetAttribute("Keep") then
+			-- A screen that keeps its own costly parts (the tree) takes them
+			-- back in its builder.
+			child.Parent = nil
+		elseif not child:IsA("UIListLayout") and not child:IsA("UIPadding") then
 			child:Destroy()
 		end
 	end
@@ -275,7 +298,7 @@ function Panel.start()
 	})
 	Ui.slab(frame)
 	-- As large as the screen allows, up to the canvas size.
-	Ui.fitTo(frame, WIDTH + 24, HEIGHT + 24, 0.55)
+	fitScale = Ui.fitTo(frame, WIDTH + 24, HEIGHT + 24, 0.55)
 	titleLabel = Ui.text(frame, "", 28, C.gold, {
 		Position = UDim2.fromOffset(22, 14),
 		Size = UDim2.new(1, -90, 0, 34),

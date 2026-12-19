@@ -116,6 +116,30 @@ player; with it on, your test profile is saved like a real one.
 To test a new day without waiting, change `Daily.dayOf` in
 `src/shared/Daily.luau` to add a day, and Play again.
 
+### The Ember Tree, levels and masteries
+
+To try the later rings without levelling, set `Config.STUDIO_TEST_LEVEL` in
+`src/shared/Config.luau` to 60 (with API access off): a new Studio profile then
+starts at level 60 with a win in every element. Set it back to 0 before
+publishing.
+
+- **Tree screen.** The Tree diamond on the bar has a dot while points wait.
+  Drag to pan, scroll or pinch to zoom, and use + and -. The buttons along
+  the bottom jump to each Root. Tap a node for its card: Learn, Learn path
+  (the cheapest route there) and Forget. Search highlights matching nodes.
+- **Rules.** Nodes must join learned ones; rings open at levels 15, 40 and
+  60; an Oath needs a win with that element's book, and taking one shuts its
+  pair. Respec is free in the Hearth. The tree can't change during a climb.
+- **In a climb.** Element nodes only count with a book of that element.
+  Watch for the starting kit toast, the Cartographer's purple doorways on the
+  map, a fourth relic at reliquaries with Treasure Sense, and Kinship nodes
+  only with another player (Lone Flame only alone).
+- **Builds** (level 8): save, load, overwrite and delete; copy a build code
+  and paste it back with "Use this code".
+- **Masteries and the Journey.** The results screen lists mastery rank-ups
+  and tree points. The Masteries tab shows every track; the Journey tab under
+  Quests shows the first-session steps.
+
 ## Publishing (real teleports)
 
 Teleports only work in a published game. You can publish with **File > Publish
@@ -189,16 +213,20 @@ roblox/
     Progression          profile, XP curve, titles, unlocks, run rewards
     Daily, Login         the UTC clock and daily seed; the Ember Calendar, streak and candle
     Quests, Heat, Badges daily and weekly quests, the ten heat levels, Roblox badges
-    Cosmetics            the cosmetic catalog (so far, what the calendar gives)
+    Cosmetics            the cosmetic catalog (so far, what the calendar and Journey give)
+    Tree                 the Ember Tree: 361 nodes, gates, Oaths, caps, paths, build codes
+    Mastery, Journey     spellbook, floor, boss and journal masteries; first-session steps
     Foes, Net            every foe's numbers, remote events
   src/server/            ServerScriptService.Server
     Main                 decides lobby or climb server
     Lobby, Teleport      the Hearth, queue pads, reserved servers
     Profiles             DataStore save with session locking
     Retention            calendar, streak, quests, First Light, the daily board, badges
+    Growth               the tree (learn, forget, respec, builds), masteries, the Journey
     Run/                 one climb: RunDirector, WorldBuilder, Party, Spells, Foes, Loot,
                          Residue (what lies on the floor), Hazards (pools, vents, blades),
-                         Powers (relic powers), Actives (held items, bombs), Altar (Death)
+                         Powers (relic powers), TreePowers (the tree's named powers),
+                         Actives (held items, bombs), Altar (Death)
     Run/Kinds/           how each foe behaves: Classic, Theme, Bosses
   src/client/            StarterPlayerScripts.Client
     CameraController     over-the-shoulder camera, first-person toggle
@@ -206,8 +234,8 @@ roblox/
     MapView, Markers     the floor map, foe markers
     MenuBar, MetaState   the Hearth's menu bar and the quests-and-calendar state it reads
     Settings             saved settings, read by the camera, effects and sounds
-    Panels/              Panel (the shared frame) and one screen each: Climb, Quests,
-                         Events, More (Journal and Settings)
+    Panels/              Panel (the shared frame) and one screen each: Climb, Tree,
+                         Quests, Events, More (Journal and Settings)
   tests/run.luau         unit tests for src/shared, run with Lune
 ```
 
@@ -231,4 +259,6 @@ rojo build -o Emberkeep.rbxl
 - Monetization: the Lantern Pass and the cosmetics shop.
 - Wearing cosmetics: the calendar's trails, titles, familiars and lanterns are
   kept on your profile and become wearable with the Satchel.
-- The Ember Tree, parties, guilds, events and raids (see the player-ready plan).
+- The Training Yard (dummies and a damage meter) comes with the new Hearth.
+- Cosmetics every 10 levels come with the Satchel; levels give titles for now.
+- Parties, guilds, events and raids (see the player-ready plan).

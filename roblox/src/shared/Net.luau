@@ -3,7 +3,8 @@
 --
 -- Client to server: Cast, Dash, Act (held item, bomb), Choose, Lobby,
 --                   Settings, Journal (asks), Heat (a heat choice),
---                   Meta (calendar box, quest reroll, daily board)
+--                   Meta (calendar box, quest reroll, daily board),
+--                   Tree (learn, forget, respec, builds)
 -- Server to client: Spell, ShotEnd, Hits, Fx, Notify, Offer, Results,
 --                   Pickups, Profile, Journal (answers), Map,
 --                   Meta (quests and calendar state, board, box opened)
@@ -33,6 +34,7 @@ Net.NAMES = {
 	"Map",
 	"Heat",
 	"Meta",
+	"Tree",
 }
 
 local folder: Folder

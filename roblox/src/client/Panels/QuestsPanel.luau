@@ -5,6 +5,7 @@
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Cosmetics = require(Shared.Cosmetics)
 local Daily = require(Shared.Daily)
+local Journey = require(Shared.Journey)
 local Login = require(Shared.Login)
 local Quests = require(Shared.Quests)
 
@@ -52,6 +53,17 @@ local function questCard(body: ScrollingFrame, quest, index: number, weekly: boo
 	end
 end
 
+-- The next Journey step, at the top of Today.
+local function journeyCard(body: ScrollingFrame, s)
+	local step = Journey.next(s.journey or {})
+	if not step then
+		return
+	end
+	local card = Panel.card(body, C.warm)
+	Panel.heading(card, `Journey: {step.text}`).TextColor3 = C.warm
+	Panel.para(card, step.hint)
+end
+
 local function buildToday(body: ScrollingFrame)
 	local s = MetaState.state
 	if not s then
@@ -59,6 +71,7 @@ local function buildToday(body: ScrollingFrame)
 		return
 	end
 	local now = os.time()
+	journeyCard(body, s)
 	local streak = Panel.card(body, C.gold)
 	Panel.heading(streak, `Day {s.streak} of your streak`)
 	Panel.para(
@@ -177,6 +190,38 @@ local function buildCalendar(body: ScrollingFrame)
 	Panel.para(body, "Day 7, 14, 21 and 28 hold cosmetics, and day 28 adds 50 Glimmers. Each month brings new ones.")
 end
 
+local function buildJourney(body: ScrollingFrame)
+	local s = MetaState.state
+	if not s then
+		Panel.para(body, "Reading your Journey...")
+		return
+	end
+	local done = s.journey or {}
+	local n, total = Journey.counts(done)
+	Panel.para(
+		body,
+		`Your first steps, one at a time: {n} of {total} done. Each pays {Journey.STEP_EMBERS} Embers, and finishing all twelve pays a lantern and the title Wayfinder.`,
+		C.text
+	)
+	for _, step in Journey.STEPS do
+		if not step.ready then
+			continue
+		end
+		local isDone = done[step.id] == true
+		local card = Panel.card(body, if isDone then DONE else nil)
+		Ui.text(card, (if isDone then "Done: " else "") .. step.text, 17, if isDone then DONE else C.text, {
+			LayoutOrder = Panel.nextOrder(card),
+		})
+		if not isDone then
+			Panel.para(card, step.hint)
+		end
+	end
+	local later = total < #Journey.STEPS
+	if later then
+		Panel.para(body, "More steps join as new parts of the game arrive.")
+	end
+end
+
 function QuestsPanel.open(tab: number?)
 	local s = MetaState.state
 	Panel.open({
@@ -188,6 +233,7 @@ function QuestsPanel.open(tab: number?)
 			{ name = "Today", build = buildToday },
 			{ name = "This week", build = buildWeek },
 			{ name = "Calendar", build = buildCalendar },
+			{ name = "Journey", build = buildJourney },
 		},
 	})
 end

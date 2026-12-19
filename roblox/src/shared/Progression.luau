@@ -4,6 +4,7 @@
 -- and what it pays buys variety and status, never raw power (design doc).
 
 local Heat = require(script.Parent.Heat)
+local Mastery = require(script.Parent.Mastery)
 local Relics = require(script.Parent.Relics)
 
 export type Profile = {
@@ -50,6 +51,15 @@ export type Profile = {
 	-- Between climbs everything owned is cosmetic.
 	glimmers: number,
 	owned: { [string]: boolean },
+	-- The Ember Tree (learned node ids), saved builds, masteries, and the
+	-- elements a climb has been won with (keystones need one).
+	tree: { string },
+	builds: { { name: string, nodes: { string } } },
+	buildSlots: number,
+	mastery: { p: { [string]: number }, f: { [string]: number }, b: { [string]: number } },
+	elementWins: { [string]: boolean },
+	journey: { [string]: boolean },
+	journeyPaid: boolean,
 }
 
 export type RunSummary = {
@@ -70,7 +80,12 @@ export type Reward = { xp: number, embers: number, lines: { { label: string, xp:
 
 local Progression = {}
 
-Progression.PROFILE_VERSION = 3
+Progression.PROFILE_VERSION = 4
+Progression.MAX_LEVEL = 100 -- levels past this are Rekindled levels
+Progression.REKINDLED_XP = 25000
+Progression.BUILD_SLOTS = 3
+Progression.MAX_BUILD_SLOTS = 5
+Progression.BUILD_SLOT_EMBERS = 2000
 
 function Progression.newProfile(now: number): Profile
 	return {
@@ -111,6 +126,13 @@ function Progression.newProfile(now: number): Profile
 		settings = {},
 		glimmers = 0,
 		owned = {},
+		tree = {},
+		builds = {},
+		buildSlots = Progression.BUILD_SLOTS,
+		mastery = { p = {}, f = {}, b = {} },
+		elementWins = {},
+		journey = {},
+		journeyPaid = false,
 	}
 end
 
@@ -129,32 +151,79 @@ function Progression.migrate(data: any, now: number): Profile
 		data.discovered = {}
 	end
 	data.heatUnlocked = math.clamp(math.floor(data.heatUnlocked), 0, Heat.MAX)
+	data.buildSlots = math.clamp(math.floor(data.buildSlots), Progression.BUILD_SLOTS, Progression.MAX_BUILD_SLOTS)
+	local tree = {}
+	for _, id in data.tree do
+		if type(id) == "string" then
+			table.insert(tree, id)
+		end
+	end
+	data.tree = tree
+	local builds = {}
+	for _, b in data.builds do
+		if type(b) == "table" and type(b.name) == "string" and type(b.nodes) == "table" and #builds < Progression.MAX_BUILD_SLOTS then
+			table.insert(builds, b)
+		end
+	end
+	data.builds = builds
+	data.mastery = Mastery.clean(data.mastery)
 	data.version = Progression.PROFILE_VERSION
 	return data :: Profile
 end
 
--- XP to go from level n to n + 1.
+-- XP to go from level n to n + 1: 100 for level 2, 60 more for each
+-- level after, and a flat 25,000 for each Rekindled level past 100.
 function Progression.xpToNext(level: number): number
+	if level >= Progression.MAX_LEVEL then
+		return Progression.REKINDLED_XP
+	end
 	return 100 + 60 * (level - 1)
+end
+
+-- "Level 57", or "Level 100 · Rekindled 3".
+function Progression.levelText(level: number): string
+	if level > Progression.MAX_LEVEL then
+		return `Level {Progression.MAX_LEVEL} · Rekindled {level - Progression.MAX_LEVEL}`
+	end
+	return `Level {level}`
 end
 
 -- Level and progress into it, from total XP.
 function Progression.levelOf(xp: number): (number, number, number)
 	local level = 1
 	local left = xp
-	while left >= Progression.xpToNext(level) and level < 200 do
+	while left >= Progression.xpToNext(level) and level < 5000 do
 		left -= Progression.xpToNext(level)
 		level += 1
 	end
 	return level, left, Progression.xpToNext(level)
 end
 
+-- A title every five levels (and the early ones sooner).
 Progression.TITLES = {
 	[1] = "Captive Spark",
 	[3] = "Wick-Bearer",
 	[5] = "Lamplighter",
 	[8] = "Cellar Breaker",
 	[10] = "Keeper of Embers",
+	[15] = "Cistern Diver",
+	[20] = "Moss Walker",
+	[25] = "Candle Warden",
+	[30] = "Frostbound",
+	[35] = "Kiln Tender",
+	[40] = "Bellringer",
+	[45] = "Ember Sworn",
+	[50] = "Hearthkeeper",
+	[55] = "Lantern Saint",
+	[60] = "Oathbearer",
+	[65] = "Flame Unbowed",
+	[70] = "Ashwalker",
+	[75] = "Last Light's Friend",
+	[80] = "Tower Breaker",
+	[85] = "Kindler of Kings",
+	[90] = "The Undimmed",
+	[95] = "Eternal Wick",
+	[100] = "Rekindled",
 }
 
 -- The best title a level has earned.
@@ -168,6 +237,18 @@ function Progression.titleFor(level: number): string
 	return best
 end
 
+-- What each early level opens, so a new player meets one system at a time.
+Progression.GATES = {
+	{ level = 2, text = "the Ember Tree" },
+	{ level = 3, text = "the daily climb and daily quests" },
+	{ level = 5, text = "heat and weekly quests" },
+	{ level = 8, text = "saved builds and build codes" },
+	{ level = 15, text = "the Roots' second ring and the Kinship band" },
+	{ level = 40, text = "the Roots' third ring" },
+	{ level = 60, text = "the Oaths" },
+}
+Progression.BUILDS_LEVEL = 8
+
 -- What reaching a level unlocks: relics joining the pool, and titles.
 function Progression.unlocksAt(level: number): { string }
 	local lines = {}
@@ -178,6 +259,14 @@ function Progression.unlocksAt(level: number): { string }
 	end
 	if Progression.TITLES[level] and level > 1 then
 		table.insert(lines, `Title: {Progression.TITLES[level]}`)
+	end
+	if level >= 2 then
+		table.insert(lines, `Level {level}: +1 Ember Tree point`)
+	end
+	for _, gate in Progression.GATES do
+		if gate.level == level then
+			table.insert(lines, `Opened: {gate.text}`)
+		end
 	end
 	return lines
 end

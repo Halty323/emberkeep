@@ -24,9 +24,11 @@ local Heat = require(Shared.Heat)
 local Rng = require(Shared.Rng)
 
 local Profiles = require(script.Parent.Parent.Profiles)
+local Growth = require(script.Parent.Parent.Growth)
 local Retention = require(script.Parent.Parent.Retention)
 local Teleport = require(script.Parent.Parent.Teleport)
 local Actives = require(script.Parent.Actives)
+local TreePowers = require(script.Parent.TreePowers)
 local Altar = require(script.Parent.Altar)
 local Foes = require(script.Parent.Foes)
 local Hazards = require(script.Parent.Hazards)
@@ -208,6 +210,9 @@ local function sendMap(run, player: Player)
 		table.insert(rooms, { id = id, t = room.type, cells = cells })
 	end
 	local portals = {}
+	-- The Cartographer (Hearthwood) sees where secret rooms hide.
+	local climber = run.climbers[player]
+	local hints = climber ~= nil and climber.tree ~= nil and climber.tree.flags.cartographer == true
 	for id, portal in plan.portals do
 		local seam = run.world.seams[id]
 		table.insert(portals, {
@@ -219,6 +224,7 @@ local function sendMap(run, player: Player)
 			a = portal.a,
 			b = portal.b,
 			hidden = seam ~= nil and not seam.revealed,
+			hint = hints and seam ~= nil and not seam.revealed,
 		})
 	end
 	mapEvent:FireClient(player, {
@@ -252,6 +258,51 @@ local function announceTwist(run, player: Player)
 	end
 end
 
+-- Kinship nodes work while climbing with others, Lone Flame nodes alone.
+local function refreshPartySize(run)
+	for _, c in run.climbersList do
+		c.partySize = #run.climbersList
+		Party.rebuild(c)
+	end
+end
+
+-- A climber's Ember Tree joins their stats once their profile is in, and
+-- its starting kit is handed over once per climb.
+local function loadTree(run, climber)
+	task.spawn(function()
+		local data = Profiles.get(climber.player, 20)
+		if not data or active ~= run or not run.climbers[climber.player] then
+			return
+		end
+		climber.treeSet = Growth.forClimb(data)
+		Party.rebuild(climber)
+		local kit = climber.tree and climber.tree.kit or {}
+		if not climber.kitGiven and next(kit) then
+			climber.kitGiven = true
+			climber.keys += kit.keys or 0
+			climber.bombs += kit.bombs or 0
+			climber.coins += kit.coins or 0
+			climber.wards += kit.wards or 0
+			local parts = {}
+			for _, pair in { { "keys", "key" }, { "bombs", "bomb" }, { "coins", "coin" }, { "wards", "ward charm" } } do
+				local n = kit[pair[1]] or 0
+				if n > 0 then
+					table.insert(parts, `{n} {pair[2]}{if n == 1 then "" else "s"}`)
+				end
+			end
+			notify:FireClient(climber.player, {
+				title = "Starting kit",
+				line = `The Hearthwood packed you {table.concat(parts, ", ")}.`,
+				color = Color3.fromHex("f1cc8a"),
+				kind = "small",
+			})
+		end
+		Party.newRoom(climber) -- wards from the tree, at once
+		Party.publish(climber)
+		sendMap(run, climber.player)
+	end)
+end
+
 function RunDirector.addClimber(run, player: Player)
 	if run.climbers[player] then
 		return
@@ -272,8 +323,9 @@ function RunDirector.addClimber(run, player: Player)
 		end),
 	}
 	placeCharacter(run, climber)
-	Party.rebuild(climber)
+	refreshPartySize(run)
 	sendMap(run, player)
+	loadTree(run, climber)
 	-- Heat 5: the climb starts a half-heart short.
 	climber.hp = math.max(1, climber.hp - run.heatRules.startHearts)
 	Party.publish(climber)
@@ -324,6 +376,7 @@ function RunDirector.removeClimber(run, player: Player)
 		end
 	end
 	Party.clear(player)
+	refreshPartySize(run)
 	if run.phase == "play" and allDown(run) then
 		run.phase = "ending"
 		task.delay(1, function()
@@ -419,6 +472,10 @@ local function clearRoom(run, room)
 	run.activeRoom = nil
 	run.roomState[room.id] = "cleared"
 	run.roomsCleared += 1
+	-- For floor masteries: rooms cleared on each floor theme.
+	run.floorRooms = run.floorRooms or {}
+	local theme = run.world.floor.id
+	run.floorRooms[theme] = (run.floorRooms[theme] or 0) + 1
 	setRoomDoors(run, room, false)
 	Spells.clearAll(run)
 	Loot.roomCleared(run, room)
@@ -442,6 +499,8 @@ end
 function RunDirector.bossDefeated(run, _foe)
 	run.bossKilled = true
 	run.bossesKilled = (run.bossesKilled or 0) + 1
+	run.bossesBeaten = run.bossesBeaten or {}
+	table.insert(run.bossesBeaten, run.world.floor.id)
 	local boss = run.world.floor.boss
 	RunDirector.announce(run, `{boss.name} falls`, boss.defeated or "The way up opens.", Color3.fromHex("ffd27a"))
 end
@@ -485,6 +544,7 @@ local function buildRest(run, room)
 		end
 		rested[player] = true
 		Party.heal(climber, run.heatRules.restHeal)
+		TreePowers.rested(run, climber)
 		Spells.fx(run, { t = "ring", p = at, r = 8, c = Color3.fromHex("ffd27a") })
 		notify:FireClient(player, { title = "Rested", line = "The fire mends a heart.", color = Color3.fromHex("ffd27a"), kind = "small" })
 	end)
@@ -532,19 +592,23 @@ local function tickRekindle(run, dt: number)
 			continue
 		end
 		local root = Party.root(climber)
-		local helped = false
+		local helpers = {}
 		if root then
 			for _, other in run.climbersList do
 				local r = Party.root(other)
 				if other ~= climber and not other.downed and r and (r.Position - root.Position).Magnitude < Config.REKINDLE_RANGE then
-					helped = true
+					table.insert(helpers, other)
 				end
 			end
 		end
+		local helped = #helpers > 0
 		local before = climber.rekindle
-		climber.rekindle = math.clamp(climber.rekindle + (if helped then dt / Config.REKINDLE_SECONDS else -dt * 0.2), 0, 1)
+		-- Kinship nodes speed the best helper's hands.
+		local pace = TreePowers.rekindleSpeed(helpers)
+		climber.rekindle = math.clamp(climber.rekindle + (if helped then pace * dt / Config.REKINDLE_SECONDS else -dt * 0.2), 0, 1)
 		if climber.rekindle >= 1 then
 			Party.revive(climber)
+			TreePowers.rekindled(run, climber, helpers)
 			RunDirector.announce(run, `{climber.player.DisplayName} is rekindled`, "", Color3.fromHex("ffd27a"))
 			Spells.fx(run, { t = "ring", p = root and root.Position or Vector3.zero, r = 6, c = Color3.fromHex("ffd27a") })
 		elseif climber.rekindle ~= before then
@@ -749,6 +813,10 @@ function RunDirector.finish(run, won: boolean)
 			reactionsSeen = c.reactionsSeen or {},
 			combos = combos,
 			floors = run.floorIds or {},
+			element = if climber.book then climber.book.element else nil,
+			pattern = if climber.book then climber.book.pattern else nil,
+			floorRooms = run.floorRooms or {},
+			bossesBeaten = run.bossesBeaten or {},
 		}
 		local reward = Progression.reward(summary)
 		task.spawn(function()

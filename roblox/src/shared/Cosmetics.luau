@@ -58,6 +58,9 @@ Cosmetics.list = {
 	item("title_unbroken", "Unbroken", "title", "rare", "calendar", "Twelve weeks, and the flame never went out."),
 	item("familiar_finch", "Glass Finch", "familiar", "epic", "calendar", "A little bird of coloured glass."),
 	item("lantern_dawn", "Dawn Lantern", "lantern", "legendary", "calendar", "It burns the colour of first light."),
+	-- The Journey's reward.
+	item("lantern_journey", "Wayfarer's Lantern", "lantern", "rare", "journey", "A plain tin lantern that has seen every first step."),
+	item("title_wayfinder", "Wayfinder", "title", "rare", "journey", "For finishing the Journey."),
 	-- The welcome-back gift.
 	item("title_returned", "Returned", "title", "common", "welcome", "For finding the way back to the Hearth."),
 } :: { Cosmetic }

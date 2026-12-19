@@ -11,6 +11,7 @@ local Death = require(Shared.Death)
 local Forge = require(Shared.Forge)
 local Relics = require(Shared.Relics)
 local Stats = require(Shared.Stats)
+local Tree = require(Shared.Tree)
 local Net = require(Shared.Net)
 
 export type Summary = {
@@ -183,7 +184,12 @@ end
 -- Recomputes stats from relics and applies walk speed.
 function Party.rebuild(climber: Climber)
 	local oldMax = climber.stats.max_hp
-	climber.stats = Stats.fromRelics(climber.relics, Death.statChanges((climber :: any).curses))
+	-- The Ember Tree's layer: its book-element nodes follow the book carried,
+	-- and Kinship or Lone Flame nodes follow the party's size.
+	local c0 = climber :: any
+	local effects = Tree.effects(c0.treeSet or {}, if climber.book then climber.book.element else "", c0.partySize or 1)
+	c0.tree = effects
+	climber.stats = Stats.fromRelics(climber.relics, Death.statChanges(c0.curses), effects.stats)
 	if climber.stats.max_hp > oldMax then
 		climber.hp = math.min(climber.stats.max_hp, climber.hp + climber.stats.max_hp - oldMax)
 	end

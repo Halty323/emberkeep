@@ -12,6 +12,7 @@ local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Config = require(Shared.Config)
 
 local Party = require(script.Parent.Party)
+local TreePowers = require(script.Parent.TreePowers)
 
 local Powers = {}
 
@@ -180,12 +181,18 @@ function Powers.beforeHit(_run, climber, foe, stats)
 			forcedCrit = true
 		end
 	end
-	return scale, forcedCrit, climber.powerCrit or 0
+	-- The Ember Tree's conditions (burning, chilled, poisoned foes; Dusk;
+	-- the Tempered Lens, which never crits).
+	local treeScale, treeForced, treeCrit = TreePowers.beforeHit(_run, climber, foe)
+	scale *= treeScale
+	forcedCrit = if treeCrit <= -10 then false else (forcedCrit or treeForced)
+	return scale, forcedCrit, (climber.powerCrit or 0) + treeCrit
 end
 
 -- After a spell strikes: lightning from above, a prism's ray, a pearl's
 -- pull, a lucky leap, the moon's mercy, and the element's resonance.
 function Powers.afterHit(run, climber, foe, damage: number, stats, at: Vector3, crit: boolean, elements)
+	TreePowers.afterHit(run, climber, foe, damage, crit)
 	local Spells = run.Spells
 	local Foes = run.Foes
 	local now = os.clock()
@@ -366,6 +373,7 @@ function Powers.onKill(run, climber, foe)
 	if climber.pairings.last_stand and climber.hp <= climber.stats.max_hp / 2 then
 		Party.heal(climber, 0.5)
 	end
+	TreePowers.onKill(run, climber, foe)
 end
 
 -- Dashing -----------------------------------------------------------------------
@@ -377,6 +385,7 @@ function Powers.onDash(run, climber, dir: Vector3)
 	if not root then
 		return
 	end
+	TreePowers.onDash(run, climber, root)
 	dir = flat(dir)
 	-- Snowglobe and Comet Heart: a ring of icy sparks.
 	if (stats.dash_nova or 0) > 0 then
@@ -460,6 +469,7 @@ end
 -- Rooms and coins ---------------------------------------------------------------
 
 function Powers.onRoomCleared(_run, climber)
+	TreePowers.onRoomCleared(_run, climber)
 	local stats = climber.stats
 	climber.roomsCleared = (climber.roomsCleared or 0) + 1
 	if (stats.heal_each_room or 0) > 0 then

@@ -191,12 +191,26 @@ function Loot.offerRelics(run, climber, key: string, count: number, boost: numbe
 			table.insert(pool, relic)
 		end
 	end
+	-- Attunement (Ember Tree): an element's relics turn up 25% more often,
+	-- except in the daily climb, where everyone must see the same rolls.
+	local attuned: { [string]: boolean } = {}
+	if not run.daily and climber.tree then
+		for element in climber.tree.attune do
+			local entry = Relics.resonance[element]
+			for _, id in (entry and entry.relics) or {} do
+				attuned[id] = true
+			end
+		end
+	end
 	local picks = {}
 	for _ = 1, count do
 		local relic = rng:weighted(pool, function(r)
 			local w = Relics.RARITY_WEIGHT[r.rarity] or 1
 			if r.rarity == "rare" or r.rarity == "mythic" then
 				w *= boost
+			end
+			if attuned[r.id] then
+				w *= 1.25
 			end
 			return w
 		end)
@@ -271,7 +285,9 @@ function Loot.reliquary(run, position: Vector3, count: number, boost: number, ke
 			notify:FireClient(player, { title = "You took your relic here", line = "", color = Color3.fromHex("d8c8a8"), kind = "small" })
 			return
 		end
-		local ids = Loot.offerRelics(run, climber, key, count, boost)
+		-- Treasure Sense (Ember Tree): one more relic to choose from.
+		local extra = if climber.tree and climber.tree.flags.treasure_sense then 1 else 0
+		local ids = Loot.offerRelics(run, climber, key, count + extra, boost)
 		if #ids == 0 then
 			return
 		end
@@ -345,14 +361,16 @@ function Loot.shop(run, room)
 				notify:FireClient(player, { title = "Your hearts are full", line = "", color = Color3.fromHex("d8c8a8"), kind = "small" })
 				return
 			end
-			if climber.coins < price then
+			-- The Haggler (Ember Tree) pays 10% less.
+			local cost = if climber.tree and climber.tree.flags.haggler then math.floor(price * 0.9 + 0.5) else price
+			if climber.coins < cost then
 				notify:FireClient(
 					player,
-					{ title = "Not enough coins", line = `{price} needed`, color = Color3.fromHex("e0a18b"), kind = "small" }
+					{ title = "Not enough coins", line = `{cost} needed`, color = Color3.fromHex("e0a18b"), kind = "small" }
 				)
 				return
 			end
-			climber.coins -= price
+			climber.coins -= cost
 			climber.takenHere[key] = true
 			markTaken(prompt, climber)
 			if isHeart then
