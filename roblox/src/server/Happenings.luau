@@ -2,6 +2,8 @@
 -- The Hearth's hourly happenings (Shared/Wardrobe keeps the clock):
 --   on the hour     the Ember Shower: embers fall around the bonfire for two
 --                   minutes, and each one caught pays a few Embers;
+--   Friday 18:00    Weekend Kindling begins (Shared/Calendar), with a word
+--                   to everyone here;
 --   at half past    the Wandering Pedlar's cart stays ten minutes, with three
 --                   cosmetic offers, the same for everyone.
 -- The server picks where each ember lands and checks every catch; clients
@@ -12,6 +14,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Calendar = require(Shared.Calendar)
 local Config = require(Shared.Config)
 local Net = require(Shared.Net)
 local Wardrobe = require(Shared.Wardrobe)
@@ -178,7 +181,18 @@ function Happenings.start(built: Hearth.Built)
 		caught[player] = nil
 	end)
 	task.spawn(function()
+		local kindling = Calendar.kindling(os.time()).on
 		while true do
+			local lit = Calendar.kindling(os.time()).on
+			if lit and not kindling then
+				tellAll(
+					"Weekend Kindling",
+					"Every climb pays half again as much XP, and twice the holiday tokens, until it burns down.",
+					Calendar.KINDLING_COLOR,
+					"banner"
+				)
+			end
+			kindling = lit
 			local clock = Wardrobe.clock(os.time())
 			if clock.shower and not showering then
 				startShower()

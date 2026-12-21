@@ -630,7 +630,7 @@ function Foes.applyStatus(run, foe, stats, climber)
 	local now = os.clock()
 	local damage = if climber then climber.stats.damage else 1
 	if (stats.burn or 0) > 0 then
-		foe.burnUntil = now + (stats.burnTime or 3)
+		foe.burnUntil = now + (stats.burnTime or 3) * run.rules.burnTime
 		foe.burnPower = math.max(foe.burnPower, stats.burn * 1.8 * damage)
 		foe.dotOwner = climber or foe.dotOwner
 		if not foe.fire and foe.body then
@@ -704,7 +704,7 @@ function Foes.damage(run, foe, amount: number, info): number
 	local scale = if foe.spec.damageScale then foe.spec.damageScale(run, foe, info) else 1
 	local dealt = amount * scale
 	if exposed(run, foe) then
-		dealt *= Config.EXPOSED_DAMAGE
+		dealt *= Config.EXPOSED_DAMAGE * run.rules.exposed
 	end
 	if foe.brittleUntil > now then
 		dealt *= 1.4

@@ -151,7 +151,14 @@ function Hazards.layRoom(run, room)
 	local rng = Rng.derive("hazards", run.seed, run.floorNumber, room.id)
 	local floor = run.world.floor
 	local fight = room.plan.type == "combat" or room.plan.type == "boss"
-	for _, layer in { floor.hazard, run.world.plan.twist } do
+	local layers = { floor.hazard, run.world.plan.twist or "" }
+	-- A climb's twists lay their own, on every floor or on some.
+	for _, layer in run.rules.layers do
+		if not table.find(layers, layer.patch) and (not layer.floors or table.find(layer.floors, floor.id)) then
+			table.insert(layers, layer.patch)
+		end
+	end
+	for _, layer in layers do
 		local spec = PATCHES[layer]
 		if spec and run.residue then
 			layPatches(run, room, spec, rng)

@@ -10,6 +10,7 @@
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Cosmetics = require(Shared.Cosmetics)
+local Holidays = require(Shared.Holidays)
 local Net = require(Shared.Net)
 local Progression = require(Shared.Progression)
 local Wardrobe = require(Shared.Wardrobe)
@@ -125,6 +126,7 @@ end
 local EARN = {
 	embers = "Climbs, quests and the Ember Shower all pay Embers.",
 	marks = "Your guild's weekly contract pays Marks.",
+	tokens = "Every climb finds some while the holiday is on, and its quests pay more.",
 }
 
 -- Buys from the Ember shop, the Pedlar or the Valor shop, at today's (or
@@ -144,9 +146,11 @@ function Satchel.buy(player: Player, data: Progression.Profile, where: string, i
 		tell(player, "Not for sale now", if where == "pedlar" then "The Pedlar has moved on." else "The shop has changed its stock.", SOFT)
 		return false
 	end
-	local purse = data :: any
+	local holiday = Holidays.defOf(data.holiday.run)
+	local money = if where == "holiday" and holiday then holiday.tokens else currency.name
+	local purse = (if where == "holiday" then data.holiday else data) :: any
 	if purse[currency.field] < price then
-		tell(player, `Not enough {currency.name}`, `{c.name} costs {price}. {EARN[currency.field]}`, SOFT)
+		tell(player, `Not enough {money}`, `{c.name} costs {price}. {EARN[currency.field]}`, SOFT)
 		return false
 	end
 	purse[currency.field] -= price
@@ -161,7 +165,7 @@ function Satchel.buy(player: Player, data: Progression.Profile, where: string, i
 	tell(
 		player,
 		`{c.name} is yours`,
-		`{Cosmetics.kindText(c)}, for {price} {currency.name}.{if worn then " You're wearing it now." else " Wear it from the Satchel."}`,
+		`{Cosmetics.kindText(c)}, for {price} {money}.{if worn then " You're wearing it now." else " Wear it from the Satchel."}`,
 		Cosmetics.RARITY_COLOR[c.rarity],
 		"banner"
 	)

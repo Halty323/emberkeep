@@ -8,6 +8,7 @@ local Daily = require(Shared.Daily)
 local Journey = require(Shared.Journey)
 local Login = require(Shared.Login)
 local Quests = require(Shared.Quests)
+local Season = require(Shared.Season)
 
 local MetaState = require(script.Parent.Parent.MetaState)
 local Ui = require(script.Parent.Parent.Ui)
@@ -26,14 +27,20 @@ local function questCard(body: ScrollingFrame, quest, index: number, weekly: boo
 	end
 	local card = Panel.card(body, if quest.done then DONE else nil)
 	local top = Panel.row(card, 24)
-	Ui.text(top, Quests.text(quest), 18, if quest.done then DONE else C.text, { Size = UDim2.new(1, -170, 1, 0) })
-	Ui.text(top, `+{def.xp} XP · +{def.embers} Embers`, 15, C.gold, {
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.fromScale(1, 0),
-		Size = UDim2.fromOffset(170, 24),
-		TextXAlignment = Enum.TextXAlignment.Right,
-		Font = Ui.bodyFont,
-	})
+	Ui.text(top, Quests.text(quest), 18, if quest.done then DONE else C.text, { Size = UDim2.new(1, -260, 1, 0) })
+	Ui.text(
+		top,
+		`+{def.xp} XP · +{def.embers} Embers · +{if weekly then Season.WEEKLY_LIGHT else Season.DAILY_LIGHT} Light`,
+		15,
+		C.gold,
+		{
+			AnchorPoint = Vector2.new(1, 0),
+			Position = UDim2.fromScale(1, 0),
+			Size = UDim2.fromOffset(255, 24),
+			TextXAlignment = Enum.TextXAlignment.Right,
+			Font = Ui.bodyFont,
+		}
+	)
 	Panel.bar(card, quest.progress / math.max(1, quest.need), if quest.done then DONE else C.gold)
 	local bottom = Panel.row(card, 30)
 	Ui.text(bottom, if quest.done then "Done" else `{quest.progress} / {quest.need}`, 15, C.muted, {

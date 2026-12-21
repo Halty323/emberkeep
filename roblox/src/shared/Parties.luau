@@ -13,7 +13,6 @@
 local Climbs = require(script.Parent.Climbs)
 local Config = require(script.Parent.Config)
 local Heat = require(script.Parent.Heat)
-local Quests = require(script.Parent.Quests)
 
 export type Party = {
 	code: string,
@@ -259,11 +258,10 @@ end
 
 -- Why members of these levels cannot start this climb, or nil.
 function Parties.blocked(mode: string, levels: { number }): string?
-	if mode == "daily" then
-		for _, level in levels do
-			if level < Quests.DAILY_LEVEL then
-				return `The daily climb opens at level {Quests.DAILY_LEVEL} for each of you.`
-			end
+	local need = Climbs.requiredLevel(mode)
+	for _, level in levels do
+		if level < need then
+			return `The {Climbs.mode(mode).name} opens at level {need} for each of you.`
 		end
 	end
 	return nil
@@ -298,8 +296,8 @@ export type ClimbInfo = { mode: string, floor: number, last: number, count: numb
 function Parties.canAsk(climb: ClimbInfo): (boolean, string?)
 	if climb.mode == "yard" then
 		return false, "They are in the Training Yard."
-	elseif climb.mode == "daily" then
-		return false, "Nobody can join a daily climb once it starts."
+	elseif Climbs.mode(climb.mode).seeded then
+		return false, `Nobody can join a {Climbs.mode(climb.mode).name} once it starts.`
 	elseif climb.count >= Config.MAX_PARTY then
 		return false, "Their climb is full."
 	elseif climb.floor >= climb.last then

@@ -16,11 +16,13 @@ local RunService = game:GetService("RunService")
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Config = require(Shared.Config)
 local Daily = require(Shared.Daily)
+local Leagues = require(Shared.Leagues)
 local Net = require(Shared.Net)
 local Progression = require(Shared.Progression)
 local Tree = require(Shared.Tree)
 
 local Growth = require(script.Parent.Growth)
+local LiveOps = require(script.Parent.LiveOps)
 local Retention = require(script.Parent.Retention)
 local Satchel = require(script.Parent.Satchel)
 
@@ -284,6 +286,7 @@ local function onPlayerAdded(player: Player)
 			data.elementWins[element] = true
 		end
 	end
+	LiveOps.ready(5) -- what the owner has on now, before a holiday is opened or closed
 	local changed = Retention.loaded(player, data, os.time())
 	changed = Satchel.levelGifts(player, data, true) or changed
 	if next(data.equipped) and not data.journey.cosmetic then
@@ -293,6 +296,18 @@ local function onPlayerAdded(player: Player)
 	end
 	entries[player] = { data = data, persistent = persistent, dirty = changed, released = false }
 	publish(player, data)
+end
+
+-- A new day, or something the owner switched on: everyone here gets what it
+-- brings without rejoining.
+function Profiles.refreshAll()
+	local now = os.time()
+	for player, entry in entries do
+		if Retention.loaded(player, entry.data, now) then
+			entry.dirty = true
+		end
+		publish(player, entry.data)
+	end
 end
 
 -- A setting the player changed, kept with their profile.
@@ -361,8 +376,17 @@ local function onMeta(player: Player, message: any)
 			publish(player, data)
 		end
 	elseif message.op == "board" then
-		local rows = Retention.board(Daily.seedOf(Daily.dayOf(now)))
-		metaEvent:FireClient(player, { op = "board", day = Daily.dayOf(now), rows = rows })
+		local which = if message.which == "gauntlet" or message.which == "heat" then message.which else "daily"
+		local own = Leagues.of((Progression.levelOf(data.xp))).id
+		local league = if type(message.league) == "string" and Leagues.byId[message.league] then message.league else own
+		local rows = Retention.board(which, league, now)
+		metaEvent:FireClient(player, { op = "board", which = which, league = league, day = Daily.dayOf(now), rows = rows })
+	elseif message.op == "pass" then
+		if Retention.collectPass(player, data) then
+			entry.dirty = true
+			publish(player, data)
+			task.spawn(saveData, player, entry, false)
+		end
 	elseif message.op == "state" then
 		metaEvent:FireClient(player, Retention.state(data, now))
 	elseif message.op == "abandon" and player:GetAttribute("InRun") ~= true then
@@ -480,15 +504,11 @@ function Profiles.start()
 			local now = os.time()
 			if Daily.dayOf(now) ~= day then
 				day = Daily.dayOf(now)
-				for player, entry in entries do
-					if Retention.loaded(player, entry.data, now) then
-						entry.dirty = true
-					end
-					publish(player, entry.data)
-				end
+				Profiles.refreshAll()
 			end
 		end
 	end)
+	LiveOps.onChange(Profiles.refreshAll)
 	Players.PlayerAdded:Connect(onPlayerAdded)
 	for _, player in Players:GetPlayers() do
 		task.spawn(onPlayerAdded, player)

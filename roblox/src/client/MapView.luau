@@ -12,11 +12,14 @@ local ContextActionService = game:GetService("ContextActionService")
 local Players = game:GetService("Players")
 local GuiService = game:GetService("GuiService")
 local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local StarterGui = game:GetService("StarterGui")
 local UserInputService = game:GetService("UserInputService")
 
-local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Floors = require(Shared.Floors)
 local Net = require(Shared.Net)
+local Twists = require(Shared.Twists)
 
 local Ui = require(script.Parent.Ui)
 
@@ -47,6 +50,7 @@ local miniContent: Frame
 local full: Frame
 local fullContent: Frame
 local fullLine: TextLabel
+local twistLine: TextLabel
 
 local function ownerAt(x: number, z: number): string?
 	return floor and floor.owners[`{x},{z}`]
@@ -190,7 +194,26 @@ local function update()
 	end
 end
 
+-- What bends the rules here: the floor's own twist, then the climb's.
+local function twistNames(): string
+	local runState = ReplicatedStorage:FindFirstChild("RunState")
+	local names = {}
+	if runState then
+		local own = Floors.twistById[runState:GetAttribute("Twist") or ""]
+		if own then
+			table.insert(names, own.name)
+		end
+		for id in string.gmatch(runState:GetAttribute("ClimbTwists") or "", "[^,]+") do
+			if Twists.byId[id] then
+				table.insert(names, `{Twists.byId[id].name}: {Twists.byId[id].line}`)
+			end
+		end
+	end
+	return table.concat(names, "  ·  ")
+end
+
 function MapView.drawFull()
+	twistLine.Text = twistNames()
 	local w, h = 0, 0
 	local minX, minZ, maxX, maxZ = math.huge, math.huge, -math.huge, -math.huge
 	for _, room in floor.rooms do
@@ -200,7 +223,7 @@ function MapView.drawFull()
 		end
 	end
 	w, h = maxX - minX + 1, maxZ - minZ + 1
-	local px = math.floor(math.min(560 / w, 380 / h, 56))
+	local px = math.floor(math.min(560 / w, 356 / h, 56))
 	fullContent.Size = UDim2.fromOffset(w * px, h * px)
 	local at = draw(fullContent, px)
 	local here = standing()
@@ -296,9 +319,16 @@ local function build()
 		Size = UDim2.new(1, -140, 0, 32),
 		Font = Ui.headFont,
 	})
+	twistLine = Ui.text(full, "", 14, Twists.COLOR, {
+		Position = UDim2.fromOffset(20, 48),
+		Size = UDim2.new(1, -40, 0, 34), -- the Gauntlet's three take two lines
+		TextWrapped = true,
+		TextYAlignment = Enum.TextYAlignment.Top,
+		Font = Ui.bodyFont,
+	})
 	fullContent = Ui.frame(full, {
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.new(0.5, 0, 0.5, 6),
+		Position = UDim2.new(0.5, 0, 0.5, 18),
 		BackgroundTransparency = 1,
 	})
 	fullLine = Ui.text(full, "", 14, Ui.colors.muted, {

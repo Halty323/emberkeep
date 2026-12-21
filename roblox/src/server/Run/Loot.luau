@@ -50,7 +50,7 @@ function Loot.drop(run, climber, kind: string, position: Vector3, amount: number
 end
 
 local function coinBonus(run, climber): number
-	return climber.stats.coin_bonus + (if run.world.plan.twist == "gilded" then 0.6 else 0)
+	return climber.stats.coin_bonus + (if run.world.plan.twist == "gilded" then 0.6 else 0) + run.rules.coins
 end
 
 -- Rolls a table for each climber and scatters what it gives.
@@ -194,9 +194,9 @@ function Loot.offerRelics(run, climber, key: string, count: number, boost: numbe
 		end
 	end
 	-- Attunement (Ember Tree): an element's relics turn up 25% more often,
-	-- except in the daily climb, where everyone must see the same rolls.
+	-- except on a seeded tower, where everyone must see the same rolls.
 	local attuned: { [string]: boolean } = {}
-	if not run.daily and climber.tree then
+	if not run.mode.seeded and climber.tree then
 		for element in climber.tree.attune do
 			local entry = Relics.resonance[element]
 			for _, id in (entry and entry.relics) or {} do

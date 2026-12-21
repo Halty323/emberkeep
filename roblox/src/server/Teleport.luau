@@ -8,8 +8,10 @@ local Players = game:GetService("Players")
 local TeleportService = game:GetService("TeleportService")
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local Heat = require(Shared.Heat)
 local Net = require(Shared.Net)
 local Parties = require(Shared.Parties)
+local Twists = require(Shared.Twists)
 
 local Links = require(script.Parent.Links)
 
@@ -26,8 +28,9 @@ export type RunTicket = {
 	kind: string,
 	heat: number,
 	daily: boolean,
-	mode: string, -- climb, quick or daily (Shared/Climbs)
+	mode: string, -- Shared/Climbs.MODES
 	gentle: boolean,
+	twists: { string }, -- the climb's twists (Shared/Twists)
 	resume: boolean, -- picking up a saved solo climb
 	floor: number, -- the floor it starts on
 	server: string, -- the reserved server's id, for friends who join later
@@ -40,6 +43,7 @@ export type Options = {
 	daily: boolean,
 	mode: string?,
 	gentle: boolean?,
+	twists: { string }?,
 	resume: boolean?,
 	floor: number?,
 	home: Home?, -- a climb passes on the Hearth it came from
@@ -107,6 +111,7 @@ function Teleport.toNewRun(players: { Player }, seed: number, opts: Options): bo
 			daily = opts.daily,
 			mode = opts.mode or (if opts.daily then "daily" else "climb"),
 			gentle = opts.gentle == true,
+			twists = opts.twists or {},
 			resume = opts.resume == true,
 			floor = opts.floor or 1,
 			server = server,
@@ -287,7 +292,7 @@ function Teleport.ticketOf(player: Player): RunTicket?
 	if type(ticket.home) == "table" and type(ticket.home.job) == "string" then
 		home = { job = ticket.home.job, vip = if type(ticket.home.vip) == "string" then ticket.home.vip else "" }
 	end
-	local heat = if type(ticket.heat) == "number" then math.clamp(math.floor(ticket.heat), 0, 10) else 0
+	local heat = if type(ticket.heat) == "number" then math.clamp(math.floor(ticket.heat), 0, Heat.MAX) else 0
 	local mode = if type(ticket.mode) == "string" then ticket.mode else (if ticket.daily == true then "daily" else "climb")
 	local floor = if type(ticket.floor) == "number" and ticket.floor == ticket.floor then math.clamp(math.floor(ticket.floor), 1, 5) else 1
 	return {
@@ -298,6 +303,7 @@ function Teleport.ticketOf(player: Player): RunTicket?
 		daily = ticket.daily == true,
 		mode = mode,
 		gentle = ticket.gentle == true,
+		twists = Twists.clean(ticket.twists),
 		resume = ticket.resume == true,
 		floor = floor,
 		server = if type(ticket.server) == "string" then ticket.server else "",

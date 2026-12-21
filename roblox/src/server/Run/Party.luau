@@ -49,6 +49,7 @@ export type Climber = {
 	footing: number?, -- how much the floor underfoot drags (1 is none)
 	spectating: boolean?,
 	kindleCooling: number?, -- a draughty floor cools kindle faster
+	pace: number?, -- the climb's twists make everyone quicker or slower
 	lastHarm: string?,
 	keys: number,
 	bombs: number,
@@ -206,7 +207,9 @@ function Party.rebuild(climber: Climber)
 	local humanoid = Party.humanoid(climber)
 	if humanoid then
 		local footing = climber.footing or 1
-		humanoid.WalkSpeed = if climber.downed then Config.WALK_SPEED * 0.8 else Config.WALK_SPEED * climber.stats.speed * footing
+		humanoid.WalkSpeed = if climber.downed
+			then Config.WALK_SPEED * 0.8
+			else Config.WALK_SPEED * climber.stats.speed * footing * (climber.pace or 1)
 	end
 	Party.publish(climber)
 end

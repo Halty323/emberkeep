@@ -9,6 +9,7 @@
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 
+local Events = require(script.Parent.Events)
 local Growth = require(script.Parent.Growth)
 local GuildChat = require(script.Parent.GuildChat)
 local GuildHall = require(script.Parent.GuildHall)
@@ -21,11 +22,13 @@ local Social = require(script.Parent.Social)
 local Teleport = require(script.Parent.Teleport)
 
 Players.CharacterAutoLoads = true
+Events.start()
 Profiles.start()
 Looks.start()
 Links.start()
 GuildHall.start({ get = Profiles.get, update = Profiles.update, journey = Growth.journey })
 GuildChat.start()
+Events.follow({ get = Profiles.get, update = Profiles.update }, not Teleport.isRunServer())
 
 if Teleport.isRunServer() then
 	RunDirector.bindRemotes(nil)
@@ -43,6 +46,7 @@ elseif RunService:IsStudio() then
 			daily = opts.daily,
 			mode = opts.mode,
 			gentle = opts.gentle,
+			twists = opts.twists,
 			resume = opts.resume,
 			floor = opts.floor,
 		})

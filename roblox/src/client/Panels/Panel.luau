@@ -75,7 +75,7 @@ end
 -- The body's size on the canvas, for screens that lay out by hand.
 function Panel.bodySize(): Vector2
 	local many = open ~= nil and #open.tabs > 1
-	return Vector2.new(WIDTH - 36 - 12, HEIGHT - (if many then 110 else 74))
+	return Vector2.new(WIDTH - 36 - 14, HEIGHT - (if many then 112 else 76))
 end
 
 -- Next layout slot in a list, so builders need not count.
@@ -362,6 +362,8 @@ function Panel.start()
 	b.Parent = frame
 	local pad = Instance.new("UIPadding")
 	pad.PaddingRight = UDim.new(0, 12)
+	pad.PaddingLeft = UDim.new(0, 2) -- or the frame cuts off the cards' edges
+	pad.PaddingTop = UDim.new(0, 2)
 	pad.Parent = b
 	Ui.list(b, Enum.FillDirection.Vertical, 8)
 	body = b

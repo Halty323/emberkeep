@@ -25,7 +25,12 @@ Journey.STEPS = {
 	{ id = "build", text = "Save a build", hint = "Tree, then Builds (level 8).", ready = true },
 	{ id = "weekly", text = "Finish a weekly quest", hint = "Quests, then This week (level 5).", ready = true },
 	{ id = "guild", text = "Join or found a guild", hint = "Open Guild on the bar.", ready = true },
-	{ id = "gauntlet", text = "Finish the weekly Gauntlet", hint = "Events.", ready = false },
+	{
+		id = "gauntlet",
+		text = "Finish a floor of the Weekly Gauntlet",
+		hint = "The red pad, from level 10. Events shows this week's twists.",
+		ready = true,
+	},
 	{ id = "level20", text = "Reach level 20", hint = "Every climb pays XP, win or lose.", ready = true },
 } :: { Step }
 

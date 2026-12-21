@@ -7,7 +7,9 @@
 --   on the hour     the Ember Shower, 2 minutes
 --   at half past    the Wandering Pedlar, 10 minutes
 
+local Calendar = require(script.Parent.Calendar)
 local Cosmetics = require(script.Parent.Cosmetics)
+local Holidays = require(script.Parent.Holidays)
 local Rng = require(script.Parent.Rng)
 
 export type Equipped = { [string]: string }
@@ -236,6 +238,7 @@ Wardrobe.CURRENCY = {
 	shop = { field = "embers", name = "Embers" },
 	pedlar = { field = "embers", name = "Embers" },
 	valor = { field = "marks", name = "Marks" },
+	holiday = { field = "tokens", name = "tokens" }, -- kept in the holiday's own record
 }
 
 -- Whether an offer is on sale right now, and its price in that shop's
@@ -244,6 +247,9 @@ function Wardrobe.priceNow(where: string, id: string, now: number): number?
 	if where == "valor" then
 		local c = Cosmetics.byId[id]
 		return if c and c.source == "valor" then c.marks else nil
+	elseif where == "holiday" then
+		local holiday = Calendar.holiday(now)
+		return if holiday then Holidays.price(holiday.def, id) else nil
 	elseif where == "shop" then
 		for _, offer in Wardrobe.shopFor(now // 86400) do
 			if offer.id == id then

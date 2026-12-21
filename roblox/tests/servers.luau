@@ -5,17 +5,20 @@
 -- Parties, invites between servers and joining a climb in progress only
 -- happen across published servers, so Studio cannot show them. This loads
 -- the real server modules (Social, Links, Teleport, Prompts, Friends,
--- GuildHall, Run/Guests) once per pretend server. Only Roblox's own services are
--- stand-ins: teleports really move a player from one server to another,
+-- GuildHall, Boards, LiveOps, Retention, Run/Guests and more) once per
+-- pretend server. Only Roblox's own services are stand-ins: teleports really move a player from one server to another,
 -- and DataStores, MemoryStore and MessagingService are shared between them.
 
 local fs = require("@lune/fs")
 local luau = require("@lune/luau")
 local process = require("@lune/process")
 local roblox = require("@lune/roblox")
+local serde = require("@lune/serde")
 local task = require("@lune/task")
 
 local PLACE = 1
+local OWNER = 9000
+local clock = 0 -- seconds added to every server's clock
 
 -- What every server shares ---------------------------------------------------------
 
@@ -25,6 +28,30 @@ local stores: { [string]: { [string]: any } } = {}
 local topics: { [string]: { (any) -> () } } = {}
 local friendships: { [string]: boolean } = {}
 local guids = 0
+-- What Roblox's web API holds: who opted in, and the notifications waiting.
+local web: any = {}
+local function newWeb()
+	web = { secret = nil, optedIn = {}, waiting = {}, sent = 0 }
+	function web.answer(request)
+		if string.find(request.Url, "notification-opt-in", 1, true) then
+			local id = tonumber(string.match(request.Url, "user=users%%2F(%d+)"))
+			return { Success = true, StatusCode = 200, Body = serde.encode("json", { isOptedIn = web.optedIn[id] == true }) }
+		end
+		local cancel = string.match(request.Url, "/cloud/v2/notifications/(.+):cancel$")
+		if cancel then
+			assert(request.Method == "POST")
+			local had = web.waiting[cancel] ~= nil
+			web.waiting[cancel] = nil
+			return { Success = had, StatusCode = if had then 200 else 400, Body = "{}" }
+		end
+		local id = tonumber(string.match(request.Url, "/cloud/v2/users/(%d+)/notifications$"))
+		assert(id and request.Method == "POST", request.Url)
+		web.sent += 1
+		web.waiting[`n{web.sent}`] = { user = id, body = serde.decode("json", request.Body) }
+		return { Success = true, StatusCode = 200, Body = serde.encode("json", { id = `n{web.sent}` }) }
+	end
+end
+newWeb()
 local saved: { [string]: { [string]: any } } = {} -- DataStores by name
 local readDelay = 0 -- seconds between a read and its answer
 local storesDown: string? = nil -- "all", or the start of the keys that fail to write
@@ -110,11 +137,18 @@ local function dataStore(name: string)
 			end
 			return copy(value)
 		end,
+		IncrementAsync = function(_, key, by)
+			reach(key, true)
+			assert(by == math.floor(by), "IncrementAsync takes a whole number")
+			data[key] = (data[key] or 0) + by
+			return data[key]
+		end,
 		RemoveAsync = function(_, key)
 			reach(key)
 			data[key] = nil
 		end,
 		GetSortedAsync = function(_, ascending, limit)
+			assert(limit <= 100, "a page holds 100 at most")
 			reach("")
 			local rows = {}
 			for key, value in data do
@@ -123,9 +157,16 @@ local function dataStore(name: string)
 			table.sort(rows, function(a, b)
 				return if ascending then a.value < b.value else a.value > b.value
 			end)
+			local page = 0
 			return {
+				IsFinished = (page + 1) * limit >= #rows,
 				GetCurrentPage = function()
-					return table.move(rows, 1, math.min(limit, #rows), 1, {})
+					return table.move(rows, page * limit + 1, math.min((page + 1) * limit, #rows), 1, {})
+				end,
+				AdvanceToNextPageAsync = function(self)
+					assert(not self.IsFinished, "no pages left")
+					page += 1
+					self.IsFinished = (page + 1) * limit >= #rows
 				end,
 			}
 		end,
@@ -177,7 +218,7 @@ end
 -- One server ---------------------------------------------------------------------------
 
 local function newServer(job: string, privateId: string?, ownerId: number?)
-	local server = { job = job, players = {}, events = {}, full = false }
+	local server = { job = job, players = {}, events = {}, attributes = {}, full = false }
 	local added, removing, failed = signal(), signal(), signal()
 
 	local players = { PlayerAdded = added, PlayerRemoving = removing }
@@ -223,6 +264,23 @@ local function newServer(job: string, privateId: string?, ownerId: number?)
 				guids += 1
 				return `guid-{guids}`
 			end,
+			JSONEncode = function(_, value)
+				return serde.encode("json", value)
+			end,
+			JSONDecode = function(_, text)
+				return serde.decode("json", text)
+			end,
+			UrlEncode = function(_, text)
+				return (string.gsub(text, "/", "%%2F"))
+			end,
+			GetSecret = function(_, name)
+				assert(web.secret == name, "no such secret")
+				return "the-key"
+			end,
+			RequestAsync = function(_, request)
+				assert(request.Headers["x-api-key"] == "the-key", "every request carries the key")
+				return web.answer(request)
+			end,
 		},
 		MemoryStoreService = {
 			GetHashMap = function(_, name)
@@ -251,6 +309,8 @@ local function newServer(job: string, privateId: string?, ownerId: number?)
 				return dataStore(name)
 			end,
 		},
+		BadgeService = {},
+		GroupService = {},
 		TextService = {
 			FilterStringAsync = function(_, text, from)
 				assert(players:GetPlayerByUserId(from), "the author must be on this server")
@@ -286,6 +346,9 @@ local function newServer(job: string, privateId: string?, ownerId: number?)
 		ReplicatedStorage = {
 			WaitForChild = function(_, name)
 				return if name == "Shared" then shared else runState
+			end,
+			SetAttribute = function(_, key, value)
+				server.attributes[key] = value
 			end,
 		},
 	}
@@ -334,7 +397,23 @@ local function newServer(job: string, privateId: string?, ownerId: number?)
 	local loaded = {}
 	local serverFolder = {}
 	local runFolder = { Parent = serverFolder }
-	for _, name in { "Social", "Links", "Teleport", "Prompts", "Friends", "GuildHall" } do
+	for _, name in
+		{
+			"Social",
+			"Links",
+			"Teleport",
+			"Prompts",
+			"Friends",
+			"GuildHall",
+			"Boards",
+			"CommunityGoal",
+			"LiveOps",
+			"Reminders",
+			"Retention",
+			"Growth",
+			"Satchel",
+		}
+	do
 		serverFolder[name] = { path = `src/server/{name}.luau`, Parent = serverFolder }
 	end
 	runFolder.Guests = { path = "src/server/Run/Guests.luau", Parent = runFolder }
@@ -360,10 +439,19 @@ local function newServer(job: string, privateId: string?, ownerId: number?)
 					game = {
 						JobId = job,
 						PlaceId = PLACE,
+						GameId = 77,
+						CreatorId = OWNER,
+						CreatorType = "User",
 						PrivateServerId = privateId or "",
 						PrivateServerOwnerId = ownerId or 0,
 						BindToClose = function(_, fn)
-							server.close = fn
+							local before = server.close
+							server.close = function()
+								if before then
+									before()
+								end
+								fn()
+							end
 						end,
 						GetService = function(_, name)
 							return assert(services[name], name)
@@ -385,8 +473,16 @@ local function newServer(job: string, privateId: string?, ownerId: number?)
 					},
 					Color3 = roblox.Color3,
 					Vector3 = roblox.Vector3,
+					DateTime = roblox.DateTime or DateTime,
+					os = setmetatable({
+						time = function()
+							return os.time() + clock
+						end,
+					}, { __index = os }),
 					Enum = {
+						Material = roblox.Enum.Material,
 						SortDirection = { Descending = 1 },
+						CreatorType = { User = "User", Group = "Group" },
 						TeleportResult = { GameFull = "GameFull", Unauthorized = "Unauthorized" },
 					},
 				},
@@ -434,6 +530,8 @@ end
 
 local function newWorld()
 	servers, reserved, stores, topics, friendships, saved, storesDown, readDelay = {}, {}, {}, {}, {}, {}, nil, 0
+	clock = 0
+	newWeb()
 	local world = { climbs = {}, profiles = {} }
 	-- The guild halls of a server, over profiles every server shares.
 	local function halls(server)
@@ -1206,6 +1304,441 @@ test("The message of the day: officers write it, the filter has its say", functi
 	equal(guildSeen(ash).emblem.cloth, "ember", "a banner past the guild's level is refused")
 	guildAsk(h1, ash, { op = "emblem", emblem = { shape = "lamp", cloth = "moss", metal = "bone" } })
 	equal(ash.attributes.GuildEmblem, "lamp:moss:bone", "one within it hangs")
+end)
+
+-- Events: live controls, boards, the community goal and reminders ------------------------------------
+
+-- A server with the events' modules running over the world's profiles.
+local function events(world, job: string)
+	local server = world.hearth(job)
+	local live, goal, boards, reminders =
+		server.module("LiveOps"), server.module("CommunityGoal"), server.module("Boards"), server.module("Reminders")
+	local access = {
+		get = function(player)
+			return player.Parent and world.profiles[player.UserId]
+		end,
+		update = function(player, change)
+			if player.Parent then
+				change(world.profiles[player.UserId])
+			end
+		end,
+	}
+	goal.FLUSH_SECONDS = 1000 -- the tests flush by hand
+	live.start()
+	goal.start(access)
+	reminders.start(access)
+	server.live, server.goal, server.boards, server.reminders, server.access = live, goal, boards, reminders, access
+	server.calendar = server.shared("Calendar")
+	settle()
+	return server
+end
+
+local function climber(world, server, id: number, name: string, level: number?)
+	if not world.profiles[id] then
+		world.profiles[id] = server.shared("Progression").newProfile(os.time() + clock)
+		world.profiles[id].streak = 1
+	end
+	return server.join(newPlayer(id, name, {}, { Level = level or 12, HeatUnlocked = 0 }))
+end
+
+test("/live: the owner's word reaches every server, and nobody else's does", function()
+	local world = newWorld()
+	local h1, h2 = events(world, "h1"), events(world, "h2")
+	local owner = climber(world, h1, OWNER, "Nik")
+	local guest = climber(world, h1, 2, "Bryn")
+	h1.live.command(guest, "/live twist open_house")
+	settle()
+	equal(h1.calendar.live.twist, "", "a player's command does nothing")
+	h1.live.command(owner, "/live twist open_house")
+	settle()
+	equal(h1.calendar.live.twist, "open_house", "at once here")
+	equal(h2.calendar.live.twist, "open_house", "and on the other server")
+	check(string.find(h2.attributes.LiveOps, "open_house", 1, true), "where clients read it")
+	h1.live.command(owner, "/live news darn it")
+	settle()
+	equal(h1.calendar.live.news, "", "news goes through the filter")
+	h1.live.command(owner, "/live news Servers restart at six")
+	settle()
+	equal(h2.calendar.live.news, "Servers restart at six", "")
+	local h3 = events(world, "h3")
+	equal(h3.calendar.live.twist, "open_house", "a server that starts later reads it")
+	check(h3.live.ready(0), "and knows it has")
+end)
+
+test("/live while the store is down: a server says it does not know", function()
+	local world = newWorld()
+	storesDown = "all"
+	local h1 = world.hearth("h1")
+	h1.loud = false
+	local live = h1.module("LiveOps")
+	live.start()
+	settle()
+	equal(live.ready(0), false, "")
+	storesDown = nil
+	live.read()
+	equal(live.ready(0), true, "until it can read")
+end)
+
+test("The community goal: every server's climbs, paid once to those who helped", function()
+	local world = newWorld()
+	local h1, h2 = events(world, "h1"), events(world, "h2")
+	local ash, bryn = climber(world, h1, 1, "Ash"), climber(world, h2, 2, "Bryn")
+	local cole = climber(world, h2, 3, "Cole")
+	local goal = h1.goal.now()
+	local base = goal.need
+	check(base > 0, "a goal from the first week")
+	h1.goal.add(ash, world.profiles[1], { [goal.stat] = base - 10 })
+	h1.goal.flush()
+	settle()
+	equal(h1.goal.now().total, base - 10, "counted")
+	equal(world.profiles[1].embers, 0, "not met yet")
+	h2.goal.add(bryn, world.profiles[2], { [goal.stat] = 25 })
+	h2.goal.flush()
+	settle()
+	equal(h2.goal.now().total, base + 15, "both servers in one count")
+	local pay = h1.shared("Community").EMBERS
+	equal(world.profiles[2].embers, pay, "Bryn is paid")
+	equal(world.profiles[2].season.light, h1.shared("Community").LIGHT, "in Light too")
+	equal(world.profiles[3].embers, 0, "Cole did not help")
+	h1.goal.flush()
+	h1.goal.flush()
+	settle()
+	equal(world.profiles[1].embers, pay, "Ash once, at the next count")
+	check(told(ash, "The community goal is met"), "and told")
+	-- Next week: a goal a little larger, and nothing owed twice.
+	clock = 7 * 86400
+	h1.goal.flush()
+	settle()
+	local nxt = h1.goal.now()
+	check(nxt.week == goal.week + 1, "a new week")
+	equal(nxt.total, 0, "from nothing")
+	h1.goal.settle(ash)
+	equal(world.profiles[1].embers, pay, "last week is settled already")
+	h1.leave(cole)
+end)
+
+test("What could not be added to the goal is added the next time", function()
+	local world = newWorld()
+	local h1 = events(world, "h1")
+	h1.loud = false
+	local ash = climber(world, h1, 1, "Ash")
+	local goal = h1.goal.now()
+	storesDown = "w"
+	h1.goal.add(ash, world.profiles[1], { [goal.stat] = 7 })
+	h1.goal.flush()
+	settle()
+	storesDown = nil
+	h1.goal.flush()
+	settle()
+	local h2 = events(world, "h2")
+	h2.goal.flush()
+	settle()
+	equal(h2.goal.now().total, 7, "kept, and counted once")
+end)
+
+test("Helped, left before it was met, and paid the week after", function()
+	local world = newWorld()
+	local h1, h2 = events(world, "h1"), events(world, "h2")
+	local ash = climber(world, h1, 1, "Ash")
+	local bryn = climber(world, h2, 2, "Bryn")
+	local goal = h1.goal.now()
+	h1.goal.add(ash, world.profiles[1], { [goal.stat] = 5 })
+	h1.leave(ash)
+	h1.close()
+	settle()
+	h2.goal.add(bryn, world.profiles[2], { [goal.stat] = goal.need })
+	h2.goal.flush()
+	settle()
+	equal(world.profiles[1].embers, 0, "Ash is away")
+	clock = 7 * 86400
+	ash = climber(world, h2, 1, "Ash")
+	h2.goal.settle(ash)
+	equal(world.profiles[1].embers, h1.shared("Community").EMBERS, "Ash is paid on return")
+	h2.goal.settle(ash)
+	equal(world.profiles[1].embers, h1.shared("Community").EMBERS, "once")
+	-- And a week that fell short pays nothing.
+	h2.goal.flush()
+	local now = h2.goal.now()
+	h2.goal.add(ash, world.profiles[1], { [now.stat] = 5 })
+	h2.goal.flush()
+	clock = 14 * 86400
+	h2.goal.settle(ash)
+	equal(world.profiles[1].embers, h1.shared("Community").EMBERS, "nothing for a goal missed")
+	check(world.profiles[1].community.last == nil, "and it is not asked again")
+end)
+
+test("Boards: best scores, by league, and nameplates when they close", function()
+	local world = newWorld()
+	local h1 = events(world, "h1")
+	local boards, Leagues = h1.boards, h1.shared("Leagues")
+	local board = boards.daily(20270120, "wick")
+	check(#board <= 50, "a DataStore name is 50 characters at most")
+	local closes = os.time() + 100
+	local players = {}
+	for id = 1, 25 do
+		local p = climber(world, h1, id, `P{id}`)
+		players[id] = p
+		boards.enter(p, world.profiles[id], "daily", board, id * 100, closes)
+	end
+	settle()
+	boards.enter(players[25], world.profiles[25], "daily", board, 50, closes)
+	settle()
+	local rows = boards.top(board, tostring)
+	equal(rows[1].userId, 25, "best first")
+	equal(rows[1].score, "2500", "a worse score never replaces a better one")
+	equal(#rows, 10, "ten rows")
+	boards.settle(players[25], h1.access)
+	equal(next(world.profiles[25].owned), nil, "nothing before it closes")
+	equal(#world.profiles[25].standings, 1, "one standing a board")
+	clock = 200
+	for _, id in { 25, 23, 22 } do
+		boards.settle(players[id], h1.access)
+	end
+	local prize = Leagues.PRIZES.daily.top10
+	check(world.profiles[25].owned[prize.cosmetic], "first of 25")
+	check(world.profiles[23].owned[prize.cosmetic], "third of 25: the top tenth holds three")
+	check(not world.profiles[22].owned[prize.cosmetic], "fourth is out")
+	equal(#world.profiles[22].standings, 0, "and nobody asks again")
+	check(told(players[25], "Top of the board"), "told")
+	local embers = world.profiles[25].embers
+	boards.settle(players[25], h1.access)
+	equal(world.profiles[25].embers, embers, "paid once")
+	-- A second time, the nameplate is already theirs.
+	local again = boards.daily(20270121, "wick")
+	boards.enter(players[25], world.profiles[25], "daily", again, 900, os.time())
+	settle()
+	clock = 500
+	boards.settle(players[25], h1.access)
+	equal(world.profiles[25].embers, embers + prize.embers, "Embers instead")
+end)
+
+test("A board that cannot be read keeps its standing for next time", function()
+	local world = newWorld()
+	local h1 = events(world, "h1")
+	h1.loud = false
+	local ash = climber(world, h1, 1, "Ash")
+	h1.boards.enter(ash, world.profiles[1], "gauntlet", h1.boards.gauntlet(2970, "wick"), 500, os.time())
+	settle()
+	clock = 1000
+	storesDown = "all"
+	h1.boards.settle(ash, h1.access)
+	equal(#world.profiles[1].standings, 1, "still waiting")
+	storesDown = nil
+	h1.boards.settle(ash, h1.access)
+	check(world.profiles[1].owned.nameplate_crown, "the best of one is the top hundredth")
+	check(world.profiles[1].owned.nameplate_gauntlet, "and the top tenth")
+end)
+
+test("Two servers closing one board agree on its line", function()
+	local world = newWorld()
+	local h1 = events(world, "h1")
+	local ash = climber(world, h1, 1, "Ash")
+	local board = h1.boards.daily(20270120, "wick")
+	h1.boards.enter(ash, world.profiles[1], "daily", board, 500, os.time())
+	settle()
+	clock = 1000
+	readDelay = 0.03
+	task.spawn(h1.boards.settle, ash, h1.access)
+	task.wait(0.01)
+	saved.EmberkeepBoardFacts[`c_{board}`] = { top1 = 900, top10 = 800 } -- another server was first
+	task.wait(0.3)
+	readDelay = 0
+	equal(#world.profiles[1].standings, 0, "settled")
+	equal(next(world.profiles[1].owned), nil, "by the line already written")
+end)
+
+-- A finished climb, for Retention.afterClimb.
+local function climbed(changes: { [string]: any }): any
+	local climb = {
+		won = false,
+		bossKilled = true,
+		floorsCleared = 2,
+		roomsCleared = 16,
+		kills = 80,
+		seconds = 900,
+		heat = 0,
+		daily = false,
+		mode = "climb",
+		fromStart = true,
+		scoring = false,
+		seed = 1,
+		partySize = 1,
+		numbers = { kills = 80, roomsCleared = 16, bossKills = 2, reactions = 20, relights = 10, floorsCleared = 2 },
+		reactionsSeen = {},
+		combos = {},
+		floors = {},
+		element = "ember",
+		pattern = "bolt",
+		floorRooms = {},
+		bossesBeaten = {},
+	}
+	for k, v in changes do
+		climb[k] = v
+	end
+	return climb
+end
+
+-- Sets every server's clock to a moment (a UTC day number and seconds in).
+local function setClock(at: number)
+	clock = at - os.time()
+end
+
+local WINTER = 20813 * 86400 + 12 * 3600 -- Saturday 26 December 2026, noon
+
+test("The daily climb: the first one of the day is scored, the rest are practice", function()
+	local world = newWorld()
+	setClock(WINTER)
+	local h1 = events(world, "h1")
+	local Retention, Daily = h1.module("Retention"), h1.shared("Daily")
+	local ash = climber(world, h1, 1, "Ash", 12)
+	local data = world.profiles[1]
+	local seed = Daily.seedOf(Daily.dayOf(WINTER))
+	local daily = { daily = true, mode = "daily", seed = seed }
+	Retention.afterClimb(ash, data, climbed(daily), WINTER)
+	local first = data.dailyBest
+	check(first > 0, "scored")
+	daily.floorsCleared, daily.won = 5, true
+	Retention.afterClimb(ash, data, climbed(daily), WINTER + 600)
+	equal(data.dailyBest, first, "a better second climb changes nothing")
+	equal(data.dailyRuns, 2, "but counts as played")
+	settle()
+	equal(saved[h1.boards.daily(seed, "wick")]["1"], first, "the board has the first")
+	-- Leaving after the second floor spends it too.
+	local tomorrow = WINTER + 86400
+	setClock(tomorrow)
+	local nxt = Daily.seedOf(Daily.dayOf(tomorrow))
+	equal(Retention.spendDaily(data, nxt, tomorrow), true, "reached floor two")
+	Retention.afterClimb(ash, data, climbed({ daily = true, mode = "daily", seed = nxt }), tomorrow)
+	equal(data.dailyBest, 0, "a later climb is practice")
+	Retention.afterClimb(ash, data, climbed({ daily = true, mode = "daily", seed = nxt, scoring = true }), tomorrow)
+	check(data.dailyBest > 0, "the climb that spent it is the one that scores")
+	-- A guest who joined midway is not on a board.
+	local third = tomorrow + 86400
+	setClock(third)
+	local late = climbed({ daily = true, mode = "daily", seed = Daily.seedOf(Daily.dayOf(third)), fromStart = false })
+	Retention.afterClimb(ash, data, late, third)
+	check(data.dailyScored ~= Daily.dayOf(third), "not from the middle")
+end)
+
+test("The Gauntlet: the best climb counts, the chest pays each floor once", function()
+	local world = newWorld()
+	setClock(WINTER)
+	local h1 = events(world, "h1")
+	local Retention, Gauntlet = h1.module("Retention"), h1.shared("Gauntlet")
+	local ash = climber(world, h1, 1, "Ash", 12)
+	local data = world.profiles[1]
+	local g = h1.calendar.gauntlet(WINTER)
+	data.journey.climb = true -- its reward is not the chest's
+	local function run(floors: number, at: number, seed: number?)
+		local before = data.embers
+		Retention.afterClimb(ash, data, climbed({ mode = "gauntlet", seed = seed or g.seed, floorsCleared = floors, numbers = {} }), at)
+		return data.embers - before
+	end
+	local step = h1.shared("Journey").STEP_EMBERS
+	equal(run(2, WINTER), Gauntlet.chest(2).embers + step, "two floors, and the Journey step")
+	equal(data.season.light, Gauntlet.chest(2).light, "Light too")
+	equal(run(1, WINTER), 0, "a worse climb pays nothing")
+	equal(run(4, WINTER), Gauntlet.chest(4).embers - Gauntlet.chest(2).embers, "the difference")
+	equal(data.journey.gauntlet, true, "a Journey step")
+	settle()
+	equal(saved[h1.boards.gauntlet(g.week, "wick")]["1"], data.gauntlet.best, "on the board")
+	-- Begun on Sunday night, over on Monday: still last week's.
+	setClock(g.ends + 600)
+	equal(run(5, g.ends + 600), Gauntlet.chest(5).embers - Gauntlet.chest(4).embers, "last week's chest, once")
+	equal(data.gauntlet.week, g.week, "")
+	local new = h1.calendar.gauntlet(g.ends + 600)
+	equal(run(1, g.ends + 700, new.seed), Gauntlet.chest(1).embers, "then this week's starts")
+	equal(run(5, g.ends + 800), 0, "and last week's is shut for good")
+	equal(data.gauntlet.week, new.week, "")
+	equal(run(3, g.ends + 900, 12345), 0, "a made-up seed pays nothing")
+	local guest = climbed({ mode = "gauntlet", seed = new.seed, floorsCleared = 5, numbers = {}, fromStart = false })
+	local before = data.embers
+	Retention.afterClimb(ash, data, guest, g.ends + 950)
+	equal(data.embers, before, "nor does joining on the last floor")
+end)
+
+test("Weekend Kindling and First Light add up, and the holiday's tokens double", function()
+	local world = newWorld()
+	setClock(WINTER)
+	local h1 = events(world, "h1")
+	local Retention = h1.module("Retention")
+	local ash = climber(world, h1, 1, "Ash", 12)
+	local data = world.profiles[1]
+	local reward = { xp = 100, embers = 25, lines = {} }
+	Retention.boost(data, reward, WINTER)
+	equal(reward.xp, 250, "100, and 100, and 50")
+	reward = { xp = 100, embers = 25, lines = {} }
+	Retention.boost(data, reward, WINTER)
+	equal(reward.xp, 150, "the second climb has the weekend's alone")
+	Retention.loaded(ash, data, WINTER)
+	equal(data.holiday.run, "midwinter:2026", "the holiday is open")
+	Retention.afterClimb(ash, data, climbed({}), WINTER)
+	equal(data.holiday.tokens, 2 * (16 + 2 * 5), "doubled at the weekend")
+	-- Over: what is left turns into Embers, once.
+	local after = WINTER + 14 * 86400
+	setClock(after)
+	local embers, tokens = data.embers, data.holiday.tokens
+	h1.calendar.live.holiday = "none"
+	Retention.state(data, after)
+	Retention.afterClimb(ash, data, climbed({ numbers = {} }), after)
+	equal(data.holiday.tokens > 0, true, "not while the owner holds it")
+	h1.calendar.live.holiday = ""
+	Retention.afterClimb(ash, data, climbed({ numbers = {} }), after)
+	check(data.embers >= embers + tokens * 2, "turned into Embers")
+	equal(data.holiday.run, "", "closed")
+end)
+
+test("A season's end hands over what was left on the Lantern Pass", function()
+	local world = newWorld()
+	setClock(WINTER)
+	local h1 = events(world, "h1")
+	local Retention, Season = h1.module("Retention"), h1.shared("Season")
+	local ash = climber(world, h1, 1, "Ash", 12)
+	local data = world.profiles[1]
+	Retention.loaded(ash, data, WINTER)
+	Season.addLight(data.season, 1520)
+	equal(Retention.collectPass(ash, data), true, "")
+	check(data.owned.title_longnight and data.owned.trail_snowdrift, "tiers 5 and 15")
+	equal(data.glimmers, 10, "tier 10")
+	equal(Retention.collectPass(ash, data), false, "nothing more yet")
+	Season.addLight(data.season, 1000)
+	local spring = h1.calendar.season(WINTER).ends
+	setClock(spring)
+	Retention.loaded(ash, data, spring)
+	equal(data.season.number, 2, "the new season")
+	equal(data.season.light, 0, "from the start")
+	check(data.owned.nameplate_aurora, "and tier 25 was not lost")
+end)
+
+test("A reminder for tomorrow: only for those who asked, and gone if they come back", function()
+	local world = newWorld()
+	local h1 = events(world, "h1")
+	local ash, bryn = climber(world, h1, 1, "Ash"), climber(world, h1, 2, "Bryn")
+	local r = h1.reminders
+	r.arrived(ash)
+	equal(web.sent, 0, "nothing without the strings and the key")
+	r.MESSAGES = { daily = "id-daily", streak = "id-streak" }
+	r.arrived(ash)
+	equal(web.sent, 0, "nor without the key")
+	web.secret = "NOTIFICATIONS_KEY"
+	web.optedIn[1] = true
+	r.arrived(ash)
+	r.arrived(bryn)
+	equal(web.sent, 1, "Ash asked for them, Bryn did not")
+	local note = web.waiting.n1
+	equal(note.user, 1, "")
+	equal(note.body.payload.messageId, "id-daily", "")
+	equal(note.body.source.universe, "universes/77", "")
+	check(string.match(note.body.payload.scheduleTime, "^%d+%-%d%d%-%d%dT"), "for later")
+	r.arrived(ash)
+	equal(web.sent, 1, "one a day")
+	clock = 86400 - 60
+	world.profiles[1].streak = 4
+	r.arrived(ash)
+	equal(web.sent, 2, "a new day, a new one")
+	equal(web.waiting.n1, nil, "and the old one is called off")
+	equal(web.waiting.n2.body.payload.messageId, "id-streak", "")
+	equal(web.waiting.n2.body.payload.parameters.days.stringValue, "4", "")
 end)
 
 print(`{passed} passed, {failedTests} failed`)

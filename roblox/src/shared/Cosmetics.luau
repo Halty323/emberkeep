@@ -17,8 +17,10 @@
 --
 -- Where it comes from is `source`: the Ember Calendar, the Journey, the
 -- welcome-back gift, a level (every 10 levels), the Ember shop, the
--- Wandering Pedlar, or the Valor shop, which takes Marks. Free rewards that land on something already owned turn
--- into Embers. Nothing random is ever sold.
+-- Wandering Pedlar, the Valor shop, which takes Marks, a season's Lantern
+-- Pass, a holiday's shop, or the top of a leaderboard. Free rewards that
+-- land on something already owned turn into Embers. Nothing random is ever
+-- sold.
 
 export type Cosmetic = {
 	id: string,
@@ -31,6 +33,8 @@ export type Cosmetic = {
 	price: number?, -- Embers, for the shop and the Pedlar
 	level: number?, -- for level rewards
 	marks: number?, -- Marks, for the Valor shop
+	from: string?, -- the season or holiday it belongs to
+	at: string?, -- where on the Lantern Pass
 }
 
 local Cosmetics = {}
@@ -80,6 +84,17 @@ end
 
 local function forMarks(marks: number, c: Cosmetic): Cosmetic
 	c.marks = marks
+	return c
+end
+
+local function fromSeason(season: string, at: string, c: Cosmetic): Cosmetic
+	c.from = season
+	c.at = at
+	return c
+end
+
+local function onHoliday(holiday: string, c: Cosmetic): Cosmetic
+	c.from = holiday
 	return c
 end
 
@@ -430,6 +445,210 @@ Cosmetics.list = {
 			impact = "flare",
 		})
 	),
+
+	-- Season 1, The Long Night: the Lantern Pass's free track.
+	fromSeason(
+		"The Long Night",
+		"tier 5",
+		item("title_longnight", "Of the Long Night", "title", "rare", "season", "For keeping a light through the longest nights.", {
+			color = "9fc8ff",
+		})
+	),
+	fromSeason(
+		"The Long Night",
+		"tier 15",
+		item("trail_snowdrift", "Snowdrift Trail", "trail", "rare", "season", "Fine snow, blown off your heels.", {
+			a = "ffffff",
+			b = "9fc8ff",
+			width = 2,
+			sparks = true,
+		})
+	),
+	fromSeason(
+		"The Long Night",
+		"tier 25",
+		item("nameplate_aurora", "Aurora Plate", "nameplate", "epic", "season", "Green and violet light, slow along the edge.", {
+			text = "e8fff4",
+			edge = "7fe0b8",
+			glow = "a88fff",
+		})
+	),
+	fromSeason(
+		"The Long Night",
+		"tier 35",
+		item("familiar_frostpup", "Frost Pup", "familiar", "epic", "season", "It has never once been cold.", {
+			body = "dfeeff",
+			glow = "6fb7ff",
+			shape = "pup",
+		})
+	),
+	fromSeason(
+		"The Long Night",
+		"tier 45",
+		item("finisher_northstar", "North Star", "finisher", "epic", "season", "A cold white star rises from each foe you defeat.", {
+			color = "cfe4ff",
+			style = "star",
+		})
+	),
+	fromSeason(
+		"The Long Night",
+		"tier 50",
+		item("lantern_midnight", "Midnight Lantern", "lantern", "legendary", "season", "The whole night sky, and one flame in it.", {
+			frame = "1f2a4a",
+			glass = "8fa8ff",
+			flame = "f4f8ff",
+			shape = "orb",
+		})
+	),
+	fromSeason(
+		"The Long Night",
+		"all ten season quests",
+		item("skin_aurora", "Aurora", "skin", "legendary", "season", "Ribbons of northern light behind every spell.", {
+			accent = "8ff0c8",
+			trail = "ribbon",
+			impact = "stars",
+		})
+	),
+	-- Season 2, The Waking Roots.
+	fromSeason(
+		"The Waking Roots",
+		"tier 5",
+		item("title_rootwoken", "Rootwoken", "title", "rare", "season", "For listening to what grows in the dark.", { color = "a8d68a" })
+	),
+	fromSeason(
+		"The Waking Roots",
+		"tier 15",
+		item("trail_pollen", "Pollen Trail", "trail", "rare", "season", "A golden dust that hangs where you were.", {
+			a = "ffe58a",
+			b = "8fae4a",
+			width = 1.8,
+			sparks = true,
+		})
+	),
+	fromSeason(
+		"The Waking Roots",
+		"tier 25",
+		item("nameplate_bramble", "Bramble Plate", "nameplate", "epic", "season", "Thorns outside, berries within.", {
+			text = "f4ffe0",
+			edge = "5a8a3a",
+			glow = "c0506a",
+		})
+	),
+	fromSeason(
+		"The Waking Roots",
+		"tier 35",
+		item("familiar_budling", "Budling", "familiar", "epic", "season", "A walking bud that has not decided what to be.", {
+			body = "5a7a3a",
+			glow = "ffb7d8",
+			shape = "golem",
+		})
+	),
+	fromSeason(
+		"The Waking Roots",
+		"tier 45",
+		item("finisher_thornbloom", "Thornbloom", "finisher", "epic", "season", "Red flowers open where your foes fall.", {
+			color = "e0607a",
+			style = "bloom",
+		})
+	),
+	fromSeason(
+		"The Waking Roots",
+		"tier 50",
+		item("lantern_sapling", "Sapling Lantern", "lantern", "legendary", "season", "Living wood, grown around a green flame.", {
+			frame = "6a4a2a",
+			glass = "d8f0b0",
+			flame = "9be06a",
+			shape = "tall",
+		})
+	),
+	fromSeason(
+		"The Waking Roots",
+		"all ten season quests",
+		item("skin_verdant", "Verdant", "skin", "legendary", "season", "Long green tails, and petals where they land.", {
+			accent = "a8e07a",
+			trail = "long",
+			impact = "petals",
+		})
+	),
+
+	-- Holidays: their shops take the holiday's tokens, and come back yearly.
+	onHoliday(
+		"Midwinter",
+		item("title_snowbound", "Snowbound", "title", "common", "holiday", "Snowed in, and happy about it.", { color = "e6f4ff" })
+	),
+	onHoliday(
+		"Midwinter",
+		item("trail_garland", "Garland Trail", "trail", "rare", "holiday", "Green and red, wound together.", {
+			a = "4a9a5a",
+			b = "d0403a",
+			width = 1.8,
+			sparks = true,
+		})
+	),
+	onHoliday(
+		"Midwinter",
+		item("familiar_snowmoth", "Snow Moth", "familiar", "epic", "holiday", "It lands on your nose. It is very cold.", {
+			body = "f4faff",
+			glow = "bfe0ff",
+			shape = "moth",
+		})
+	),
+	onHoliday(
+		"Midwinter",
+		item("lantern_yule", "Yule Lantern", "lantern", "epic", "holiday", "Red glass, gold wire, and a smell of oranges.", {
+			frame = "c9a24a",
+			glass = "d0403a",
+			flame = "ffd27a",
+			shape = "box",
+		})
+	),
+	onHoliday(
+		"Spring Thaw",
+		item("title_thawed", "First Bloom", "title", "common", "holiday", "Up before the snowdrops.", { color = "ffc8dc" })
+	),
+	onHoliday(
+		"Spring Thaw",
+		item("trail_blossom", "Blossom Trail", "trail", "rare", "holiday", "Cherry blossom, a whole branch of it.", {
+			a = "fff0f6",
+			b = "ff9fc4",
+			width = 2,
+			sparks = true,
+		})
+	),
+	onHoliday(
+		"Spring Thaw",
+		item("familiar_nestling", "Nestling", "familiar", "epic", "holiday", "It thinks you are its mother.", {
+			body = "ffe08a",
+			glow = "ffc8dc",
+			shape = "bird",
+		})
+	),
+	onHoliday(
+		"Spring Thaw",
+		item("lantern_bloom", "Bloom Lantern", "lantern", "epic", "holiday", "Pink glass petals, half open.", {
+			frame = "7a9a5a",
+			glass = "ffb7d0",
+			flame = "fff0c8",
+			shape = "round",
+		})
+	),
+
+	-- Earned on the leaderboards, and nowhere else.
+	item("nameplate_daybreak", "Daybreak Plate", "nameplate", "epic", "daily", "For a daily climb few could better.", {
+		text = "fff4e0",
+		edge = "9fd3ff",
+		glow = "ffcf9a",
+	}),
+	item("nameplate_gauntlet", "Gauntlet Plate", "nameplate", "epic", "gauntlet", "Scorched at the corners.", {
+		text = "ffe0d4",
+		edge = "ff8f7a",
+		glow = "c0503a",
+	}),
+	item("nameplate_crown", "Gauntlet Crown", "nameplate", "legendary", "gauntlet", "One climber in a hundred wears it.", {
+		text = "fff8e0",
+		edge = "ffd35a",
+		glow = "ff5a3a",
+	}),
 } :: { Cosmetic }
 
 Cosmetics.byId = {} :: { [string]: Cosmetic }
@@ -459,6 +678,14 @@ function Cosmetics.howToGet(c: Cosmetic): string
 		return `Only the Wandering Pedlar sells it, for {c.price or 0} Embers. The Pedlar comes at half past each hour.`
 	elseif c.source == "valor" then
 		return `In the Valor shop, for {c.marks or 0} Marks. Your guild's weekly contract pays Marks.`
+	elseif c.source == "season" then
+		return `On the free Lantern Pass in the season of {c.from or ""}: {c.at or ""}.`
+	elseif c.source == "holiday" then
+		return `In the {c.from or ""} shop, for the tokens you find while it is on. It comes back every year.`
+	elseif c.source == "daily" then
+		return "Finish a day's climb in the top tenth of your league."
+	elseif c.source == "gauntlet" then
+		return `Finish a week's Gauntlet in the top {if c.rarity == "legendary" then "hundredth" else "tenth"} of your league.`
 	end
 	return "Coming soon."
 end

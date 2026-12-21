@@ -6,6 +6,7 @@
 local Players = game:GetService("Players")
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local Calendar = require(Shared.Calendar)
 local Cosmetics = require(Shared.Cosmetics)
 local Daily = require(Shared.Daily)
 local Wardrobe = require(Shared.Wardrobe)
@@ -34,7 +35,20 @@ local function embers(): number
 	return (player:GetAttribute("Embers") :: number?) or 0
 end
 
--- One thing for sale. Also draws the Valor shop's, on the guild screen.
+-- What the player holds of a shop's currency, and what it is called.
+local function purse(where: string): (number, string)
+	local currency = Wardrobe.CURRENCY[where]
+	if currency.field == "marks" then
+		return (player:GetAttribute("Marks") :: number?) or 0, currency.name
+	elseif currency.field == "tokens" then
+		local holiday = Calendar.holiday(os.time())
+		return (player:GetAttribute("Tokens") :: number?) or 0, if holiday then holiday.def.tokens else currency.name
+	end
+	return embers(), currency.name
+end
+
+-- One thing for sale. Also draws the Valor shop's, on the guild screen, and
+-- a holiday's, on the Events screen.
 function ShopPanel.offerCard(grid: Frame, offer, where: string, order: number, mine: { [string]: boolean })
 	local c = Cosmetics.byId[offer.id]
 	if not c then
@@ -42,15 +56,14 @@ function ShopPanel.offerCard(grid: Frame, offer, where: string, order: number, m
 	end
 	local slab = Ui.frame(grid, { BackgroundTransparency = 1, LayoutOrder = order })
 	local have = mine[c.id] == true
-	local currency = Wardrobe.CURRENCY[where]
-	local price = `{offer.price} {currency.name}` .. (if offer.deal then ` (was {c.price})` else "")
+	local held, name = purse(where)
+	local price = `{offer.price} {name}` .. (if offer.deal then ` (was {c.price})` else "")
 	Swatch.tile(slab, c, {
 		width = 170,
 		height = 168,
 		sub = `{Cosmetics.kindText(c)}\n{c.line}`,
 	})
 	local inRun = player:GetAttribute("InRun") == true
-	local held = if currency.field == "marks" then (player:GetAttribute("Marks") :: number?) or 0 else embers()
 	local afford = held >= offer.price
 	local label = if have then "Owned" elseif inRun then "In the Hearth" else price
 	local b = Panel.button(slab, label, function()
