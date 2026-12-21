@@ -265,7 +265,13 @@ function LookKit.familiar(look: { [string]: any }): (Model, boolean)
 end
 
 -- The plate over a player's head: their name, and their title under it.
-function LookKit.nameplate(look: { [string]: any }?, name: string, title: string, titleColor: Color3?): BillboardGui
+function LookKit.nameplate(
+	look: { [string]: any }?,
+	name: string,
+	title: string,
+	titleColor: Color3?,
+	tag: string? -- their guild's
+): BillboardGui
 	local gui = Instance.new("BillboardGui")
 	gui.Name = "CosNameplate"
 	gui.Size = UDim2.fromOffset(200, 50)
@@ -307,7 +313,7 @@ function LookKit.nameplate(look: { [string]: any }?, name: string, title: string
 	label.TextSize = 18
 	label.TextColor3 = text
 	label.TextStrokeTransparency = 0.5
-	label.Text = name
+	label.Text = if tag and tag ~= "" then `[{tag}] {name}` else name
 	label.Parent = plate
 	if look and look.glow then
 		local shine = Instance.new("UIGradient")

@@ -1,7 +1,8 @@
 --!strict
 -- What servers tell each other: who is where, where each party's Hearth
--- is, which parties are open to anyone, and short messages between two
--- servers (an invite, a friend asking to join a climb).
+-- is, which parties are open to anyone, which guilds look for members, and
+-- short messages between two servers (an invite, a friend asking to join a
+-- climb).
 --
 -- Who and where live in MemoryStore maps that expire on their own, so a
 -- server that stops leaves nothing behind for long. Messages go to one
@@ -45,6 +46,7 @@ export type Message = { [string]: any }
 
 Links.REFRESH_SECONDS = 45 -- how often a server renews what it wrote
 local LIFETIME = 120
+local RECRUITING_LIFETIME = 900
 
 local live = not RunService:IsStudio()
 local here = game.JobId
@@ -52,14 +54,18 @@ Links.live = live
 
 -- Maps ------------------------------------------------------------------------
 
-local offline: { [string]: { [string]: any } } = { presence = {}, homes = {}, open = {} }
+local offline: { [string]: { [string]: any } } = { presence = {}, homes = {}, open = {}, guilds = {} }
 local maps: { [string]: any } = {}
 
 local function map(name: string): any
 	if not maps[name] then
-		maps[name] = if name == "open"
-			then MemoryStoreService:GetSortedMap("EmberkeepOpenParties")
-			else MemoryStoreService:GetHashMap(`Emberkeep_{name}`)
+		if name == "open" then
+			maps[name] = MemoryStoreService:GetSortedMap("EmberkeepOpenParties")
+		elseif name == "guilds" then
+			maps[name] = MemoryStoreService:GetSortedMap("EmberkeepRecruiting")
+		else
+			maps[name] = MemoryStoreService:GetHashMap(`Emberkeep_{name}`)
+		end
 	end
 	return maps[name]
 end
@@ -83,6 +89,8 @@ local function put(name: string, key: string, value: any)
 			map(name):RemoveAsync(key)
 		elseif name == "open" then
 			map(name):SetAsync(key, value, LIFETIME, os.time())
+		elseif name == "guilds" then
+			map(name):SetAsync(key, value, RECRUITING_LIFETIME, os.time())
 		else
 			map(name):SetAsync(key, value, LIFETIME)
 		end
@@ -123,38 +131,54 @@ function Links.setOpen(code: string, row: OpenParty?)
 end
 
 local BOARD_SECONDS = 8
-local boardAt = -math.huge
-local boardRows: { OpenParty } = {}
-local boardBusy = false
+type Board = { at: number, busy: boolean, rows: { any } }
+local boards: { [string]: Board } = {}
 
--- The newest open parties, everywhere. Read at most once every few seconds
--- however many players look.
-function Links.openParties(): { OpenParty }
+-- The newest rows of a sorted map, from every server. Read at most once
+-- every few seconds however many players look.
+local function newest(name: string, most: number): { any }
 	if not live then
 		local rows = {}
-		for _, row in offline.open do
+		for _, row in offline[name] do
 			table.insert(rows, row)
 		end
 		return rows
 	end
-	if os.clock() - boardAt < BOARD_SECONDS or boardBusy then
-		return boardRows
+	local board = boards[name] or { at = -math.huge, busy = false, rows = {} }
+	boards[name] = board
+	if os.clock() - board.at < BOARD_SECONDS or board.busy then
+		return board.rows
 	end
-	boardBusy = true
-	local found = attempt("Reading the Quick Join board", function()
-		return map("open"):GetRangeAsync(Enum.SortDirection.Descending, 30)
+	board.busy = true
+	local found = attempt(`Reading {name}`, function()
+		return map(name):GetRangeAsync(Enum.SortDirection.Descending, most)
 	end)
-	boardBusy = false
-	boardAt = os.clock()
+	board.busy = false
+	board.at = os.clock()
 	if type(found) == "table" then
-		boardRows = {}
+		board.rows = {}
 		for _, item in found do
 			if type(item.value) == "table" then
-				table.insert(boardRows, item.value)
+				table.insert(board.rows, item.value)
 			end
 		end
 	end
-	return boardRows
+	return board.rows
+end
+
+-- The newest open parties, everywhere.
+function Links.openParties(): { OpenParty }
+	return newest("open", 30)
+end
+
+-- A guild that takes new members and has someone playing, or nil to take
+-- it off the list.
+function Links.setRecruiting(id: string, row: { [string]: any }?)
+	put("guilds", id, row)
+end
+
+function Links.recruiting(): { { [string]: any } }
+	return newest("guilds", 40)
 end
 
 -- Messages ----------------------------------------------------------------------

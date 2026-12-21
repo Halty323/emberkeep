@@ -28,30 +28,7 @@ local function isPrivate(): boolean
 	return ReplicatedStorage:WaitForChild("RunState"):GetAttribute("PrivateHearth") == true
 end
 
--- A line with a name and note on the left, and buttons on the right.
-local function personRow(parent: Instance, name: string, note: string, color: Color3?): Frame
-	local row = Panel.row(parent, 40)
-	Ui.text(row, name, 18, color or C.text, {
-		Size = UDim2.new(1, -310, 0, 22),
-		TextTruncate = Enum.TextTruncate.AtEnd,
-	})
-	Ui.text(row, note, 14, C.muted, {
-		Position = UDim2.fromOffset(0, 21),
-		Size = UDim2.new(1, -310, 0, 16),
-		Font = Ui.bodyFont,
-		TextTruncate = Enum.TextTruncate.AtEnd,
-	})
-	local right = Ui.frame(row, {
-		BackgroundTransparency = 1,
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.fromScale(1, 0),
-		Size = UDim2.fromOffset(300, 38),
-	})
-	local layout = Ui.list(right, Enum.FillDirection.Horizontal, 6)
-	layout.HorizontalAlignment = Enum.HorizontalAlignment.Right
-	layout.VerticalAlignment = Enum.VerticalAlignment.Center
-	return right
-end
+local personRow = Panel.person
 
 local function action(right: Frame, text: string, order: number, fn: () -> (), enabled: boolean?)
 	return Panel.button(right, text, fn, { Size = UDim2.fromOffset(if #text > 9 then 130 else 92, 32), LayoutOrder = order }, enabled)

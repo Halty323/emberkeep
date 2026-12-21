@@ -257,6 +257,13 @@ local function buildCurrencies(body: ScrollingFrame)
 		C.text
 	)
 	Panel.para(embers, "Spend them in the Ember shop, at the Wandering Pedlar, and on extra build slots. Embers are never sold for Robux.")
+	local marks = Panel.card(body, Color3.fromHex("e08a54"))
+	Panel.heading(marks, `Marks · {s.marks or 0}`).TextColor3 = Color3.fromHex("e08a54")
+	Panel.para(
+		marks,
+		"Your guild's weekly contract pays Marks to everyone who helped with it. Spend them in the Valor shop, under Guild.",
+		C.text
+	)
 	local glimmers = Panel.card(body, Color3.fromHex("cdb6ef"))
 	Panel.heading(glimmers, `Glimmers · {s.glimmers or 0}`).TextColor3 = Color3.fromHex("cdb6ef")
 	Panel.para(glimmers, "A rarer currency. The Ember Calendar gives a few. The Glimmer shop opens soon.", C.text)

@@ -344,7 +344,8 @@ function Menus.results(message)
 	local rewards = column(columns, 1)
 	columnHead(rewards, "Rewards", 1)
 	for i, line in message.lines do
-		statRow(rewards, line.label, `+{line.xp} XP`, 1 + i)
+		-- Some lines pay Embers instead of XP.
+		statRow(rewards, line.label, if line.embers then `+{line.embers} Embers` else `+{line.xp} XP`, 1 + i)
 	end
 	local total = Ui.text(rewards, `+{message.xp} XP · +{message.embers} Embers`, 22, Ui.colors.gold, { LayoutOrder = 100 })
 	total.Font = Ui.headFont

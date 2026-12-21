@@ -16,8 +16,8 @@
 --   title     color
 --
 -- Where it comes from is `source`: the Ember Calendar, the Journey, the
--- welcome-back gift, a level (every 10 levels), the Ember shop, or the
--- Wandering Pedlar. Free rewards that land on something already owned turn
+-- welcome-back gift, a level (every 10 levels), the Ember shop, the
+-- Wandering Pedlar, or the Valor shop, which takes Marks. Free rewards that land on something already owned turn
 -- into Embers. Nothing random is ever sold.
 
 export type Cosmetic = {
@@ -30,6 +30,7 @@ export type Cosmetic = {
 	look: { [string]: any },
 	price: number?, -- Embers, for the shop and the Pedlar
 	level: number?, -- for level rewards
+	marks: number?, -- Marks, for the Valor shop
 }
 
 local Cosmetics = {}
@@ -74,6 +75,11 @@ end
 
 local function atLevel(level: number, c: Cosmetic): Cosmetic
 	c.level = level
+	return c
+end
+
+local function forMarks(marks: number, c: Cosmetic): Cosmetic
+	c.marks = marks
 	return c
 end
 
@@ -366,6 +372,64 @@ Cosmetics.list = {
 		glow = "ffcf6e",
 	}),
 	item("title_wanderer", "Wanderer", "title", "rare", "pedlar", "For buying from someone who never stays.", { color = "e0c8a0" }),
+
+	-- The Valor shop: paid in Marks, which guild contracts give.
+	forMarks(
+		60,
+		item("title_guildsworn", "Guildsworn", "title", "rare", "valor", "For keeping a promise to your guild.", { color = "e08a54" })
+	),
+	forMarks(
+		90,
+		item("nameplate_standard", "Standard Bearer", "nameplate", "rare", "valor", "Red cloth and a bright brass rim.", {
+			text = "ffe9c8",
+			edge = "e08a54",
+			glow = "c0503a",
+		})
+	),
+	forMarks(
+		120,
+		item("trail_pennant", "Pennant Trail", "trail", "rare", "valor", "A long red pennant that streams behind your dash.", {
+			a = "e0563a",
+			b = "7a2e24",
+			width = 2.6,
+			sparks = false,
+		})
+	),
+	forMarks(
+		150,
+		item("finisher_salute", "Salute", "finisher", "epic", "valor", "A star goes up for each foe you defeat.", {
+			color = "ffb14e",
+			style = "star",
+		})
+	),
+	forMarks(
+		180,
+		item(
+			"lantern_watchfire",
+			"Watchfire Lantern",
+			"lantern",
+			"epic",
+			"valor",
+			"Iron and red glass, from the guild's own gate.",
+			{ frame = "2a2622", glass = "ff9a7a", flame = "ff6a3a", shape = "tall" }
+		)
+	),
+	forMarks(
+		210,
+		item("familiar_herald", "Herald Bird", "familiar", "epic", "valor", "It carries your guild's news up the tower.", {
+			body = "c0503a",
+			glow = "ffcf6e",
+			shape = "bird",
+		})
+	),
+	forMarks(
+		240,
+		item("skin_valor", "Valor", "skin", "legendary", "valor", "Red ribbons, and impacts that flare like a watchfire.", {
+			accent = "e0563a",
+			trail = "ribbon",
+			impact = "flare",
+		})
+	),
 } :: { Cosmetic }
 
 Cosmetics.byId = {} :: { [string]: Cosmetic }
@@ -393,8 +457,25 @@ function Cosmetics.howToGet(c: Cosmetic): string
 		return `In the Ember shop on some days, for {c.price or 0} Embers. The Pedlar sometimes has it for less.`
 	elseif c.source == "pedlar" then
 		return `Only the Wandering Pedlar sells it, for {c.price or 0} Embers. The Pedlar comes at half past each hour.`
+	elseif c.source == "valor" then
+		return `In the Valor shop, for {c.marks or 0} Marks. Your guild's weekly contract pays Marks.`
 	end
 	return "Coming soon."
+end
+
+-- The Valor shop's shelf, cheapest first. It never changes: Marks come
+-- slowly, so what you save for stays there.
+function Cosmetics.valor(): { Cosmetic }
+	local out = {}
+	for _, c in Cosmetics.list do
+		if c.source == "valor" then
+			table.insert(out, c)
+		end
+	end
+	table.sort(out, function(a, b)
+		return (a.marks or 0) < (b.marks or 0)
+	end)
+	return out
 end
 
 -- The level rewards up to and including a level.

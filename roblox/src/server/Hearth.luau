@@ -14,7 +14,8 @@
 --                Wandering Pedlar's cart stops
 --   South        spawn, the old hearth, the calendar chest, the notice board
 --   South-west   the Hall of Records: the daily board and the trophy case
---   West         the Guild Halls (banners wait for guilds)
+--   West         the Guild Halls: the banners of guilds with someone here
+--                (GuildBanners hangs them)
 --   North-west   the Mirror: the wardrobe
 --   Centre       the bonfire and its benches: the hourly happenings land here
 --
@@ -38,6 +39,7 @@ export type Built = {
 	bonfire: Vector3,
 	showerRadius: number,
 	quickJoin: BasePart, -- the Quick Join board's face
+	halls: { CFrame }, -- the guild banners' poles, facing the bonfire
 }
 
 local RADIUS = 80
@@ -643,19 +645,22 @@ end
 
 -- West: the Guild Halls ---------------------------------------------------------------------
 
-local function guilds(model: Model)
+local HALLS = 6
+
+local function guilds(model: Model): { CFrame }
 	local at = Vector3.new(-62, 0, 0)
 	local look = facing(at, Vector3.zero)
-	for i, color in { "7a2e24", "3d6b66", "6a4a8a", "8a6a2e" } do
-		local x = (i - 2.5) * 7
-		part(model, "BannerPole", Vector3.new(0.6, 14, 0.6), look * CFrame.new(x, 7, 0), DARK_WOOD, Enum.Material.Wood)
-		part(model, "BannerBar", Vector3.new(5, 0.4, 0.4), look * CFrame.new(x, 13.5, -0.3), DARK_WOOD, Enum.Material.Wood)
-		local cloth =
-			part(model, "Banner", Vector3.new(4.4, 7, 0.15), look * CFrame.new(x, 9.8, -0.4), Color3.fromHex(color), Enum.Material.Fabric)
-		cloth.CanCollide = false
+	local halls = {}
+	for i = 1, HALLS do
+		local pole = look * CFrame.new((i - (HALLS + 1) / 2) * 6.4, 0, 0)
+		part(model, "BannerPole", Vector3.new(0.6, 14, 0.6), pole * CFrame.new(0, 7, 0), DARK_WOOD, Enum.Material.Wood)
+		part(model, "BannerBar", Vector3.new(5, 0.4, 0.4), pole * CFrame.new(0, 13.5, -0.3), DARK_WOOD, Enum.Material.Wood)
+		table.insert(halls, pole)
 	end
 	local plinth = part(model, "GuildBoard", Vector3.new(6, 4, 1), look * CFrame.new(0, 2, -5), DARK_WOOD, Enum.Material.Wood)
-	sign(plinth, "THE GUILD HALLS", "Banners wait for the first guilds", Color3.fromHex("e0c8a0"), 6)
+	sign(plinth, "THE GUILD HALLS", "Find a guild, or found one", Color3.fromHex("e0c8a0"), 6)
+	station(plinth, "Enter", "Guild Halls", "guild")
+	return halls
 end
 
 -- North-west: the Mirror -------------------------------------------------------------------
@@ -720,7 +725,7 @@ function Hearth.build(): Built
 	local cartAt = market(model)
 	south(model)
 	local board = records(model)
-	guilds(model)
+	local halls = guilds(model)
 	mirror(model)
 	local quick = quickJoin(model)
 	model.Parent = Workspace
@@ -732,6 +737,7 @@ function Hearth.build(): Built
 		bonfire = fireAt,
 		showerRadius = 34,
 		quickJoin = quick,
+		halls = halls,
 	}
 end
 

@@ -231,9 +231,20 @@ function Wardrobe.pedlarFor(hour: number): { Offer }
 	return out
 end
 
--- Whether an offer is on sale right now, and its price.
+-- What each shop takes: the profile field it is paid from, and its name.
+Wardrobe.CURRENCY = {
+	shop = { field = "embers", name = "Embers" },
+	pedlar = { field = "embers", name = "Embers" },
+	valor = { field = "marks", name = "Marks" },
+}
+
+-- Whether an offer is on sale right now, and its price in that shop's
+-- currency.
 function Wardrobe.priceNow(where: string, id: string, now: number): number?
-	if where == "shop" then
+	if where == "valor" then
+		local c = Cosmetics.byId[id]
+		return if c and c.source == "valor" then c.marks else nil
+	elseif where == "shop" then
 		for _, offer in Wardrobe.shopFor(now // 86400) do
 			if offer.id == id then
 				return offer.price

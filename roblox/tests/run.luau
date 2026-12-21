@@ -1532,6 +1532,212 @@ test("Asking to join a climb: room, a floor left, and the party's word", functio
 	equal(Climbs.catchUp(3), 4, "two relics for each floor missed")
 end)
 
+-- Guilds -------------------------------------------------------------------------
+
+local Guilds = load("Guilds")
+
+local function guildOf(members: number)
+	local g = Guilds.new("g1", "Night Lamps", "LAMP", 1, "Ash", 1000)
+	g.join = "open"
+	for id = 2, members do
+		Guilds.join(g, id, `P{id}`, 1000)
+	end
+	return g
+end
+
+test("Guild names and tags: tidy, sized, and compared without case", function()
+	equal(Guilds.cleanName("  Night   Lamps "), "Night Lamps", "spaces are tidied")
+	equal(Guilds.cleanName("ab"), nil, "three characters at least")
+	equal(Guilds.cleanName(string.rep("a", 21)), nil, "twenty at most")
+	equal(Guilds.cleanName("<b>Loud</b>"), nil, "no markup")
+	equal(Guilds.cleanName("Ночь"), "Ночь", "any alphabet")
+	equal(Guilds.nameKey("Night Lamps"), Guilds.nameKey("night lamps"), "one name, whatever the case")
+	equal(Guilds.cleanTag("lamp"), "LAMP", "tags are capitals")
+	equal(Guilds.cleanTag("LA"), nil, "three letters at least")
+	equal(Guilds.cleanTag("L4MP"), nil, "letters only")
+end)
+
+test("Joining a guild: open, by request, or by invite", function()
+	local g = guildOf(1)
+	check(Guilds.join(g, 2, "Bryn", 1000), "open to anyone")
+	g.join = "request"
+	local joined, why = Guilds.join(g, 3, "Cole", 1000)
+	check(not joined and why == "requested" and g.requests["3"], "a request waits")
+	check(not Guilds.decide(g, 2, 3, true, 1000), "a member cannot answer it")
+	check(Guilds.decide(g, 1, 3, true, 1000) and g.members["3"], "the leader can")
+	equal(g.requests["3"], nil, "and it is gone")
+	g.join = "invite"
+	check(not Guilds.join(g, 4, "Dara", 1000), "closed without an invite")
+	check(not Guilds.invite(g, 2, 4, 1000), "a member cannot invite")
+	check(Guilds.invite(g, 1, 4, 1000), "the leader can")
+	check(not Guilds.join(g, 4, "Dara", 1000 + Guilds.INVITE_SECONDS + 1), "an old invite has run out")
+	check(Guilds.join(g, 4, "Dara", 1001), "a fresh one lets them in")
+end)
+
+test("A guild has room for forty, and more as it grows", function()
+	local g = guildOf(40)
+	local ok = Guilds.join(g, 41, "Late", 1000)
+	check(not ok, "full")
+	equal(Guilds.slots(1), 40, "forty at first")
+	equal(Guilds.slots(Guilds.MAX_LEVEL), 50, "fifty at the top")
+end)
+
+test("Ranks: who may do what to whom", function()
+	local g = guildOf(4)
+	check(not Guilds.setRank(g, 2, 3, "officer"), "only the leader names officers")
+	check(Guilds.setRank(g, 1, 2, "officer"), "Bryn is one")
+	check(Guilds.setRank(g, 1, 3, "officer"), "Cole too")
+	check(not Guilds.setRank(g, 1, 4, "leader"), "the lead is handed over, not given as a rank")
+	check(Guilds.remove(g, 2, 4), "an officer removes a member")
+	check(not Guilds.remove(g, 2, 3), "but not another officer")
+	check(not Guilds.remove(g, 2, 1), "nor the leader")
+	check(Guilds.setMotd(g, 2, "Climb!"), "officers write the message of the day")
+	check(not Guilds.setJoin(g, 2, "open"), "but the leader decides who may join")
+	check(Guilds.setLead(g, 1, 3), "the lead passes on")
+	equal(g.leader, 3, "to Cole")
+	equal(g.members["1"].r, "officer", "and the old leader stays an officer")
+end)
+
+test("A leaving leader hands over, and the last one out closes the guild", function()
+	local g = guildOf(3)
+	Guilds.setRank(g, 1, 3, "officer")
+	equal(Guilds.leave(g, 1), "left", "the leader goes")
+	equal(g.leader, 3, "an officer takes over before a member who joined earlier")
+	equal(g.members["3"].r, "leader", "with the rank")
+	Guilds.leave(g, 2)
+	equal(Guilds.leave(g, 3), "closed", "nobody left")
+end)
+
+test("Guild levels: from what members earn, opening looks and places", function()
+	equal(Guilds.levelOf(0), 1, "starts at one")
+	local last = 0
+	for level = 1, Guilds.MAX_LEVEL - 1 do
+		local at = Guilds.xpFor(level + 1)
+		check(at > last, "each level takes more")
+		equal(Guilds.levelOf(at), level + 1, `level {level + 1} at its XP`)
+		equal(Guilds.levelOf(at - 1), level, "and not a point before")
+		last = at
+	end
+	equal(Guilds.levelOf(10 ^ 9), Guilds.MAX_LEVEL, "stops at the top")
+	local g = guildOf(1)
+	local late = Guilds.SHAPES[#Guilds.SHAPES]
+	check(not Guilds.setEmblem(g, 1, { shape = late.id, cloth = "ember", metal = "brass" }), "a later shape waits for its level")
+	check(Guilds.setEmblem(g, 1, { shape = Guilds.SHAPES[2].id, cloth = "moss", metal = "brass" }), "an early one is open")
+	equal(g.emblem.cloth, "moss", "and hangs")
+	g.xp = Guilds.xpFor(Guilds.MAX_LEVEL)
+	check(Guilds.setEmblem(g, 1, { shape = late.id, cloth = "ember", metal = "brass" }), "everything is open at the top")
+end)
+
+test("The weekly contract: shared, counted, paid once to those who helped", function()
+	local g = guildOf(3)
+	Guilds.startWeek(g, 50, 1000)
+	local contract = g.contract
+	check(contract.goal > 0 and Guilds.CONTRACTS[contract.kind], "there is one")
+	local again = guildOf(3)
+	Guilds.startWeek(again, 50, 1000)
+	equal(again.contract.kind, contract.kind, "the same for this guild all week")
+	local work = { xp = 500 }
+	work[contract.kind] = contract.goal - 1
+	Guilds.contribute(g, 1, work, 50, 1000)
+	equal(Guilds.owed(g, 1, 0), nil, "not done yet")
+	equal(g.members["1"].w, 500, "XP counts for the member")
+	equal(g.weekXp, 500, "for the week")
+	equal(g.xp, 500, "and for the guild")
+	local last = { xp = 100 }
+	last[contract.kind] = 5
+	Guilds.contribute(g, 2, last, 50, 1000)
+	equal(Guilds.owed(g, 1, 0), 50, "Ash is owed week 50")
+	equal(Guilds.owed(g, 1, 50), nil, "once")
+	equal(Guilds.owed(g, 3, 0), nil, "and not someone who did not help")
+	Guilds.startWeek(g, 51, 1000)
+	equal(g.weekXp, 0, "a new week starts at nothing")
+	equal(g.members["1"].w, 0, "for members too")
+	equal(g.xp, 600, "the guild keeps its XP")
+	equal(Guilds.owed(g, 2, 0), 50, "last week's is still paid to whoever was away")
+	Guilds.startWeek(g, 53, 1000)
+	equal(Guilds.owed(g, 2, 0), nil, "but not forever")
+end)
+
+test("A bigger guild's contract asks for more, a small one's can be done alone", function()
+	local small, big = guildOf(1), guildOf(20)
+	Guilds.startWeek(small, 50, 1000)
+	Guilds.startWeek(big, 50, 1000)
+	equal(big.contract.goal, small.contract.goal * 20, "in step with its members")
+	local sleepy = guildOf(20)
+	Guilds.startWeek(sleepy, 50, 1000 + 30 * 86400)
+	equal(sleepy.contract.goal, small.contract.goal, "members long away are not counted")
+end)
+
+test("A damaged guild record is repaired, or refused", function()
+	equal(Guilds.clean(nil), nil, "nothing")
+	equal(Guilds.clean({ id = "x" }), nil, "no members")
+	local g = guildOf(2)
+	g.requests, g.invites, g.emblem, g.contract = nil, nil, { shape = "nope" }, nil
+	local fixed = Guilds.clean(g)
+	check(fixed.requests and fixed.invites, "missing lists come back")
+	check(Guilds.shapeById[fixed.emblem.shape], "an unknown emblem becomes a plain one")
+	g.leader = 99
+	equal(Guilds.clean(g).leader, 1, "a guild always has a leader")
+end)
+
+test("Climbing with a guildmate pays 5% more Embers and nothing else", function()
+	local base = { won = true, floorsCleared = 5, roomsCleared = 30, kills = 150, bossKilled = true, reactions = 40, crossReactions = 0 }
+	base.relights, base.newDiscoveries, base.seconds = 0, 0, 60
+	local alone = Progression.reward(table.clone(base))
+	base.guildmate = true
+	local with = Progression.reward(base)
+	equal(with.xp, alone.xp, "the same XP")
+	equal(with.embers, math.floor(alone.embers * 1.05 + 0.5), "a twentieth more Embers")
+	equal(with.lines[#with.lines].embers, with.embers - alone.embers, "shown on its own line")
+end)
+
+test("Asking to join, then changing your mind", function()
+	local g = guildOf(2)
+	g.join = "request"
+	Guilds.join(g, 3, "Cole", 1000)
+	check(Guilds.withdraw(g, 3) and g.requests["3"] == nil, "the request is taken back")
+	check(not Guilds.withdraw(g, 3), "once")
+	check(Guilds.withdraw(g, 2) and g.members["2"] == nil, "someone let in after they joined another guild is taken off")
+	check(not Guilds.withdraw(g, 1), "but never the leader")
+end)
+
+test("A guild's message: one tidy line, cut to length", function()
+	equal(Guilds.cleanMotd("  Raid\n tonight  "), "Raid tonight", "one line")
+	equal(utf8.len(Guilds.cleanMotd(string.rep("я", 400))), Guilds.MOTD_LENGTH, "cut by letters, not bytes")
+	equal(Guilds.cleanMotd(5), nil, "text only")
+	equal(Guilds.cleanMotd("\255\254"), nil, "and readable text")
+	equal(Guilds.cleanMotd(""), "", "or none")
+end)
+
+test("Marks buy cosmetics and nothing else", function()
+	local Cosmetics = load("Cosmetics")
+	local shelf = Cosmetics.valor()
+	check(#shelf >= 6, "a shelf of them")
+	for i, c in shelf do
+		equal(c.source, "valor", c.id)
+		check(c.marks and c.marks >= Guilds.CONTRACT_MARKS, `{c.id} has a price in Marks`)
+		equal(c.price, nil, `{c.id} has none in Embers`)
+		check(i == 1 or shelf[i - 1].marks <= c.marks, "cheapest first")
+	end
+	check(shelf[1].marks <= 2 * Guilds.CONTRACT_MARKS, "the first is two contracts away at most")
+	local Wardrobe = load("Wardrobe")
+	local first = shelf[1]
+	equal(Wardrobe.priceNow("valor", first.id, 0), first.marks, "always on the shelf")
+	equal(Wardrobe.priceNow("valor", "trail_moss", 0), nil, "Ember goods are not")
+	for day = 1, 60 do
+		equal(Wardrobe.priceNow("shop", first.id, day * 86400), nil, "and Embers never buy it")
+	end
+	equal(Wardrobe.CURRENCY.valor.field, "marks", "paid in Marks")
+	equal(Wardrobe.CURRENCY.shop.field, "embers", "the shop in Embers")
+end)
+
+test("The Journey asks for everything the game has", function()
+	local Journey = load("Journey")
+	for _, id in { "cosmetic", "guild" } do
+		check(Journey.byId[id].ready, `{id} is on it`)
+	end
+end)
+
 -- Report -------------------------------------------------------------------------
 
 print(`{passed} passed, {failed} failed`)

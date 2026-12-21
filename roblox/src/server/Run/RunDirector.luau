@@ -28,6 +28,7 @@ local Rng = require(Shared.Rng)
 local Tree = require(Shared.Tree)
 
 local Friends = require(script.Parent.Parent.Friends)
+local GuildHall = require(script.Parent.Parent.GuildHall)
 local Profiles = require(script.Parent.Parent.Profiles)
 local Growth = require(script.Parent.Parent.Growth)
 local Retention = require(script.Parent.Parent.Retention)
@@ -1136,9 +1137,12 @@ function RunDirector.finish(run, won: boolean)
 		local numbers = climbNumbers(run, climber, won)
 		local bosses, floorRooms = shareOf(run, climber)
 		local levels = {}
+		local guild = player:GetAttribute("GuildId")
+		local guildmate = false
 		for _, other in run.climbersList do
 			if other ~= climber then
 				table.insert(levels, other.player:GetAttribute("Level") or 1)
+				guildmate = guildmate or (guild ~= nil and other.player:GetAttribute("GuildId") == guild)
 			end
 		end
 		local spent = seconds - (climber.joinedSeconds or 0)
@@ -1157,6 +1161,7 @@ function RunDirector.finish(run, won: boolean)
 			mode = run.mode.id,
 			friends = math.min(climber.friends or 0, math.max(0, (run.maxParty or 1) - 1)),
 			mentor = Parties.mentor(player:GetAttribute("Level") or 1, levels),
+			guildmate = guildmate,
 		}
 		local c = climber.summary
 		local combos = {}
@@ -1187,6 +1192,16 @@ function RunDirector.finish(run, won: boolean)
 			bossesBeaten = bosses,
 		}
 		local reward = Progression.reward(summary)
+		-- The guild counts what the climb itself earned, before any boosts.
+		local guildName = GuildHall.contribute(player, {
+			xp = reward.xp,
+			kills = summary.kills,
+			rooms = summary.roomsCleared,
+			bosses = numbers.bossKills,
+			reactions = summary.reactions,
+			climbs = if summary.floorsCleared >= 1 then 1 else 0,
+		})
+		local guildLine = if guildName then `{guildName} gained {reward.xp} guild XP` else nil
 		task.spawn(function()
 			local extraLines = {}
 			local goal = nil
@@ -1218,6 +1233,9 @@ function RunDirector.finish(run, won: boolean)
 				for _, line in Progression.unlocksAt(level) do
 					table.insert(unlocks, line)
 				end
+			end
+			if guildLine then
+				table.insert(unlocks, guildLine)
 			end
 			local discoveries = {}
 			for _, id in climber.summary.newDiscoveries do
