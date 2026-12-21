@@ -43,7 +43,13 @@ local WINGS: { Wing } = {
 			{
 				cells = { { 3, 2 }, { 3, 3 } },
 				type = "combat",
-				more = { foes = { { kind = "dawnling", count = 2, each = 1 } } },
+				more = {
+					foes = { { kind = "dawnling", count = 2, each = 1 } },
+					hint = {
+						"Two bodies, one life",
+						"These pairs are bound together. Strike one far below the other and it can't be hurt: bring both down at once.",
+					},
+				},
 			},
 			{ cells = { { 1, 2 }, { 2, 2 } }, type = "combat" },
 			{
@@ -78,6 +84,10 @@ local WINGS: { Wing } = {
 				type = "combat",
 				more = {
 					foes = { { kind = "chorister", count = 3, each = 1 } },
+					hint = {
+						"They sing in the dark",
+						"Nothing hurts them there. Cast at both lanterns together, one climber each, and strike while they burn.",
+					},
 					verse = 2,
 					lanterns = lanterns({ { x = -14, z = -26 }, { x = 14, z = 26 } }, false),
 					pillars = { { x = 0, z = -8 }, { x = 0, z = 8 } },
@@ -117,7 +127,13 @@ local WINGS: { Wing } = {
 			{
 				cells = { { 1, 1 }, { 2, 1 } },
 				type = "combat",
-				more = { foes = { { kind = "courtier", count = 3, each = 1 } } },
+				more = {
+					foes = { { kind = "courtier", count = 3, each = 1 } },
+					hint = {
+						"The empty court",
+						"Their wards break when two climbers' elements react. Strike one that a friend has just struck.",
+					},
+				},
 			},
 			{ cells = { { 1, 2 }, { 2, 2 }, { 1, 3 } }, type = "combat" },
 			{

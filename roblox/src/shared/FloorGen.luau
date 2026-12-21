@@ -29,6 +29,7 @@ export type Room = {
 	foes: { Lesson }?, -- its own fight, in place of the floor's roster
 	lanterns: { { x: number, z: number, lit: boolean } }?,
 	pillars: { { x: number, z: number } }?,
+	hint: { string }?, -- a title and a line as its fight begins
 	verse: number?, -- how many lanterns must burn together
 	divided: boolean?, -- a low wall across the middle, with two gaps
 	tiles: number?, -- a floor of this many tiles a side, which can fall

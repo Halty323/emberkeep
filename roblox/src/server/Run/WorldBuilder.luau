@@ -11,14 +11,23 @@ local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Config = require(Shared.Config)
 local FloorGen = require(Shared.FloorGen)
 local Floors = require(Shared.Floors)
+local Raids = require(Shared.Raids)
 local Rng = require(Shared.Rng)
 
 local Decor = require(script.Parent.Decor)
 
-export type Lantern = { id: number, position: Vector3, burning: boolean, flame: BasePart, light: PointLight }
+export type Lantern = {
+	id: number,
+	position: Vector3,
+	burning: boolean,
+	first: boolean, -- as the floor was built
+	flame: BasePart,
+	light: PointLight,
+}
 export type Prop = { id: number, part: BasePart, position: Vector3, radius: number, hp: number, room: string }
 export type Pillar = { position: Vector3, radius: number }
 export type Seam = { id: string, point: Vector3, parts: { BasePart }, revealed: boolean, rooms: { string } }
+export type Tile = { part: BasePart, ring: number, home: CFrame, color: Color3, material: Enum.Material }
 export type Mount = { id: string, position: Vector3, normal: Vector3, canvas: BasePart }
 export type RoomWorld = {
 	id: string,
@@ -31,6 +40,8 @@ export type RoomWorld = {
 	center: Vector3,
 	anchor: Vector3, -- centre of the room's first cell
 	mounts: { Mount }, -- a gallery's paintings
+	tiles: { Tile }, -- a floor that can fall (the raid's last hall)
+	shrink: number, -- how far its edges have fallen in, in studs
 }
 export type World = {
 	folder: Model,
@@ -91,7 +102,7 @@ function WorldBuilder.inside(world: World, room: RoomWorld, position: Vector3, m
 	end
 	local p = position - world.origin
 	local lx, lz = p.X - x * CELL, p.Z - z * CELL
-	local m = margin + T / 2
+	local m = margin + T / 2 + room.shrink
 	if lx < m and not room.cells[FloorGen.key(x - 1, z)] then
 		return false
 	end
@@ -140,7 +151,14 @@ local function buildLantern(world: World, parent: Instance, position: Vector3, b
 	light.Brightness = 1.5
 	light.Shadows = true
 	light.Parent = flame
-	local lantern: Lantern = { id = #world.lanterns + 1, position = position, burning = true, flame = flame, light = light }
+	local lantern: Lantern = {
+		id = #world.lanterns + 1,
+		position = position,
+		burning = true,
+		first = burning,
+		flame = flame,
+		light = light,
+	}
 	table.insert(world.lanterns, lantern)
 	WorldBuilder.setLantern(lantern, burning, true)
 	return lantern
@@ -418,6 +436,107 @@ local function buildProp(world: World, room: RoomWorld, position: Vector3, rng: 
 	table.insert(room.props, prop)
 end
 
+-- A square stone column with a plinth and a capital, up to the ceiling joists.
+local function buildPillar(geometry: Instance, room: RoomWorld, at: Vector3, look: any)
+	part(
+		geometry,
+		"Pillar",
+		Vector3.new(4, H, 4),
+		CFrame.new(at + Vector3.new(0, H / 2, 0)),
+		look.wall:Lerp(look.cap, 0.3),
+		look.wallMaterial
+	)
+	for _, trim in { { y = 0.8, h = 1.6 }, { y = H - 2.6, h = 1.2 } } do
+		Decor.bit(
+			geometry,
+			"PillarTrim",
+			Vector3.new(5.2, trim.h, 5.2),
+			CFrame.new(at + Vector3.new(0, trim.y, 0)),
+			look.cap,
+			Enum.Material.Slate
+		)
+	end
+	table.insert(room.pillars, { position = at, radius = 2.5 })
+end
+
+-- A wall across a two by two hall, too high to jump and low enough to see
+-- over, with a gap in the middle of each half.
+local DIVIDER, GAP = 8.5, 14
+local function buildDivider(geometry: Instance, center: Vector3, look: any)
+	local long = CELL - GAP
+	for _, piece in { { -CELL + (long / 2) / 2, long / 2 }, { 0, long }, { CELL - (long / 2) / 2, long / 2 } } do
+		local at = center + Vector3.new(0, 0, piece[1])
+		part(
+			geometry,
+			"Divider",
+			Vector3.new(3, DIVIDER, piece[2]),
+			CFrame.new(at + Vector3.new(0, DIVIDER / 2, 0)),
+			look.wall:Lerp(look.cap, 0.3),
+			look.wallMaterial
+		)
+		Decor.bit(
+			geometry,
+			"DividerCap",
+			Vector3.new(4, 0.8, piece[2] + 0.8),
+			CFrame.new(at + Vector3.new(0, DIVIDER + 0.4, 0)),
+			look.cap,
+			Enum.Material.Slate
+		)
+	end
+end
+
+-- A two by two hall's floor in `n` by `n` slabs, so that its edges can fall.
+local function buildTiles(geometry: Instance, room: RoomWorld, n: number, color: Color3, material: Enum.Material)
+	local size = CELL * 2 / n
+	for x = 1, n do
+		for z = 1, n do
+			local at = room.center + Vector3.new((x - 0.5) * size - CELL, -1, (z - 0.5) * size - CELL)
+			local shade = if (x + z) % 2 == 0 then color else color:Lerp(Color3.new(0, 0, 0), 0.12)
+			local slab = part(geometry, "Tile", Vector3.new(size - 0.15, 2, size - 0.15), CFrame.new(at), shade, material)
+			table.insert(room.tiles, {
+				part = slab,
+				ring = Raids.ringOf(x, z, n),
+				home = slab.CFrame,
+				color = shade,
+				material = material,
+			})
+		end
+	end
+end
+
+-- The slabs of one ring, warned, dropped, or all put back.
+function WorldBuilder.warnRing(room: RoomWorld, ring: number)
+	for _, tile in room.tiles do
+		if tile.ring == ring then
+			tile.part.Color = tile.color:Lerp(Color3.fromHex("ff5a3a"), 0.6)
+			tile.part.Material = Enum.Material.CrackedLava
+		end
+	end
+end
+
+function WorldBuilder.dropRing(room: RoomWorld, ring: number)
+	for _, tile in room.tiles do
+		if tile.ring == ring then
+			tile.part.CanCollide = false
+			TweenService:Create(tile.part, TweenInfo.new(1.1, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+				CFrame = tile.home * CFrame.new(0, -60, 0) * CFrame.Angles(0.4, 0, 0.3),
+				Transparency = 1,
+			}):Play()
+		end
+	end
+	room.shrink = math.max(room.shrink, ring * CELL * 2 / math.sqrt(#room.tiles))
+end
+
+function WorldBuilder.raiseTiles(room: RoomWorld)
+	for _, tile in room.tiles do
+		tile.part.CanCollide = true
+		tile.part.Color = tile.color
+		tile.part.Material = tile.material
+		TweenService:Create(tile.part, TweenInfo.new(0.6, Enum.EasingStyle.Quad), { CFrame = tile.home, Transparency = 0 }):Play()
+	end
+	room.shrink = 0
+end
+
 local function buildMotes(parent: Instance, center: Vector3, size: Vector3, color: Color3)
 	local holder = part(parent, "Motes", size, CFrame.new(center + Vector3.new(0, H / 2, 0)), color, Enum.Material.SmoothPlastic)
 	holder.Transparency = 1
@@ -495,6 +614,8 @@ function WorldBuilder.build(plan: FloorGen.FloorPlan, origin: Vector3, parent: I
 			center = (minP + maxP) / 2,
 			anchor = WorldBuilder.cellCenter(origin, first.x, first.z),
 			mounts = {},
+			tiles = {},
+			shrink = 0,
 		}
 		world.rooms[id] = roomWorld
 		-- Dressing has its own stream so it never shifts the layout's rolls.
@@ -512,16 +633,21 @@ function WorldBuilder.build(plan: FloorGen.FloorPlan, origin: Vector3, parent: I
 		if room.type == "dark" then
 			floorColor = floorColor:Lerp(Color3.fromHex("2a1a26"), 0.55)
 		end
+		if room.tiles then
+			buildTiles(geometry, roomWorld, room.tiles, floorColor, look.floorMaterial)
+		end
 		for _, c in room.cells do
 			local centre = WorldBuilder.cellCenter(origin, c.x, c.z)
-			part(
-				geometry,
-				"Floor",
-				Vector3.new(CELL + T, 2, CELL + T),
-				CFrame.new(centre - Vector3.new(0, 1, 0)),
-				floorColor,
-				look.floorMaterial
-			)
+			if not room.tiles then
+				part(
+					geometry,
+					"Floor",
+					Vector3.new(CELL + T, 2, CELL + T),
+					CFrame.new(centre - Vector3.new(0, 1, 0)),
+					floorColor,
+					look.floorMaterial
+				)
+			end
 			-- Walls on every edge this room does not share with itself.
 			for _, d in { { x = 1, z = 0 }, { x = -1, z = 0 }, { x = 0, z = 1 }, { x = 0, z = -1 } } do
 				if cells[FloorGen.key(c.x + d.x, c.z + d.z)] then
@@ -555,12 +681,14 @@ function WorldBuilder.build(plan: FloorGen.FloorPlan, origin: Vector3, parent: I
 			-- Lanterns stand near the corners; the cellar keeps many dead.
 			local corner = CELL / 2 - 5
 			for _, offset in
-				{
-					Vector3.new(-corner, 0, -corner),
-					Vector3.new(corner, 0, -corner),
-					Vector3.new(-corner, 0, corner),
-					Vector3.new(corner, 0, corner),
-				}
+				if room.lanterns
+					then {}
+					else {
+						Vector3.new(-corner, 0, -corner),
+						Vector3.new(corner, 0, -corner),
+						Vector3.new(-corner, 0, corner),
+						Vector3.new(corner, 0, corner),
+					}
 			do
 				if rng:chance(0.75) or #roomWorld.lanterns == 0 then
 					-- Death keeps its room dark: every lantern there is cold.
@@ -579,35 +707,15 @@ function WorldBuilder.build(plan: FloorGen.FloorPlan, origin: Vector3, parent: I
 			end
 			-- Fights get pillars to hide behind and crates to break.
 			if room.type == "combat" or room.type == "boss" then
-				local spots = if rng:chance(0.5)
-					then { Vector3.new(-CELL * 0.22, 0, -CELL * 0.18), Vector3.new(CELL * 0.22, 0, CELL * 0.18) }
+				local spots = if room.pillars
+					then {}
+					elseif rng:chance(0.5) then { Vector3.new(-CELL * 0.22, 0, -CELL * 0.18), Vector3.new(CELL * 0.22, 0, CELL * 0.18) }
 					else { Vector3.new(CELL * 0.22, 0, -CELL * 0.18), Vector3.new(-CELL * 0.22, 0, CELL * 0.18) }
 				for _, s in spots do
 					if room.type == "boss" and #room.cells == 1 then
 						s *= 1.35
 					end
-					local at = centre + s
-					-- A square stone column with a plinth and a capital, up
-					-- to the ceiling joists.
-					part(
-						geometry,
-						"Pillar",
-						Vector3.new(4, H, 4),
-						CFrame.new(at + Vector3.new(0, H / 2, 0)),
-						look.wall:Lerp(look.cap, 0.3),
-						look.wallMaterial
-					)
-					for _, trim in { { y = 0.8, h = 1.6 }, { y = H - 2.6, h = 1.2 } } do
-						Decor.bit(
-							geometry,
-							"PillarTrim",
-							Vector3.new(5.2, trim.h, 5.2),
-							CFrame.new(at + Vector3.new(0, trim.y, 0)),
-							look.cap,
-							Enum.Material.Slate
-						)
-					end
-					table.insert(roomWorld.pillars, { position = at, radius = 2.5 })
+					buildPillar(geometry, roomWorld, centre + s, look)
 				end
 				if room.type == "combat" then
 					for _ = 1, rng:int(1, 3) do
@@ -622,6 +730,16 @@ function WorldBuilder.build(plan: FloorGen.FloorPlan, origin: Vector3, parent: I
 					end
 				end
 			end
+		end
+		-- What a raid's room places for itself, from its middle.
+		for _, l in room.lanterns or {} do
+			table.insert(roomWorld.lanterns, buildLantern(world, geometry, roomWorld.center + Vector3.new(l.x, 0, l.z), l.lit, look.lamp))
+		end
+		for _, p in room.pillars or {} do
+			buildPillar(geometry, roomWorld, roomWorld.center + Vector3.new(p.x, 0, p.z), look)
+		end
+		if room.divided then
+			buildDivider(geometry, roomWorld.center, look)
 		end
 		if room.type == "secret" and room.variant == "gallery" then
 			buildGallery(world, roomWorld, roomWorld.anchor, decorRng)

@@ -741,6 +741,9 @@ function Spells.react(run, foe, reaction, climber, holder, arriving: string?, st
 		climber.summary.crossReactions += 1
 		holder.summary.crossReactions += 1
 	end
+	if foe.spec.onReaction then
+		foe.spec.onReaction(run, foe, climber, cross)
+	end
 	local function hit(target, amount: number)
 		Foes.damage(run, target, amount, { owner = climber, cause = "reaction", dir = (Foes.center(target) - at).Unit })
 	end

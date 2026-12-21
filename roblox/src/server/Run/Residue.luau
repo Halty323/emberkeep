@@ -240,6 +240,18 @@ function Residue:setTile(ix: number, iz: number, kind: string, lasting: boolean?
 	end
 end
 
+-- A room's floor wiped clean, and the air above it.
+function Residue:clearRoom(room)
+	for _, t in self:roomTiles(room) do
+		self:setTile(t[1], t[2], "")
+	end
+	for i = #self.clouds, 1, -1 do
+		if self.run.Builder.roomAt(self.world, self.clouds[i].at) == room.id then
+			self:removeCloud(i)
+		end
+	end
+end
+
 -- Lays a patch. Fire only takes on wax and moss; nothing covers fire.
 function Residue:add(kind: string, at: Vector3, radius: number, lasting: boolean?, tame: boolean?)
 	for _, t in self:tilesIn(at, radius) do

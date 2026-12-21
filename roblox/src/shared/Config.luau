@@ -20,6 +20,7 @@ Config.MAX_PARTY = 4
 Config.QUEUE_SECONDS = 15
 Config.PARTY_FOE_COUNT = 0.35 -- +35% foes per extra player
 Config.PARTY_FOE_HEALTH = 0.3 -- +30% foe health per extra player
+Config.RAID_BOSS_HEALTH = 0.65 -- a raid boss's health for each climber
 Config.REKINDLE_SECONDS = 3
 Config.REKINDLE_RANGE = 9
 
@@ -80,6 +81,11 @@ Config.STUDIO_CLOCK = "shower"
 -- server with two players can try invites, joining a climb and the friend
 -- bonus. Published servers always ask Roblox.
 Config.STUDIO_FRIENDS = true
+
+-- Studio testing: lets one player start a raid, whose doors otherwise take
+-- two. What needs a second pair of hands is easier with nobody there.
+-- Published servers always ask for two.
+Config.STUDIO_SOLO_RAID = true
 
 -- Studio testing: what the calendar is told, as if the owner had typed it
 -- after /live. "" follows the real date. "holiday thaw" or "kindling on"

@@ -403,6 +403,18 @@ function Altar.fightBegan(run, room)
 	end
 end
 
+-- The party fell and will fight again: so does the trial.
+function Altar.fightLost(run)
+	for _, climber in run.climbersList do
+		local trial = climber.trial
+		if trial and trial.kind == "no_dash" and trial.state == "running" then
+			trial.state = "waiting"
+			trial.fight = nil
+			Altar.publish(climber)
+		end
+	end
+end
+
 function Altar.roomCleared(run, room)
 	for _, climber in run.climbersList do
 		local trial = climber.trial

@@ -205,6 +205,10 @@ local function healthFor(run, def, kind: string): number
 	local tough = FoeKinds.TOUGHNESS[math.clamp(depth, 1, #FoeKinds.TOUGHNESS)]
 	local heat = run.heatHealth or 1
 	if def.boss then
+		-- A raid's bosses are made for a party: twice the hands, twice the work.
+		if run.raid then
+			partyScale = Config.RAID_BOSS_HEALTH * party
+		end
 		return def.health * (1 + 0.16 * (depth - 1)) * partyScale * power * tough * heat * (run.heatBoss or 1)
 	end
 	local swarm = if run.world.plan.twist == "swarming" then 0.8 else 1
@@ -293,6 +297,7 @@ function Foes.spawn(run, kind: string, room, position: Vector3, opts)
 		elite = "",
 		summoned = opts and opts.summoned or false,
 		dashedBy = {},
+		bar = if opts and opts.second then "Boss2" else "Boss", -- which health bar is its
 		rng = Rng.derive("foe", run.seed, run.floorNumber, run.nextFoeId),
 	}
 	buildBody(foe, def)
@@ -306,9 +311,9 @@ function Foes.spawn(run, kind: string, room, position: Vector3, opts)
 		foe.spec.setup(run, foe, opts)
 	end
 	if foe.boss then
-		runState:SetAttribute("BossName", run.world.floor.boss.name)
-		runState:SetAttribute("BossHP", foe.hp)
-		runState:SetAttribute("BossMaxHP", foe.maxHp)
+		runState:SetAttribute(`{foe.bar}Name`, foe.spec.title or run.world.floor.boss.name)
+		runState:SetAttribute(`{foe.bar}HP`, foe.hp)
+		runState:SetAttribute(`{foe.bar}MaxHP`, foe.maxHp)
 		run.boss = foe
 	end
 	-- A foe that has just appeared cannot hurt by touch for a moment.
@@ -677,9 +682,9 @@ local function setBossBar(run, foe)
 		return
 	end
 	if foe.spec.bossFraction then
-		runState:SetAttribute("BossHP", foe.maxHp * foe.spec.bossFraction(run, foe))
+		runState:SetAttribute(`{foe.bar}HP`, foe.maxHp * foe.spec.bossFraction(run, foe))
 	else
-		runState:SetAttribute("BossHP", math.max(0, foe.hp))
+		runState:SetAttribute(`{foe.bar}HP`, math.max(0, foe.hp))
 	end
 end
 Foes.setBossBar = setBossBar
@@ -702,6 +707,17 @@ function Foes.damage(run, foe, amount: number, info): number
 		end
 	end
 	local scale = if foe.spec.damageScale then foe.spec.damageScale(run, foe, info) else 1
+	if scale == 0 then
+		-- Nothing gets through. (It does not count as progress, so a room of
+		-- foes nobody can hurt still opens in the end.)
+		if cause ~= "dot" then
+			table.insert(
+				run.hitQueue,
+				{ p = Foes.center(foe) + Vector3.new(0, foe.height / 2, 0), d = 0, c = Color3.fromHex("a3a0ac"), g = true }
+			)
+		end
+		return 0
+	end
 	local dealt = amount * scale
 	if exposed(run, foe) then
 		dealt *= Config.EXPOSED_DAMAGE * run.rules.exposed
@@ -861,9 +877,11 @@ function Foes.kill(run, foe, killer)
 		foe.cleanup = nil
 	end
 	if foe.boss then
-		runState:SetAttribute("BossHP", 0)
+		runState:SetAttribute(`{foe.bar}HP`, 0)
 		run.boss = nil
-		run.Director.bossDefeated(run, foe)
+		if not foe.quiet then
+			run.Director.bossDefeated(run, foe)
+		end
 	end
 end
 
@@ -1200,7 +1218,7 @@ function Foes.rosterFor(run): { { kind: string, weight: number, cap: number } }
 		table.insert(list, { kind = e.kind, weight = e.weight, cap = e.cap })
 		have[e.kind] = true
 	end
-	for i = 1, math.min(run.floorNumber - 1, #climb.themes) do
+	for i = 1, if run.raid then 0 else math.min(run.floorNumber - 1, #climb.themes) do
 		for _, e in floors.byId[climb.themes[i]].roster do
 			if not have[e.kind] and not table.find(FoeKinds.CLASSICS, e.kind) then
 				have[e.kind] = true
@@ -1318,7 +1336,15 @@ function Foes.spawnEncounter(run, room, opts)
 		return
 	end
 	local plan
-	if opts and opts.kinds then
+	if room.plan.foes and not opts then
+		-- A raid's lesson: these foes and no others.
+		plan = {}
+		for _, lesson in room.plan.foes do
+			for _ = 1, lesson.count + lesson.each * math.max(0, #run.climbersList - 2) do
+				table.insert(plan, { kind = lesson.kind, elite = "" })
+			end
+		end
+	elseif opts and opts.kinds then
 		plan = {}
 		for _, kind in opts.kinds do
 			table.insert(plan, { kind = kind, elite = opts.elite or "" })
@@ -1427,7 +1453,7 @@ function Foes.register(map)
 	end
 end
 
-for _, name in { "Classic", "Theme", "Bosses", "Yard" } do
+for _, name in { "Classic", "Theme", "Bosses", "Raid", "Yard" } do
 	Foes.register(require(script.Parent.Kinds[name])(Foes, Spells, Party, WorldBuilder))
 end
 

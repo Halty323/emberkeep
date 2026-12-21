@@ -23,6 +23,8 @@ local Forge = require(Shared.Forge)
 local Net = require(Shared.Net)
 local Parties = require(Shared.Parties)
 local Progression = require(Shared.Progression)
+local RaidWings = require(Shared.RaidWings)
+local Raids = require(Shared.Raids)
 local Relics = require(Shared.Relics)
 local Heat = require(Shared.Heat)
 local Rng = require(Shared.Rng)
@@ -44,6 +46,7 @@ local Hazards = require(script.Parent.Hazards)
 local Loot = require(script.Parent.Loot)
 local Party = require(script.Parent.Party)
 local Powers = require(script.Parent.Powers)
+local Raid = require(script.Parent.Raid)
 local Residue = require(script.Parent.Residue)
 local Spells = require(script.Parent.Spells)
 local WorldBuilder = require(script.Parent.WorldBuilder)
@@ -88,6 +91,7 @@ function RunDirector.relight(run, _room, lantern, climber)
 		return
 	end
 	WorldBuilder.setLantern(lantern, true)
+	lantern.litAt = os.clock()
 	Spells.makeNoise(run, lantern.position, 1.5)
 	if run.boss and run.boss.alive and run.boss.spec.onRelight then
 		run.boss.spec.onRelight(run, run.boss)
@@ -117,6 +121,18 @@ local function allDown(run): boolean
 	return #run.climbersList > 0
 end
 
+-- Nobody is left standing: the climb ends, or a raid spends a chance.
+local function fallen(run, seconds: number)
+	if run.raid then
+		Raid.fell(run)
+		return
+	end
+	run.phase = "ending"
+	task.delay(seconds, function()
+		RunDirector.finish(run, false)
+	end)
+end
+
 function RunDirector.hurtClimber(run, climber, amount: number, source: string)
 	if run.phase ~= "play" then
 		return
@@ -142,10 +158,7 @@ function RunDirector.hurtClimber(run, climber, amount: number, source: string)
 		climber.lastHarm = source
 		fxEvent:FireClient(climber.player, { { t = "hurt" } })
 		if allDown(run) then
-			run.phase = "ending"
-			task.delay(1.5, function()
-				RunDirector.finish(run, false)
-			end)
+			fallen(run, 1.5)
 		end
 	end
 end
@@ -283,6 +296,9 @@ local function floorTitle(run): string
 		return run.mode.name
 	end
 	local name = run.world.floor.name
+	if run.raid then
+		return `{name} · Wing {run.floorNumber} of {run.lastFloor}`
+	end
 	if run.mode.id == "quick" then
 		return `{name} · Quick Climb {run.floorNumber}/{run.lastFloor}`
 	end
@@ -546,7 +562,7 @@ function RunDirector.addClimber(run, player: Player, guest: boolean?)
 	if guest then
 		-- What the party did before they came is not theirs to be paid for.
 		climber.joinedFloor = run.floorNumber
-		climber.catchUp = Climbs.catchUp(run.floorNumber)
+		climber.catchUp = if run.raid then 0 else Climbs.catchUp(run.floorNumber) -- a raid has its draft
 		climber.roomsBefore = run.roomsCleared
 		climber.bossesBefore = #(run.bossesBeaten or {})
 		climber.floorsBefore = run.floorNumber - 1
@@ -577,7 +593,9 @@ function RunDirector.addClimber(run, player: Player, guest: boolean?)
 	-- Heat 5 and 15, and Paper Hearts: the climb starts short of hearts.
 	climber.hp = math.max(1, climber.hp - run.rules.startHearts)
 	Party.publish(climber)
-	if not run.resume then
+	if run.raid then
+		Raid.join(run, climber)
+	elseif not run.resume then
 		offerBooks(run, climber)
 	end
 	notify:FireClient(player, {
@@ -677,10 +695,7 @@ function RunDirector.removeClimber(run, player: Player)
 		Guests.publish(run)
 	end
 	if run.phase == "play" and allDown(run) and not run.mode.practice then
-		run.phase = "ending"
-		task.delay(1, function()
-			RunDirector.finish(run, false)
-		end)
+		fallen(run, 1)
 	end
 end
 
@@ -713,7 +728,12 @@ local function beginFight(run, room, trigger)
 	if room.plan.type == "boss" then
 		local boss = run.world.floor.boss
 		RunDirector.announce(run, boss.intro[1], boss.intro[2], Color3.fromHex("ffb38a"))
-		runState:SetAttribute("BossName", boss.name)
+	end
+	if run.raid then
+		Raid.fightBegan(run)
+	end
+	if room.plan.hint then
+		RunDirector.announce(run, room.plan.hint[1], room.plan.hint[2], Raids.COLOR)
 	end
 	Foes.spawnEncounter(run, room)
 	Altar.fightBegan(run, room)
@@ -768,6 +788,9 @@ local function buildStair(run, room)
 end
 
 local function clearRoom(run, room)
+	if run.raid then
+		Raid.fightOver(run, room)
+	end
 	Foes.clearScenery(run, room)
 	run.activeRoom = nil
 	run.roomState[room.id] = "cleared"
@@ -939,10 +962,13 @@ local function buildFloor(run)
 		run.residue:destroy()
 		run.residue = nil
 	end
-	local plan = if run.mode.practice then FloorGen.yard(run.seed) else FloorGen.generate(run.seed, run.floorNumber)
+	local plan = if run.raid
+		then RaidWings.plan(run.floorNumber, run.seed)
+		elseif run.mode.practice then FloorGen.yard(run.seed)
+		else FloorGen.generate(run.seed, run.floorNumber)
 	-- How far up the tower the foes think they are. A raid's wings are
 	-- harder than the floors of the same number.
-	run.depth = run.floorNumber
+	run.depth = run.floorNumber + (if run.raid then 1 else 0)
 	run.world = WorldBuilder.build(plan, Config.FLOOR_ORIGIN, Workspace, run.rules.dead)
 	run.floorIds = run.floorIds or {}
 	if not table.find(run.floorIds, plan.floorId) then
@@ -1009,6 +1035,9 @@ local function buildFloor(run)
 		spawn.Parent = Workspace
 		run.spawn = spawn
 	end
+	if run.raid then
+		Raid.floorBuilt(run)
+	end
 	if run.mode.practice then
 		Yard.build(run, offerBooks, function(r, player)
 			RunDirector.leave(r, player, "lobby")
@@ -1023,10 +1052,11 @@ local function buildFloor(run)
 	runState:SetAttribute("Daily", run.daily)
 end
 
-function RunDirector.nextFloor(run)
+-- The party stands at the start of a floor, newly built.
+function RunDirector.toFloor(run, number: number)
 	runState:SetAttribute("Remaining", nil)
 	Altar.leaveFloor(run)
-	run.floorNumber += 1
+	run.floorNumber = number
 	Actives.clearFloor(run)
 	Foes.clearAll(run)
 	Spells.clearAll(run)
@@ -1045,6 +1075,10 @@ function RunDirector.nextFloor(run)
 		)
 		announceTwist(run, climber.player)
 	end
+end
+
+function RunDirector.nextFloor(run)
+	RunDirector.toFloor(run, run.floorNumber + 1)
 	RunDirector.saveClimb(run)
 	-- The daily climb: reaching the second floor spends the scored attempt.
 	if run.daily and run.floorNumber == 2 then
@@ -1365,6 +1399,7 @@ function RunDirector.destroy(run)
 		run.residue:destroy()
 		run.residue = nil
 	end
+	Raid.clear()
 	for _, name in
 		{ "Active", "FloorName", "FloorNumber", "Twist", "ClimbTwists", "Seed", "Phase", "BossName", "BossHP", "BossMaxHP", "Wind", "Mode" }
 	do
@@ -1457,14 +1492,16 @@ function RunDirector.start(players: { Player }, seed: number, opts)
 		RunDirector.destroy(active)
 	end
 	local mode = Climbs.mode(if opts and opts.daily then "daily" else opts and opts.mode)
-	local heat = if not mode.heat then 0 else math.clamp(math.floor(opts and opts.heat or 0), 0, Heat.MAX)
+	local raid = Raids.byId[mode.raid or ""]
+	local heat = if raid then raid.heat elseif not mode.heat then 0 else math.clamp(math.floor(opts and opts.heat or 0), 0, Heat.MAX)
 	-- One table for everything that bends the climb's numbers: its heat, then
 	-- its twists on top.
 	local twists = Twists.clean(opts and opts.twists)
 	local rules = Twists.apply(Heat.rules(heat), twists)
 	-- A saved climb picks up on the floor it was saved at.
+	-- A raid starts at the first wing its party still needs.
 	local resume = opts ~= nil and opts.resume == true and mode.resumable
-	local firstFloor = if resume then math.clamp(math.floor(opts.floor or 1), 1, mode.floors) else 1
+	local firstFloor = if resume or raid then math.clamp(math.floor(opts.floor or 1), 1, mode.floors) else 1
 	local run = {
 		seed = seed,
 		mode = mode,
@@ -1520,8 +1557,12 @@ function RunDirector.start(players: { Player }, seed: number, opts)
 		Relics = Powers,
 		Actives = Actives,
 		Altar = Altar,
+		Raid = Raid,
 	}
 	active = run
+	if raid then
+		Raid.begin(run, raid, opts.party or #players)
+	end
 	buildFloor(run)
 	runState:SetAttribute("Active", true)
 	runState:SetAttribute("Phase", "play")
@@ -1559,6 +1600,9 @@ function RunDirector.start(players: { Player }, seed: number, opts)
 				tickRooms(run)
 				tickRekindle(run, step)
 				Loot.step(run)
+			end
+			if run.raid and run.phase == "play" then
+				Raid.step(run)
 			end
 			if run.yard then
 				Yard.step(run)
@@ -1630,7 +1674,9 @@ function RunDirector.bindRemotes(onReturn: ((Player) -> ())?)
 			return
 		end
 		local kind, key, index = payload.kind, payload.key, payload.index
-		if kind == "book" and type(index) == "number" and not climber.book then
+		if kind == "book" and type(index) == "number" and run.raid then
+			Raid.chooseBook(run, climber, math.floor(index))
+		elseif kind == "book" and type(index) == "number" and not climber.book then
 			local books = Forge.starters(run.bookSeed or run.seed)
 			local book = books[math.floor(index)]
 			if book then
@@ -1641,6 +1687,9 @@ function RunDirector.bindRemotes(onReturn: ((Player) -> ())?)
 			Altar.seal(run, climber, key, math.floor(index), payload.price)
 		elseif kind == "relic" and type(key) == "string" and type(index) == "number" then
 			Loot.choose(run, climber, key, math.floor(index))
+			if run.raid then
+				Raid.chose(run, climber, key)
+			end
 		elseif kind == "results" and run.phase == "results" and (key == "lobby" or key == "again") then
 			RunDirector.leave(run, player, key)
 		end
@@ -1740,6 +1789,7 @@ function RunDirector.serveReserved()
 				twists = ticket and ticket.twists or {},
 				resume = ticket ~= nil and ticket.resume,
 				floor = ticket and ticket.floor or 1,
+				party = ticket and #ticket.party or 1,
 				server = ticket and ticket.server or "",
 				home = ticket and ticket.home,
 			})

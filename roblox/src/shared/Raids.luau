@@ -232,8 +232,8 @@ Raids.TWIN_GAP = 0.1
 
 -- Which of two twins has fallen too far behind to be hurt (1 or 2), from
 -- the share of health each has left.
-function Raids.lagging(a: number, b: number): number?
-	if math.abs(a - b) <= Raids.TWIN_GAP + 1e-6 then
+function Raids.lagging(a: number, b: number, gap: number?): number?
+	if math.abs(a - b) <= (gap or Raids.TWIN_GAP) + 1e-6 then
 		return nil
 	end
 	return if a < b then 1 else 2
