@@ -787,11 +787,15 @@ test("Two wardens have two plates, and one boss has the middle", function()
 	runState:SetAttribute("BossName", "The Warden of Dawn")
 	client.module("Hud").start()
 	has(client, "The Warden of Dawn")
+	local places: { [number]: boolean } = {}
 	local function plates(): number
 		local n = 0
+		table.clear(places)
 		for _, item in client.gui:GetDescendants() do
 			if item:IsA("TextLabel") and string.find(item.Text, "The Warden of", 1, true) and item.Parent.Visible then
 				n += 1
+				assert(not places[item.Parent.AnchorPoint.X], "side by side, not one over the other")
+				places[item.Parent.AnchorPoint.X] = true
 			end
 		end
 		return n

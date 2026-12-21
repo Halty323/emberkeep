@@ -14,6 +14,7 @@ local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Climbs = require(Shared.Climbs)
 local Config = require(Shared.Config)
 local FoeKinds = require(Shared.Foes)
+local Raids = require(Shared.Raids)
 local Rng = require(Shared.Rng)
 
 local Party = require(script.Parent.Party)
@@ -207,7 +208,7 @@ local function healthFor(run, def, kind: string): number
 	if def.boss then
 		-- A raid's bosses are made for a party: twice the hands, twice the work.
 		if run.raid then
-			partyScale = Config.RAID_BOSS_HEALTH * party
+			partyScale = Config.RAID_BOSS_HEALTH * Raids.hands(party, kind == "dawn" or kind == "dusk")
 		end
 		return def.health * (1 + 0.16 * (depth - 1)) * partyScale * power * tough * heat * (run.heatBoss or 1)
 	end

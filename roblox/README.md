@@ -23,6 +23,7 @@ What is in so far:
 - **Parties and friends.** Party up from anywhere in the Hearth, invite Roblox friends, join a friend's climb on its next floor, or find company on the Quick Join board.
 - **Guilds.** Found or join one, climb for its level and its weekly contract, and see its banner hang in the Hearth. Contracts pay Marks for the Valor shop, which sells looks only.
 - **Events that run on the clock.** Weekend Kindling, a Weekly Twist, the Weekly Gauntlet, a community goal, eight-week seasons with a free Lantern Pass, two holidays a year and leaderboards in three leagues. The owner can steer them live from the chat.
+- **Raids.** The Hollow Crown: three wings for two to four climbers from level 20, at three difficulties. Each wing's boss takes teamwork, and pays Marks once a week. The Raid Finder matches players without a party.
 - **Third-person camera.** It sits over your shoulder, and **V** switches to first person.
 
 ## Playtest on Fedora (Vinegar)
@@ -180,7 +181,7 @@ publishing.
 
 - **The courtyard.** The Hearth is now an open courtyard under the night
   sky around a great bonfire. Walk the ring: the Climb Gate and its five pads
-  (north), the dark Raid Portal, the Ember Tree with the mastery shrine at its
+  (north), the Raid Portal, the Ember Tree with the mastery shrine at its
   roots (north-east), the Training Yard (east), the Ember shop's stall
   (south-east), the old hearth with the calendar chest and the notice board
   (south, where you spawn), the Hall of Records with the daily board and the
@@ -270,7 +271,7 @@ players.
 
 Guilds from other servers, "Looking for members" across servers and the week's
 board need the published game. `tests/servers.luau` checks how two servers change
-one guild. Raid boards come with raids.
+one guild. Raid nights are under "Raids".
 
 ### Events, seasons and the Lantern Pass
 
@@ -302,6 +303,39 @@ anyone can also type the commands in the chat.
 
 Boards between servers, the community goal's shared count and reminders need the
 published game. `tests/servers.luau` checks how they work.
+
+### Raids
+
+A raid opens at level 20, so set `Config.STUDIO_TEST_LEVEL` to 25 (or 45 for
+Heroic, 65 for Mythic). A published raid takes two climbers. In Studio
+`Config.STUDIO_SOLO_RAID` lets you walk in alone, and the parts that need a
+second pair of hands go easier on you. A local server with two or more players
+(Test tab, Clients and Servers) shows the raid as it is meant.
+
+- **The Raid Portal** (north-east, or Climb on the menu bar). This week shows the
+  wings at each difficulty, the week's three books and, for Mythic, its affix. The
+  wings says what each boss asks of you. Rewards has the raid's shelf.
+- **Starting one.** "Raid with your party" picks the raid on the party screen; start
+  it there. It begins at the first wing anyone in the party still needs this week.
+- **The gate.** Choose one of three books, then draft three relics out of five each.
+  With two players, the second cannot take the book the first took. The gate opens
+  once everyone is done; someone who does not answer in 35 seconds is given a pick.
+- **Dawn and Dusk.** A wall splits the hall. Hurt one warden alone and, a tenth
+  ahead, it should stop taking damage until the other catches up.
+- **The Lantern Choir.** Light every lantern within the time shown; the choir can be
+  hurt only while they burn.
+- **The Hollow Crown.** Two different elements reacting break its shield. Below 30%
+  health the outer floor falls away, and below 15% another ring.
+- **Falling.** When everyone is down, a second chance starts that fight over. The
+  three diamonds at the top count them. After the third, the wing starts again.
+- **Pay.** Each boss pays as it falls, with Marks the first time each week. The post
+  beside the stair takes you home early with what you have.
+- **Raid night.** As a guild's leader or officer, set one under Guild, Manage. From
+  ten minutes before, Hall has a button that calls the guild to your Hearth.
+
+The Raid Finder across servers and calling guildmates from other Hearths need the
+published game. `tests/servers.luau` checks how they work, and `tests/climb.luau`
+plays whole raids with bots.
 
 **Live commands.** In the published game, the experience's owner (or the owner
 of the group that owns it) types these in the chat. They reach every server
@@ -375,7 +409,7 @@ These still need Creator Hub or Studio, because the API does not set them:
 ### Reminders (optional)
 
 Players who ask for it can get one Roblox notification a day: their streak is about
-to end, or a new daily tower is up. Until this is set up, the game never offers it.
+to end, a new daily tower is up, or their guild's raid begins in an hour. Until this is set up, the game never offers it.
 
 Roblox allows it once the game has had 100 visits, and only sends to players aged 13
 and over.
@@ -384,8 +418,9 @@ and over.
    Notification String**, twice (99 characters at most each). One for
    streaks, such as "Your {days}-day streak ends tonight. One climb keeps it lit.",
    with a parameter named `days`. One for the daily climb, such as "A new daily tower
-   is up. Everyone starts from the same door."
-2. In the table, **⋯ > Copy Asset ID** on each. Put the two IDs into `Config.NOTIFICATIONS` (`streak` and `daily`).
+   is up. Everyone starts from the same door." A third is up to you, for raid nights:
+   "Your guild's raid begins in an hour."
+2. In the table, **⋯ > Copy Asset ID** on each. Put the two IDs into `Config.NOTIFICATIONS` (`streak`, `daily` and `raid`).
 3. Make another API key with the **user.user-notification** permission, read and
    write, for this experience. Store it as an experience **secret** named
    `NOTIFICATIONS_KEY`. Never put a key in the code or in a chat.
@@ -417,7 +452,9 @@ roblox/
     Leagues, Community   leaderboards by level and their prizes; the week's community goal
     Reminders            which notification, if any, a player gets tomorrow
     Guilds, GuildKit     guild rules: ranks, joining, levels, the weekly contract; drawing an emblem
-    Cosmetics, LookKit   the cosmetic catalog (81, each with its build recipe), and the
+    Raids, RaidWings     raid rules: difficulties, the week's books and rewards, the Raid Finder's
+                         matching; the hand-drawn halls of the Hollow Crown
+    Cosmetics, LookKit   the cosmetic catalog (90, each with its build recipe), and the
                          builder that turns a recipe into a lantern, familiar or nameplate
     Wardrobe             what can be worn, outfits, the Ember shop's day, the Pedlar, the hourly clock
     Tree                 the Ember Tree: 361 nodes, gates, Oaths, caps, paths, build codes
@@ -434,6 +471,7 @@ roblox/
     GuildHall            guilds: their records, founding, joining, invites, contracts, the week's board
     GuildBanners         the banners in the Guild Halls
     GuildChat            a chat channel for guildmates on one server
+    RaidFinder           brings waiting players on every server into one raid
     Hearth, Happenings   the courtyard and its stations; the Ember Shower and the Pedlar
     Satchel, Looks       wearing, outfits, buying, level gifts; lanterns, nameplates, trails on characters
     Profiles             DataStore save with session locking
@@ -449,8 +487,9 @@ roblox/
                          Powers (relic powers), RelicPowers (the newer relics' powers),
                          TreePowers (the tree's named powers),
                          Actives (held items, bombs), Altar (Death), Yard (the Training Yard),
-                         Guests (friends joining a climb in progress)
-    Run/Kinds/           how each foe behaves: Classic, Theme, Bosses, Yard (dummies)
+                         Guests (friends joining a climb in progress),
+                         Raid (the gate, second chances, the way home)
+    Run/Kinds/           how each foe behaves: Classic, Theme, Bosses, Raid, Yard (dummies)
   src/client/            StarterPlayerScripts.Client
     CameraController     over-the-shoulder camera, first-person toggle
     Controls, Hud, Menus, SpellFx, Pickups, Sounds, Ui
@@ -460,16 +499,18 @@ roblox/
     SocialState          your party, friends' places and open parties, as the server last said
     GuildState           your guild and the lists of guilds, as the server last said; "/g" in chat
     Wearables            everyone's familiars, drawn and moved on each client
+    RaidHud              second chances and the fight's rule, at the top of a raid
     Happenings, YardHud  the Ember Shower's embers; the Training Yard's damage meter
     MenuBar, MetaState   the Hearth's menu bar and the quests-and-calendar state it reads
     Outside              Roblox's own reminders and event pages
     Settings             saved settings, read by the camera, effects and sounds
     Panels/              Panel (the shared frame) and one screen each: Climb, Tree,
-                         Satchel, Quests, Events, Shop, Guild, Friends, More (Journal, Settings, Friends);
+                         Satchel, Quests, Events, Shop, Guild, Raid, Friends, More (Journal, Settings, Friends);
                          PassTabs (the Lantern Pass and holiday tabs of Events);
                          Swatch draws a cosmetic's picture
   tests/run.luau         unit tests for src/shared, run with Lune
   tests/servers.luau     several pretend servers at once: parties, invites, joining climbs, guilds, events
+  tests/climb.luau       whole climbs and raids, played by bots on the real server code
   tests/screens.luau     builds the menu-bar screens and the Hearth with Lune's Roblox instances, to catch mistakes
 ```
 
@@ -484,9 +525,13 @@ stylua --check src tests     # formatting
 selene src                   # lint
 lune run tests/run.luau      # unit tests: seeds, floors, books, relics, reactions, rewards
 lune run tests/servers.luau  # parties, guilds, boards and events across several servers
+lune run tests/climb.luau    # bots play whole climbs and raids
 lune run tests/screens.luau  # every tab of the main screens opens, and the Hearth stands
 rojo build -o Emberkeep.rbxl
 ```
+
+`tests/servers.luau` and `tests/climb.luau` also take part of a test's name, or a
+share such as `2/4`, so that shares can run side by side.
 
 ## Not in yet
 
@@ -496,5 +541,3 @@ rojo build -o Emberkeep.rbxl
   subscription (plan PR 9).
 - Banners and emotes (emotes need uploaded animations), spell skins from
   spellbook masteries, and the Mirror's photo spot.
-- The Raid Portal is scenery until raids come.
-- Raids (see the player-ready plan).

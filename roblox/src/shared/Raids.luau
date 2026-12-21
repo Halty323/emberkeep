@@ -239,6 +239,12 @@ function Raids.lagging(a: number, b: number, gap: number?): number?
 	return if a < b then 1 else 2
 end
 
+-- How many climbers' worth of health a boss has. Twins on two sides of a
+-- wall are worn down no faster than the smaller half of the party can.
+function Raids.hands(party: number, twins: boolean): number
+	return if twins and party == 3 then 2.2 else party
+end
+
 -- Which ring of an n by n floor a tile is in, 1 at the edge.
 function Raids.ringOf(x: number, z: number, n: number): number
 	return math.min(x, z, n + 1 - x, n + 1 - z)

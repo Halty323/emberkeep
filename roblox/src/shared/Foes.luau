@@ -107,8 +107,8 @@ local Foes = {
 	hourkeeper = kind(300, 0, 1.1, "c9a860", { coins = 0, boss = true, shape = "tall", height = 2.6 }),
 	last_light = kind(300, 2.2, 0.8, "4a3a6e", { coins = 0, boss = true, height = 2.2 }),
 	-- The raid's bosses: a whole party's work (healthFor counts the party)
-	dawn = kind(640, 1.5, 0.95, "f0b060", { coins = 0, boss = true, shape = "block", height = 2.8 }),
-	dusk = kind(640, 1.1, 0.85, "7a68c8", { coins = 0, boss = true, shape = "tall", height = 3.0 }),
+	dawn = kind(560, 1.5, 0.95, "f0b060", { coins = 0, boss = true, shape = "block", height = 2.8 }),
+	dusk = kind(560, 1.1, 0.85, "7a68c8", { coins = 0, boss = true, shape = "tall", height = 3.0 }),
 	choir = kind(900, 0, 1.2, "a8a0d0", { coins = 0, boss = true, shape = "tall", height = 3.4, contact = false }),
 	hollow_crown = kind(1100, 1.0, 1.0, "e8dcc0", { coins = 0, boss = true, shape = "tall", height = 3.2 }),
 } :: { [string]: FoeKind }

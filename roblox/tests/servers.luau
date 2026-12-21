@@ -380,10 +380,18 @@ local function newServer(job: string, privateId: string?, ownerId: number?)
 			assert(set <= 1, "Incompatible Parameters: one route per teleport")
 			local target
 			if options.ReservedServerId then
-				target = reserved[options.ReservedServerId]
-				if not target then
-					target = server.world.climb(options.ReservedServerId)
+				-- Starting a server takes a moment; two teleports to one id
+				-- still reach one server.
+				local id = options.ReservedServerId
+				if not reserved[id] and not server.world.starting[id] then
+					server.world.starting[id] = true
+					server.world.climb(id)
+					server.world.starting[id] = nil
 				end
+				while server.world.starting[id] do
+					task.wait()
+				end
+				target = reserved[id]
 			elseif options.VipServerId then
 				target = reserved[options.VipServerId]
 			elseif options.ServerInstanceId then
@@ -549,7 +557,7 @@ local function newWorld()
 	servers, reserved, stores, topics, friendships, saved, storesDown, readDelay = {}, {}, {}, {}, {}, {}, nil, 0
 	clock = 0
 	newWeb()
-	local world = { climbs = {}, profiles = {}, needs = {}, nights = {} }
+	local world = { climbs = {}, profiles = {}, needs = {}, nights = {}, starting = {} }
 	-- The guild halls of a server, over profiles every server shares.
 	local function halls(server)
 		local hall = server.module("GuildHall")
