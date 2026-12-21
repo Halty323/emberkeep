@@ -1,7 +1,7 @@
 --!strict
 -- What servers tell each other: who is where, where each party's Hearth
--- is, which parties are open to anyone, which guilds look for members, and
--- short messages between two servers (an invite, a friend asking to join a
+-- is, which parties are open to anyone, which guilds look for members, who
+-- waits for a raid, and short messages between two servers (an invite, a friend asking to join a
 -- climb).
 --
 -- Who and where live in MemoryStore maps that expire on their own, so a
@@ -54,7 +54,7 @@ Links.live = live
 
 -- Maps ------------------------------------------------------------------------
 
-local offline: { [string]: { [string]: any } } = { presence = {}, homes = {}, open = {}, guilds = {} }
+local offline: { [string]: { [string]: any } } = { presence = {}, homes = {}, open = {}, guilds = {}, raids = {} }
 local maps: { [string]: any } = {}
 
 local function map(name: string): any
@@ -104,6 +104,19 @@ local function take(name: string, key: string): any
 	end
 	return attempt(`Reading {name}`, function()
 		return map(name):GetAsync(key)
+	end)
+end
+
+-- Changes one shared value that several servers write. Yields; nil when it
+-- could not be done. `fn` may run more than once and must not yield.
+function Links.edit(name: string, key: string, fn: (any) -> any): any
+	if not live then
+		local value = fn(offline[name][key])
+		offline[name][key] = value
+		return value
+	end
+	return attempt(`Changing {name}`, function()
+		return map(name):UpdateAsync(key, fn, LIFETIME)
 	end)
 end
 

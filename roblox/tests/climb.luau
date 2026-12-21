@@ -738,8 +738,15 @@ end
 -- Tests ------------------------------------------------------------------------------------------
 
 local passed, failures = 0, {}
-local only = process.args[1]
+-- "3/4" runs the third of four shares, so shares can run side by side.
+local share, shares = string.match(process.args[1] or "", "^(%d+)/(%d+)$")
+local only = if share then nil else process.args[1]
+local turn = 0
 local function test(name: string, fn: () -> ())
+	turn += 1
+	if share and turn % tonumber(shares) ~= tonumber(share) % tonumber(shares) then
+		return
+	end
 	if only and not string.find(string.lower(name), string.lower(only), 1, true) then
 		return
 	end

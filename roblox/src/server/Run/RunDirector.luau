@@ -1990,7 +1990,7 @@ function RunDirector.serveReserved()
 		end
 		local mine = Teleport.ticketOf(player)
 		if mine then
-			Teleport.setCode(player, mine.codes[tostring(player.UserId)])
+			Teleport.keep(player, mine)
 		end
 		if not active then
 			local ticket = mine

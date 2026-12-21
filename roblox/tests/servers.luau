@@ -76,6 +76,8 @@ local function signal()
 	}
 end
 
+local copy: (any) -> any
+
 local function store(name: string)
 	stores[name] = stores[name] or {}
 	local data = stores[name]
@@ -89,6 +91,17 @@ local function store(name: string)
 		RemoveAsync = function(_, key)
 			data[key] = nil
 		end,
+		-- Roblox runs the change again when another server wrote meanwhile.
+		UpdateAsync = function(_, key, fn, lifetime)
+			assert(lifetime and lifetime > 0, "what is kept in memory expires")
+			fn(copy(data[key]))
+			local value = fn(copy(data[key]))
+			if value ~= nil then
+				assert(#serde.encode("json", value) < 32000, "a MemoryStore value holds 32 KB")
+				data[key] = copy(value)
+			end
+			return copy(value)
+		end,
 		GetRangeAsync = function()
 			local out = {}
 			for key, value in data do
@@ -100,7 +113,7 @@ local function store(name: string)
 end
 
 -- What a DataStore gives back is always a copy.
-local function copy(value: any): any
+function copy(value: any): any
 	if type(value) ~= "table" then
 		return value
 	end
@@ -292,6 +305,9 @@ local function newServer(job: string, privateId: string?, ownerId: number?)
 		},
 		MessagingService = {
 			PublishAsync = function(_, topic, message)
+				if server.world and server.world.mute then
+					return
+				end
 				for _, fn in topics[topic] or {} do
 					task.spawn(fn, { Data = table.clone(message) })
 				end
@@ -412,6 +428,7 @@ local function newServer(job: string, privateId: string?, ownerId: number?)
 			"Retention",
 			"Growth",
 			"Satchel",
+			"RaidFinder",
 		}
 	do
 		serverFolder[name] = { path = `src/server/{name}.luau`, Parent = serverFolder }
@@ -532,7 +549,7 @@ local function newWorld()
 	servers, reserved, stores, topics, friendships, saved, storesDown, readDelay = {}, {}, {}, {}, {}, {}, nil, 0
 	clock = 0
 	newWeb()
-	local world = { climbs = {}, profiles = {} }
+	local world = { climbs = {}, profiles = {}, needs = {} }
 	-- The guild halls of a server, over profiles every server shares.
 	local function halls(server)
 		local hall = server.module("GuildHall")
@@ -563,9 +580,27 @@ local function newWorld()
 		local server = newServer(job, privateId, ownerId)
 		server.world = world
 		server.module("Links").start()
-		server.module("Social").start(function(group, mode, heat)
-			return server.module("Teleport").toNewRun(group, 7, { heat = heat, daily = mode == "daily", mode = mode })
-		end, nil)
+		server.module("RaidFinder").TICK_SECONDS = 0.02
+		server.module("Social").start(
+			function(group, mode, heat, found)
+				return server.module("Teleport").toNewRun(group, 7, {
+					heat = heat,
+					daily = mode == "daily",
+					mode = mode,
+					floor = found and found.wing,
+					server = found and found.id,
+					party = found and found.members,
+				})
+			end,
+			nil,
+			function(group)
+				local least = 3
+				for _, player in group do
+					least = math.min(least, world.needs[player.UserId] or 1)
+				end
+				return least
+			end
+		)
 		halls(server)
 		if not world.public then
 			world.public = server
@@ -597,7 +632,7 @@ local function newWorld()
 				end
 			else
 				local ticket = Teleport.ticketOf(player)
-				Teleport.setCode(player, ticket.codes[tostring(player.UserId)])
+				Teleport.keep(player, ticket)
 				if not run then
 					run = {
 						mode = Climbs.mode(ticket.mode),
@@ -631,7 +666,19 @@ end
 
 local passed, failedTests = 0, 0
 local current = ""
+-- "3/4" runs the third of four shares, so shares can run side by side;
+-- anything else runs the tests with that in their name.
+local share, shares = string.match(process.args[1] or "", "^(%d+)/(%d+)$")
+local only = if share then nil else process.args[1]
+local turn = 0
 local function test(name: string, fn: () -> ())
+	turn += 1
+	if share and turn % tonumber(shares) ~= tonumber(share) % tonumber(shares) then
+		return
+	end
+	if only and not string.find(string.lower(name), string.lower(only), 1, true) then
+		return
+	end
 	current = name
 	local ok, err = pcall(fn)
 	if ok then
@@ -989,6 +1036,211 @@ test("Heat and level gates hold for the whole party", function()
 	hearth.says(a, { op = "start" })
 	settle()
 	equal(#world.climbs, 0, "and does not start")
+end)
+
+-- The Raid Finder ------------------------------------------------------------------------------------
+
+local function raider(server, id: number, name: string)
+	return server.join(newPlayer(id, name, {}, { Level = 25, HeatUnlocked = 3 }))
+end
+
+-- What a client last heard from the Raid Finder; `difficulty` is nil when
+-- it is not looking.
+local function finderOf(player): any
+	for i = #player.got, 1, -1 do
+		local m = player.got[i].message
+		if player.got[i].event == "Social" and m.op == "finder" then
+			return m
+		end
+	end
+	return {}
+end
+
+local function seek(server, player, difficulty: string?)
+	server.says(player, { op = "seek", difficulty = difficulty or "normal" })
+	settle()
+end
+
+test("Four strangers in two Hearths go into one raid", function()
+	local world = newWorld()
+	local h1, h2 = world.hearth("h1"), world.hearth("h2")
+	for i, name in { "Ash", "Bryn", "Cole" } do
+		seek(h1, raider(h1, i, name))
+	end
+	equal(finderOf(h1.find(1)).difficulty, "normal", "Ash is looking")
+	equal(finderOf(h1.find(1)).waiting, 3, "and sees three waiting")
+	world.needs = { [4] = 2 }
+	seek(h2, raider(h2, 4, "Dara"))
+	settle()
+	equal(#world.climbs, 1, "one raid")
+	local raid = world.climbs[1]
+	equal(#raid.players, 4, "with all four in it")
+	equal(raid.run.ticket.mode, "raid", "a Normal raid")
+	equal(#raid.run.ticket.party, 4, "that waits for four")
+	equal(raid.run.ticket.floor, 1, "from the first wing someone needs")
+	equal(#h1.players + #h2.players, 0, "nobody is left behind")
+	-- Each goes back to where they came from.
+	for id, home in { [1] = h1, [4] = h2 } do
+		raid.module("Teleport").toLobby({ raid.find(id) }, raid.run.home)
+		settle()
+		check(home.find(id), `{id} is home`)
+	end
+end)
+
+test("Two servers find the same group though no message gets through", function()
+	local world = newWorld()
+	local h1, h2 = world.hearth("h1"), world.hearth("h2")
+	world.mute = true
+	for i = 1, 4 do
+		local server = if i % 2 == 0 then h2 else h1
+		seek(server, raider(server, i, `P{i}`))
+	end
+	settle()
+	equal(#world.climbs, 1, "one raid")
+	equal(#world.climbs[1].players, 4, "for all four")
+end)
+
+test("The longer they wait, the smaller the group that goes", function()
+	local world = newWorld()
+	local hearth = world.hearth("h1")
+	seek(hearth, raider(hearth, 1, "Ash"))
+	seek(hearth, raider(hearth, 2, "Bryn"))
+	clock = 60
+	settle()
+	equal(#world.climbs, 0, "two still wait after a minute")
+	clock = 95
+	settle()
+	settle()
+	equal(#world.climbs, 1, "and go after a minute and a half")
+end)
+
+test("A party looks together, and only its leader says so", function()
+	local world = newWorld()
+	local hearth = world.hearth("h1")
+	local a, b = pair(hearth)
+	a:SetAttribute("Level", 25)
+	b:SetAttribute("Level", 25)
+	seek(hearth, b)
+	equal(finderOf(b).difficulty, nil, "a member cannot start it")
+	seek(hearth, a)
+	equal(finderOf(b).difficulty, "normal", "Bryn sees they are looking")
+	equal(finderOf(b).waiting, 2, "both of them")
+	hearth.says(b, { op = "leave" })
+	settle()
+	equal(finderOf(b).difficulty, nil, "Bryn left, and looks no more")
+	equal(finderOf(a).waiting, 1, "Ash looks on alone")
+	for i = 3, 5 do
+		seek(hearth, raider(hearth, i, `P{i}`))
+	end
+	settle()
+	equal(#world.climbs[1].players, 4, "and finds three others")
+	check(hearth.find(2), "without Bryn")
+end)
+
+test("The Raid Finder's door: levels, a full party, and a change of mind", function()
+	local world = newWorld()
+	local hearth = world.hearth("h1")
+	local low = hearth.join(newPlayer(9, "Low", {}, { Level = 5, HeatUnlocked = 0 }))
+	settle()
+	seek(hearth, low)
+	equal(finderOf(low).difficulty, nil, "raids open at level 20")
+	local a = raider(hearth, 1, "Ash")
+	settle()
+	seek(hearth, a, "mythic")
+	equal(finderOf(a).difficulty, nil, "Mythic at 60")
+	seek(hearth, a, "nonsense")
+	equal(finderOf(a).difficulty, nil, "and nonsense never")
+	seek(hearth, a)
+	equal(finderOf(a).difficulty, "normal", "Normal is open")
+	hearth.says(a, { op = "unseek" })
+	settle()
+	equal(finderOf(a).difficulty, nil, "until Ash thinks again")
+	for i = 2, 4 do
+		seek(hearth, raider(hearth, i, `P{i}`))
+	end
+	clock = 40
+	settle()
+	equal(#world.climbs, 0, "and is not counted any more")
+	-- A fourth member fills a party that was looking.
+	seek(hearth, a)
+	check(#world.climbs == 1, "back in, all four go")
+end)
+
+test("Someone who starts another climb, or leaves the game, stops looking", function()
+	local world = newWorld()
+	local hearth = world.hearth("h1")
+	local people = {}
+	for i = 1, 3 do
+		people[i] = raider(hearth, i, `P{i}`)
+		seek(hearth, people[i])
+	end
+	people[1]:SetAttribute("Launching", true)
+	hearth.leave(people[2])
+	settle()
+	equal(finderOf(people[1]).difficulty, nil, "off the list on the way into a climb")
+	equal(finderOf(people[3]).waiting, 1, "only one still waits")
+	seek(hearth, raider(hearth, 4, "Dara"))
+	settle()
+	equal(#world.climbs, 0, "so there is no group yet")
+end)
+
+test("A party of four that was looking stops: it needs nobody", function()
+	local world = newWorld()
+	local hearth = world.hearth("h1")
+	local a = raider(hearth, 1, "Ash")
+	settle()
+	seek(hearth, a)
+	for i = 2, 4 do
+		local other = raider(hearth, i, `P{i}`)
+		settle()
+		hearth.says(a, { op = "invite", id = i })
+		task.wait(0.2)
+		answer(hearth, other, "invite:", true)
+	end
+	equal(sizeOf(a), 4, "a full party")
+	equal(finderOf(a).difficulty, nil, "is not looking")
+	seek(hearth, a)
+	equal(finderOf(a).difficulty, nil, "and cannot")
+	check(told(a, "Your party is full"), "and is told why")
+end)
+
+test("A party's raid: two at least, and a friend may join on the next wing", function()
+	local world = newWorld()
+	local hearth = world.hearth("h1")
+	local a = raider(hearth, 1, "Ash")
+	settle()
+	hearth.says(a, { op = "make" })
+	hearth.says(a, { op = "mode", mode = "raid" })
+	hearth.says(a, { op = "start" })
+	settle()
+	equal(#world.climbs, 0, "nobody raids alone")
+	check(partyOf(a).blocked, "and the party says so")
+	local b = raider(hearth, 2, "Bryn")
+	settle()
+	hearth.says(a, { op = "invite", id = 2 })
+	answer(hearth, b, "invite:", true)
+	task.wait(0.2)
+	hearth.says(a, { op = "start" })
+	answer(hearth, b, "ready:", true)
+	equal(#world.climbs, 1, "two may")
+	befriend(1, 5)
+	befriend(1, 6)
+	local low = hearth.join(newPlayer(5, "Low", {}, { Level = 5, HeatUnlocked = 0 }))
+	local ready = raider(hearth, 6, "Finn")
+	settle()
+	hearth.says(low, { op = "friends", ids = { 1 } })
+	settle()
+	local rows
+	for _, sent in low.got do
+		rows = if sent.message.op == "friends" then sent.message.rows else rows
+	end
+	check(rows and rows[1] and not rows[1].ok, "a level 5 sees it is closed to them")
+	hearth.says(low, { op = "ask", id = 1 })
+	settle()
+	equal(promptOf(world.climbs[1].find(1), "guest:"), nil, "and cannot ask")
+	hearth.says(ready, { op = "ask", id = 1 })
+	settle()
+	check(promptOf(world.climbs[1].find(1), "guest:"), "a level 25 can")
 end)
 
 -- Guilds -------------------------------------------------------------------------------------------
