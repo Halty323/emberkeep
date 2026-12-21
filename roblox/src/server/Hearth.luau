@@ -7,8 +7,8 @@
 --
 --   North        the Climb Gate: five pads, the gate's lectern, and the
 --                Quick Join board: open parties on every server
---   North-east   the Raid Portal (dark until raids arrive) and the Ember
---                Tree, with the mastery shrine at its roots
+--   North-east   the Raid Portal and the Ember Tree, with the mastery
+--                shrine at its roots
 --   East         the Training Yard: dummies, and the pad into the yard
 --   South-east   the Market: the Ember shop's stall, and where the
 --                Wandering Pedlar's cart stops, and the Lantern Pass board
@@ -26,6 +26,7 @@ local Workspace = game:GetService("Workspace")
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Floors = require(Shared.Floors)
+local Raids = require(Shared.Raids)
 
 local Decor = require(script.Parent.Run.Decor)
 
@@ -313,13 +314,26 @@ local function portal(model: Model)
 		)
 		stone.Name = "PortalStone"
 	end
-	local veil = part(model, "PortalVeil", Vector3.new(14, 14, 0.4), look, Color3.fromHex("1a1424"), Enum.Material.Glass)
+	local veil = part(model, "PortalVeil", Vector3.new(14, 14, 0.4), look, Raids.COLOR, Enum.Material.Neon)
 	veil.Shape = Enum.PartType.Cylinder
 	veil.Size = Vector3.new(0.4, 14, 14)
 	veil.CFrame = look * CFrame.Angles(0, math.rad(90), 0)
-	veil.Transparency = 0.3
+	veil.Transparency = 0.45
 	veil.CanCollide = false
-	sign(veil, "THE RAID PORTAL", "Dark for now. It wakes when raids come, at level 20.", Color3.fromHex("cdb6ef"), 10)
+	light(veil, Raids.COLOR, 30, 1.6)
+	sign(veil, "THE RAID PORTAL", `{Raids.NAME} · two to four climbers, from level {Raids.LEVEL}`, Raids.COLOR, 10)
+	-- Its lectern, out in front, opens the screen.
+	local front = facing(at + (Vector3.new(0, 0, 0) - at).Unit * 11 + Vector3.new(0, 2, 0), Vector3.new(0, 2, 0))
+	local lectern = part(model, "PortalLectern", Vector3.new(3, 4, 2), front, STONE, Enum.Material.Slate)
+	part(
+		model,
+		"PortalBook",
+		Vector3.new(2.6, 0.3, 1.8),
+		front * CFrame.new(0, 2.2, 0) * CFrame.Angles(math.rad(-20), 0, 0),
+		Color3.fromHex("3a2f4e"),
+		Enum.Material.Fabric
+	)
+	station(lectern, "Enter", "Raid Portal", "raid")
 end
 
 local function emberTree(model: Model)

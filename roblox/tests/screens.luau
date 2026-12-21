@@ -174,7 +174,31 @@ local function newClient(attributes: { [string]: any })
 		},
 		ContextActionService = quiet,
 		SoundService = quiet,
-		UserInputService = { TouchEnabled = false },
+		Debris = quiet,
+		TweenService = {
+			Create = function()
+				return quiet
+			end,
+		},
+		StarterGui = quiet,
+		GuiService = {
+			GetGuiInset = function()
+				return roblox.Vector2.new(0, 36)
+			end,
+		},
+		TextChatService = {
+			FindFirstChildOfClass = function() end,
+			WaitForChild = function() end,
+		},
+		UserInputService = {
+			TouchEnabled = false,
+			GetFocusedTextBox = function() end,
+			InputBegan = signalOf(root, "inputBegan"),
+			InputChanged = signalOf(root, "inputChanged"),
+			InputEnded = signalOf(root, "inputEnded"),
+			TouchEnded = signalOf(root, "touchEnded"),
+			TouchPinch = signalOf(root, "touchPinch"),
+		},
 		-- What the Roblox app offers around the game.
 		ExperienceNotificationService = {
 			CanPromptOptInAsync = function()
@@ -217,6 +241,9 @@ local function newClient(attributes: { [string]: any })
 	server.Run = scripts("src/server/Run")
 	server.Run.Parent = server
 	loaded[client.Sounds] = quiet
+	loaded[client.SpellFx] = quiet
+	loaded[client.CameraController] = quiet
+	loaded[client.Controls] = quiet
 	local now = 0
 	local function load(m)
 		if loaded[m] == nil then
@@ -527,11 +554,317 @@ test("The other screens open", function()
 	end
 end)
 
+-- Raids -------------------------------------------------------------------------------------
+
+local function openRaid(attributes: { [string]: any }, state: { [string]: any }?, tab: number?)
+	local client = open(attributes)
+	client.module("SocialState").start()
+	client.module("GuildState").start()
+	client.module("RaidPanel").start()
+	client.module("FriendsPanel").start()
+	client.receive("Meta", stateOf(client, state))
+	client.module("RaidPanel").open(tab)
+	return client
+end
+
+local function lastAsk(event: string): any
+	for i = #sent, 1, -1 do
+		if sent[i].event == event then
+			return sent[i].args[1]
+		end
+	end
+	return {}
+end
+
+local function raidRecord(client: any, changes: { [string]: any }?): any
+	local r = client.shared("Raids").clean(nil, client.shared("Calendar").raid(clock).week)
+	for k, v in changes or {} do
+		r[k] = v
+	end
+	return r
+end
+
+local function partyOf(size: number, mode: string, leader: number?): any
+	local members = {}
+	for i = 1, size do
+		table.insert(members, { id = i, name = `P{i}`, level = 45, ready = false })
+	end
+	return {
+		op = "party",
+		party = {
+			code = "ABCDEF",
+			leader = leader or 1,
+			members = members,
+			mode = mode,
+			open = false,
+			checking = false,
+			heat = 0,
+			heatMax = 0,
+			friends = 0,
+		},
+	}
+end
+
+test("The Raid Portal below its level: what it is, and nothing to press", function()
+	local client = openRaid({ Level = 12 })
+	has(client, "opens at level 20")
+	lacks(client, "Find a group")
+	lacks(client, "Raid with your party")
+	client.module("Panel").showTab(2)
+	has(client, "Dawn and Dusk")
+	client.module("Panel").showTab(3)
+	has(client, "Crownbreaker")
+end)
+
+test("The Raid Portal: this week's wings, and a group for them", function()
+	local client = openRaid({ Level = 25 })
+	client.receive("Meta", stateOf(client, { raid = raidRecord(client, { done = { ["normal:1"] = 272 }, paid = { ["1"] = 30 } }) }))
+	client.module("Panel").refresh()
+	has(client, "4:32")
+	has(client, "60 Marks left")
+	has(client, "Mythic opens at level 60")
+	client.press("Find a group")
+	assert(lastAsk("Social").op == "seek" and lastAsk("Social").difficulty == "normal", "looks for a Normal group")
+	client.receive("Social", partyOf(1, "climb"))
+	client.receive("Social", { op = "finder", difficulty = "normal", since = clock, waiting = 3 })
+	has(client, "3 waiting")
+	client.press("Stop looking")
+	assert(wasSent("Social", "unseek"), "and stops")
+	client.receive("Social", { op = "finder" })
+	lacks(client, "3 waiting")
+	client.press("Raid with your party")
+	assert(wasSent("Social", "mode"), "the party's raid is chosen")
+	has(client, "Your party")
+end)
+
+test("The party's screen: raids to choose, and the finder for a small party", function()
+	local client = openRaid({ Level = 45 })
+	client.module("Panel").close()
+	client.receive("Social", partyOf(2, "raid_heroic"))
+	client.module("FriendsPanel").open(1)
+	has(client, "Raid · Normal")
+	has(client, "The Hollow Crown · Heroic")
+	client.press("Find more raiders")
+	assert(lastAsk("Social").difficulty == "heroic", "at the party's difficulty")
+	client.receive("Social", partyOf(4, "raid_heroic"))
+	lacks(client, "Find more raiders")
+	client.receive("Social", partyOf(2, "raid_heroic", 2))
+	lacks(client, "Find more raiders")
+end)
+
+test("The other screens know raids: Climb, Boards, Valor and the tree", function()
+	local client = openRaid({ Level = 45, Marks = 5000 })
+	client.receive("Meta", stateOf(client, { raid = raidRecord(client), masteryPoints = 4, raidPoints = 3 }))
+	client.module("Panel").close()
+	client.module("ClimbPanel").open()
+	client.press("Open the Raid Portal")
+	has(client, "This week's books")
+	client.module("Panel").close()
+	client.module("EventsPanel").open(4)
+	client.press("Mythic raid")
+	has(client, "three Mythic wings")
+	client.module("Panel").close()
+	client.module("GuildPanel").open("Valor shop")
+	has(client, "Clear Normal")
+	client.receive("Meta", stateOf(client, { raid = raidRecord(client, { firsts = { normal = true } }) }))
+	client.module("GuildPanel").open()
+	client.module("GuildPanel").open("Valor shop")
+	lacks(client, "Clear Normal")
+	has(client, "Clear Heroic")
+	client.module("Panel").close()
+	client.receive("Meta", stateOf(client, { raid = raidRecord(client), masteryPoints = 4, raidPoints = 3 }))
+	client.module("TreePanel").open(1)
+	has(client, "3 from raids")
+end)
+
+local function guildOf(rank: string, raidAt: number?): any
+	return {
+		op = "state",
+		guild = {
+			id = "g1",
+			name = "Night Lamps",
+			tag = "LAMP",
+			motd = "",
+			level = 3,
+			xp = 900,
+			weekXp = 10,
+			slots = 20,
+			join = "open",
+			emblem = { shape = "ember", cloth = "moss", metal = "brass" },
+			rank = rank,
+			raidAt = raidAt,
+			members = {},
+			requests = {},
+		},
+	}
+end
+
+test("A guild's raid night: set, shown, gathered", function()
+	local client = openRaid({ Level = 45 })
+	client.module("Panel").close()
+	client.module("GuildPanel").start()
+	client.receive("Guild", guildOf("leader"))
+	client.module("GuildPanel").open("Manage")
+	has(client, "Raid night")
+	client.press("Tomorrow")
+	client.press("+")
+	client.press("Set the raid night")
+	local ask = lastAsk("Guild")
+	assert(ask.op == "raid", "asked")
+	assert(ask.at > clock and ask.at < clock + 2 * 86400 and ask.at % 1800 == 0, `on the half hour: {ask.at}`)
+	client.receive("Guild", guildOf("leader", clock + 3 * 86400))
+	client.press("Call it off")
+	assert(lastAsk("Guild").op == "raid" and lastAsk("Guild").at == nil, "called off")
+	client.module("Panel").close()
+	client.module("GuildPanel").open("Hall")
+	has(client, "Raid night")
+	lacks(client, "Gather the guild")
+	client.receive("Guild", guildOf("leader", clock + 300))
+	client.press("Gather the guild")
+	assert(wasSent("Guild", "gather"), "called together")
+	client.receive("Guild", guildOf("member", clock + 300))
+	client.module("Panel").close()
+	client.module("GuildPanel").open("Hall")
+	has(client, "Raid night")
+	lacks(client, "Gather the guild")
+	client.module("Panel").close()
+	client.module("RaidPanel").open()
+	has(client, "Your guild raids")
+end)
+
+test("In a raid: chances, the gate, and the boss's rule", function()
+	local client = open({ Level = 45, InRun = true })
+	local runState = client.storage.RunState
+	client.module("RaidHud").start()
+	local function set(name: string, value: any)
+		runState:SetAttribute(name, value)
+		signalOf(runState, `attribute:{name}`).fire()
+	end
+	local screen = client.gui:FindFirstChild("EmberkeepRaid")
+	local holder = screen:FindFirstChild("Raid")
+	assert(not holder.Visible, "a climb has none of it")
+	set("Raid", "normal")
+	set("Chances", 2)
+	assert(holder.Visible, "a raid does")
+	has(client, "2 second chances")
+	set("Chances", 0)
+	has(client, "No second chances")
+	set("Gate", "Waiting for 2 more to arrive.")
+	has(client, "Waiting for 2 more")
+	set("Gate", nil)
+	set("BossNote", "Light the lanterns together: 1 of 4")
+	has(client, "1 of 4")
+	lacks(client, "Waiting for 2 more")
+end)
+
+local function results(changes: { [string]: any }): any
+	local m: any = {
+		won = true,
+		mode = "raid",
+		floor = "The Hollow Throne · Wing 3 of 3",
+		floorNumber = 3,
+		lastFloor = 3,
+		seconds = 1500,
+		lines = { { label = "Wing cleared", xp = 200 } },
+		xp = 200,
+		embers = 90,
+		levelBefore = 45,
+		levelAfter = 45,
+		unlocks = { "+30 Marks" },
+		discoveries = {},
+		party = {},
+		wings = { "The Barred Gate", "The Drowned Nave" },
+	}
+	for k, v in changes do
+		m[k] = v
+	end
+	return m
+end
+
+test("Two wardens have two plates, and one boss has the middle", function()
+	local client = open({ Level = 45, InRun = true })
+	local runState = client.storage.RunState
+	runState:SetAttribute("BossName", "The Warden of Dawn")
+	client.module("Hud").start()
+	has(client, "The Warden of Dawn")
+	local function plates(): number
+		local n = 0
+		for _, item in client.gui:GetDescendants() do
+			if item:IsA("TextLabel") and string.find(item.Text, "The Warden of", 1, true) and item.Parent.Visible then
+				n += 1
+			end
+		end
+		return n
+	end
+	assert(plates() == 1, "one plate")
+	runState:SetAttribute("Boss2Name", "The Warden of Dusk")
+	signalOf(runState, "attribute:Boss2Name").fire()
+	assert(plates() == 2, "two plates")
+end)
+
+test("A raid's results: the wings, and a way home that waits for you", function()
+	local client = open({ Level = 45, InRun = true })
+	client.module("Menus").start()
+	client.receive("Results", results({}))
+	has(client, "The crown is broken")
+	has(client, "The Barred Gate")
+	has(client, "Raid again")
+	client.receive("Results", results({ won = true, left = true }))
+	has(client, "2 wings cleared")
+	lacks(client, "Raid again")
+	client.player:SetAttribute("InRun", false)
+	signalOf(client.player, "attribute:InRun").fire()
+	has(client, "2 wings cleared")
+	client.press("Back to the Hearth")
+	lacks(client, "2 wings cleared")
+	client.player:SetAttribute("InRun", true)
+	client.receive("Results", results({}))
+	client.player:SetAttribute("InRun", false)
+	signalOf(client.player, "attribute:InRun").fire()
+	lacks(client, "The crown is broken")
+end)
+
+test("A raid's books and drafts: who carries what, and no putting off", function()
+	local client = open({ Level = 45, InRun = true })
+	client.module("Menus").start()
+	local book = {
+		name = "Moss Folio",
+		description = "Slow and heavy.",
+		kind = "projectile",
+		pattern = "lob",
+		element = "venom",
+		damage = 9,
+		cooldown = 1,
+	}
+	local held = table.clone(book) :: any
+	held.held, held.full = "Bo", true
+	client.receive(
+		"Offer",
+		{ kind = "book", key = "book", title = "Choose your spellbook", line = "Different elements react.", options = { held, book, book } }
+	)
+	has(client, "Bo carries it")
+	has(client, "Different elements react.")
+	lacks(client, "writes four books")
+	local relic = { name = "Warm Wax", description = "A heart more.", rarity = "common", tag = "body" }
+	client.receive(
+		"Offer",
+		{ kind = "relic", key = "draft:1", title = "Relic draft · 1 of 3", options = { relic, relic, relic, relic, relic } }
+	)
+	lacks(client, "Decide later")
+	client.receive("Offer", { kind = "relic", key = "3", title = "Choose", options = { relic, relic, relic } })
+	has(client, "Decide later")
+end)
+
 -- The courtyard is built from parts in code too.
 test("The Hearth stands, and each holiday dresses it", function()
 	local client = open()
 	local built = client.server("Hearth").build()
 	assert(built, "built")
+	local portal = false
+	for _, item in client.workspace:GetDescendants() do
+		portal = portal or (item:IsA("ProximityPrompt") and item:GetAttribute("Opens") == "raid")
+	end
+	assert(portal, "the Raid Portal opens")
 	local Calendar, Festival = client.shared("Calendar"), client.server("Festival")
 	local function festival()
 		return client.workspace:FindFirstChild("Festival")

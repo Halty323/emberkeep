@@ -400,9 +400,12 @@ end
 Raids.STALE_SECONDS = 20 -- a server that has not spoken for a party this long has lost it
 local MOST_COMPARED = 10
 
+Raids.WAIT_THREE = 45 -- seconds until three are enough
+Raids.WAIT_TWO = 90 -- and until two are
+
 -- The smallest group that goes, once its first party has waited this long.
 function Raids.quorum(waited: number): number
-	return if waited >= 90 then 2 elseif waited >= 45 then 3 else 4
+	return if waited >= Raids.WAIT_TWO then 2 elseif waited >= Raids.WAIT_THREE then 3 else 4
 end
 
 -- The parties to add to `room` places: as full as can be, then first come

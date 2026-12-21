@@ -267,6 +267,12 @@ local BOARDS = {
 		color = Gauntlet.COLOR,
 	},
 	{
+		id = "raid",
+		name = "Mythic raid",
+		line = "The best time for each of this week's three Mythic wings, added up. The faster raid stands higher.",
+		color = Color3.fromHex("cdb6ef"),
+	},
+	{
 		id = "heat",
 		name = "Highest heat",
 		line = "The highest heat won this season, the faster climb first. All levels together.",
@@ -355,7 +361,7 @@ local function buildBoards(body: ScrollingFrame)
 	end
 	local closes = if def.id == "daily"
 		then Daily.untilTomorrow(now)
-		elseif def.id == "gauntlet" then Daily.untilNextWeek(now)
+		elseif def.id == "gauntlet" or def.id == "raid" then Daily.untilNextWeek(now)
 		else Calendar.season(now).ends - now
 	Panel.para(card, `It closes in {Daily.countdown(closes)}. {prizeLine(def.id) or ""}`)
 end

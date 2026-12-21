@@ -125,8 +125,12 @@ local function paint()
 	end
 	local s = state()
 	local mastery = (s and s.masteryPoints) or 0
-	header.Text =
-		`{total - spent} free · {spent} spent of {total} ({Tree.levelPoints(player:GetAttribute("Level") or 1)} from levels, {mastery} from masteries)`
+	local raids = (s and s.raidPoints) or 0
+	local from = `{Tree.levelPoints(player:GetAttribute("Level") or 1)} from levels, {mastery} from masteries`
+	if raids > 0 then
+		from ..= `, {raids} from raids`
+	end
+	header.Text = `{total - spent} free · {spent} spent of {total} ({from})`
 end
 
 -- The card for the node you tapped.

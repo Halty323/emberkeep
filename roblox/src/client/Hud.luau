@@ -56,9 +56,8 @@ local relicRow: Frame
 local cursesLabel: TextLabel
 local trialLabel: TextLabel
 local crosshair: Frame
-local bossFrame: Frame
-local bossName: TextLabel
-local bossFill: Frame
+type Plate = { frame: Frame, name: TextLabel, fill: Frame }
+local bossPlates: { Plate } = {} -- two, for a raid's pair of wardens
 local banner: CanvasGroup
 local bannerTitle: TextLabel
 local bannerLine: TextLabel
@@ -288,13 +287,19 @@ local function refreshLobby()
 end
 
 local function refreshBoss()
-	local name = runState:GetAttribute("BossName")
-	local hp = runState:GetAttribute("BossHP") or 0
-	local max = runState:GetAttribute("BossMaxHP") or 1
-	bossFrame.Visible = name ~= nil and player:GetAttribute("InRun") == true
-	if name then
-		bossName.Text = name
-		bossFill.Size = UDim2.fromScale(math.clamp(hp / max, 0, 1), 1)
+	local pair = runState:GetAttribute("Boss2Name") ~= nil
+	for i, plate in bossPlates do
+		local key = if i == 1 then "Boss" else "Boss2"
+		local name = runState:GetAttribute(key .. "Name")
+		local hp = runState:GetAttribute(key .. "HP") or 0
+		local max = runState:GetAttribute(key .. "MaxHP") or 1
+		plate.frame.Visible = name ~= nil and player:GetAttribute("InRun") == true
+		-- Side by side when there are two.
+		plate.frame.AnchorPoint = Vector2.new(if not pair then 0.5 elseif i == 1 then 1.03 else -0.03, 0)
+		if name then
+			plate.name.Text = name
+			plate.fill.Size = UDim2.fromScale(math.clamp(hp / max, 0, 1), 1)
+		end
 	end
 end
 
@@ -512,24 +517,27 @@ end
 local function buildMiddle()
 	local inset = topInset()
 	-- The boss's plate, top centre.
-	bossFrame = Ui.frame(gui, {
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, inset - 30),
-		Size = UDim2.fromOffset(308, 46),
-		BackgroundTransparency = 1,
-		Visible = false,
-	})
-	Ui.fit(bossFrame)
-	bossName = Ui.text(bossFrame, "", 15, Color3.fromHex("efbd9f"), {
-		TextXAlignment = Enum.TextXAlignment.Center,
-		Size = UDim2.new(1, 0, 0, 20),
-		TextStrokeTransparency = 0.7,
-	})
-	local bossBar = Ui.frame(
-		bossFrame,
-		{ Position = UDim2.fromOffset(0, 24), Size = UDim2.new(1, 0, 0, 6), BackgroundColor3 = Color3.fromHex("252b27") }
-	)
-	bossFill = Ui.frame(bossBar, { Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.fromHex("d79275") })
+	for i = 1, 2 do
+		local frame = Ui.frame(gui, {
+			AnchorPoint = Vector2.new(0.5, 0),
+			Position = UDim2.new(0.5, 0, 0, inset - 30),
+			Size = UDim2.fromOffset(308, 46),
+			BackgroundTransparency = 1,
+			Visible = false,
+		})
+		Ui.fit(frame)
+		local name = Ui.text(frame, "", 15, Color3.fromHex("efbd9f"), {
+			TextXAlignment = Enum.TextXAlignment.Center,
+			Size = UDim2.new(1, 0, 0, 20),
+			TextStrokeTransparency = 0.7,
+		})
+		local bar = Ui.frame(
+			frame,
+			{ Position = UDim2.fromOffset(0, 24), Size = UDim2.new(1, 0, 0, 6), BackgroundColor3 = Color3.fromHex("252b27") }
+		)
+		local fill = Ui.frame(bar, { Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.fromHex("d79275") })
+		bossPlates[i] = { frame = frame, name = name, fill = fill }
+	end
 
 	trialLabel = Ui.text(gui, "", 17, C.curse, {
 		AnchorPoint = Vector2.new(0.5, 0),
@@ -798,7 +806,7 @@ function Hud.start()
 	for _, name in { "Level", "LevelXP", "LevelNeed", "Embers", "Glimmers", "Title", "Wins", "Pad", "PadCount", "PadTime", "InRun" } do
 		player:GetAttributeChangedSignal(name):Connect(refreshLobby)
 	end
-	for _, name in { "BossName", "BossHP", "BossMaxHP" } do
+	for _, name in { "BossName", "BossHP", "BossMaxHP", "Boss2Name", "Boss2HP", "Boss2MaxHP" } do
 		runState:GetAttributeChangedSignal(name):Connect(refreshBoss)
 	end
 	runState:GetAttributeChangedSignal("Remaining"):Connect(refreshRoom)

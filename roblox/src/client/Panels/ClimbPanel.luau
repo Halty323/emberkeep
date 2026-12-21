@@ -10,6 +10,7 @@ local Climbs = require(Shared.Climbs)
 local Daily = require(Shared.Daily)
 local Heat = require(Shared.Heat)
 local Net = require(Shared.Net)
+local Raids = require(Shared.Raids)
 local Twists = require(Shared.Twists)
 
 local MetaState = require(script.Parent.Parent.MetaState)
@@ -17,6 +18,7 @@ local SocialState = require(script.Parent.Parent.SocialState)
 local Ui = require(script.Parent.Parent.Ui)
 local FriendsPanel = require(script.Parent.FriendsPanel)
 local Panel = require(script.Parent.Panel)
+local RaidPanel = require(script.Parent.RaidPanel)
 
 local ClimbPanel = {}
 
@@ -148,6 +150,22 @@ local function buildClimb(body: ScrollingFrame)
 			goTo("gauntlet")
 		end, { Size = UDim2.fromOffset(240, 38), LayoutOrder = Panel.nextOrder(gauntlet) })
 	end
+
+	local raid = Panel.card(body, Raids.COLOR)
+	Panel.heading(raid, `Raid: {Raids.NAME}`).TextColor3 = Raids.COLOR
+	if level < Raids.LEVEL then
+		Panel.para(raid, `Three wings and three bosses for two to four climbers. It opens at level {Raids.LEVEL}.`)
+	else
+		Panel.para(
+			raid,
+			"Three wings and three bosses for two to four climbers. Each wing pays Marks once a week. No party? The Raid Finder brings you one.",
+			C.text
+		)
+	end
+	Panel.button(raid, "Open the Raid Portal", function()
+		Panel.close()
+		RaidPanel.open()
+	end, { Size = UDim2.fromOffset(240, 38), LayoutOrder = Panel.nextOrder(raid) })
 
 	local yardMode = Climbs.MODES.yard
 	local yard = Panel.card(body, yardMode.color)

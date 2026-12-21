@@ -9,6 +9,7 @@ local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Calendar = require(Shared.Calendar)
 local Cosmetics = require(Shared.Cosmetics)
 local Daily = require(Shared.Daily)
+local Raids = require(Shared.Raids)
 local Wardrobe = require(Shared.Wardrobe)
 
 local MetaState = require(script.Parent.Parent.MetaState)
@@ -65,15 +66,18 @@ function ShopPanel.offerCard(grid: Frame, offer, where: string, order: number, m
 	})
 	local inRun = player:GetAttribute("InRun") == true
 	local afford = held >= offer.price
-	local label = if have then "Owned" elseif inRun then "In the Hearth" else price
+	-- Some of the Valor shop is for those who cleared the raid.
+	local s = MetaState.state
+	local locked = not Raids.mayBuy(Raids.clean(s and s.raid, 0), c)
+	local label = if have then "Owned" elseif locked then `Clear {Raids.byId[c.raid].name}` elseif inRun then "In the Hearth" else price
 	local b = Panel.button(slab, label, function()
 		SatchelPanel.ask("buy", { where = where, id = c.id })
 	end, {
 		Position = UDim2.fromOffset(0, 174),
 		Size = UDim2.fromOffset(170, 34),
 		TextSize = 15,
-	}, not have and not inRun and afford)
-	if not have and not afford then
+	}, not have and not inRun and afford and not locked)
+	if not have and not afford and not locked then
 		b.TextColor3 = C.danger
 	end
 end

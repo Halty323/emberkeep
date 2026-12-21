@@ -12,6 +12,7 @@ local Cosmetics = require(Shared.Cosmetics)
 local Daily = require(Shared.Daily)
 local GuildKit = require(Shared.GuildKit)
 local Guilds = require(Shared.Guilds)
+local Raids = require(Shared.Raids)
 
 local GuildState = require(script.Parent.Parent.GuildState)
 local MetaState = require(script.Parent.Parent.MetaState)
@@ -258,6 +259,35 @@ local function contractCard(body: ScrollingFrame, g)
 	)
 end
 
+-- When something is, in this player's own time: "Friday, 20:00".
+local function clockText(at: number): string
+	return os.date("%A, %H:%M", at)
+end
+
+-- The guild's raid night, and for an officer the call to gather.
+function GuildPanel.nightCard(body: ScrollingFrame, g)
+	if not g.raidAt then
+		return
+	end
+	local now = os.time()
+	local notice = Guilds.raidNotice(g.raidAt, now)
+	local card = Panel.card(body, Raids.COLOR)
+	Panel.heading(card, `Raid night · {clockText(g.raidAt)}`).TextColor3 = Raids.COLOR
+	Panel.para(
+		card,
+		if notice == "now"
+			then "Your guild raids now. Meet at the Raid Portal, party up, and look for more raiders if you need them."
+			else `Your guild raids in {Daily.countdown(g.raidAt - now)}. Everyone who is playing is told an hour before.`,
+		C.text
+	)
+	if GuildState.helps() and (notice == "soon" or notice == "now") then
+		Panel.button(card, "Gather the guild", function()
+			GuildState.send("gather")
+		end, { Size = UDim2.fromOffset(200, 36), LayoutOrder = Panel.nextOrder(card) })
+		Panel.para(card, "Every member in Emberkeep is asked to come to this Hearth.")
+	end
+end
+
 local function buildHall(body: ScrollingFrame)
 	local g = GuildState.guild
 	local top = Panel.card(body, COPPER)
@@ -288,6 +318,7 @@ local function buildHall(body: ScrollingFrame)
 		RichText = false,
 	})
 
+	GuildPanel.nightCard(body, g)
 	contractCard(body, g)
 
 	local card = Panel.card(body)
@@ -470,6 +501,62 @@ local function joinCard(body: ScrollingFrame, g)
 	Panel.para(card, "Open guilds and those that take requests are listed under Find for everyone in Emberkeep.")
 end
 
+-- The raid night being chosen, in this player's own time.
+local night = { day = 1, half = 40 } -- half hours after midnight: 20:00
+
+local function nightAt(now: number): number
+	local t = os.date("*t", now)
+	local midnight = now - t.hour * 3600 - t.min * 60 - t.sec
+	return midnight + night.day * 86400 + night.half * 1800
+end
+
+local function nightEditor(body: ScrollingFrame, g)
+	local card = Panel.card(body, Raids.COLOR)
+	Panel.heading(card, "Raid night").TextColor3 = Raids.COLOR
+	if g.raidAt then
+		Panel.para(card, `The guild raids on <b>{clockText(g.raidAt)}</b>, your time.`, C.text)
+		Panel.button(card, "Call it off", function()
+			GuildState.send("raid")
+		end, { Size = UDim2.fromOffset(160, 34), LayoutOrder = Panel.nextOrder(card) })
+		return
+	end
+	Panel.para(card, "Choose an evening. Every member sees it in their own time, and hears of it an hour before.", C.text)
+	local now = os.time()
+	local days = Panel.row(card, 36)
+	Ui.list(days, Enum.FillDirection.Horizontal, 6)
+	for day = 0, 6 do
+		local name = if day == 0 then "Today" elseif day == 1 then "Tomorrow" else os.date("%A", now + day * 86400)
+		local b = Panel.button(days, name, function()
+			night.day = day
+			Panel.refresh()
+		end, { Size = UDim2.fromOffset(98, 34), TextSize = 15, LayoutOrder = day })
+		if day == night.day then
+			b.BackgroundColor3 = Raids.COLOR
+			b.TextColor3 = C.shadow
+		end
+	end
+	local at = nightAt(now)
+	local row = Panel.row(card, 38)
+	Ui.list(row, Enum.FillDirection.Horizontal, 8)
+	local function step(text: string, by: number, order: number)
+		Panel.button(row, text, function()
+			night.half = (night.half + by) % 48
+			Panel.refresh()
+		end, { Size = UDim2.fromOffset(44, 34), LayoutOrder = order })
+	end
+	step("-", -1, 1)
+	Ui.text(row, os.date("%H:%M", at), 22, C.gold, {
+		Size = UDim2.fromOffset(80, 34),
+		TextXAlignment = Enum.TextXAlignment.Center,
+		Font = Ui.headFont,
+		LayoutOrder = 2,
+	})
+	step("+", 1, 3)
+	Panel.button(row, "Set the raid night", function()
+		GuildState.send("raid", { at = at })
+	end, { Size = UDim2.fromOffset(200, 34), LayoutOrder = 4 }, at > now)
+end
+
 local trying = nil -- the banner being put together
 
 local function bannerCard(body: ScrollingFrame, g)
@@ -530,6 +617,7 @@ local function buildManage(body: ScrollingFrame)
 	local g = GuildState.guild
 	requestsCard(body, g)
 	inviteCard(body)
+	nightEditor(body, g)
 	motdCard(body, g)
 	if GuildState.leads() then
 		joinCard(body, g)
@@ -569,7 +657,7 @@ local function buildValor(body: ScrollingFrame)
 	Panel.heading(card, `The Valor shop · {marks} Marks`).TextColor3 = COPPER
 	Panel.para(
 		card,
-		`A guild's weekly contract pays {Guilds.CONTRACT_MARKS} Marks to everyone who helped. This shelf never changes, so you can save for what you want. All of it is for looks.`,
+		`Raids pay Marks for each wing, once a week, and a guild's weekly contract pays {Guilds.CONTRACT_MARKS} to everyone who helped. This shelf never changes, so you can save for what you want. All of it is for looks.`,
 		C.text
 	)
 	local grid = Swatch.grid(card, Panel.nextOrder(card), 170, 214)

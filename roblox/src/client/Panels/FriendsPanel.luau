@@ -11,6 +11,7 @@ local Config = require(Shared.Config)
 local Heat = require(Shared.Heat)
 local Net = require(Shared.Net)
 local Parties = require(Shared.Parties)
+local Raids = require(Shared.Raids)
 
 local SocialState = require(script.Parent.Parent.SocialState)
 local Ui = require(script.Parent.Parent.Ui)
@@ -100,6 +101,19 @@ local function climbCard(body: ScrollingFrame, party)
 				b.TextColor3 = C.shadow
 			end
 		end
+		if (player:GetAttribute("Level") or 1) >= Raids.LEVEL then
+			local raids = Panel.row(card, 38)
+			Ui.list(raids, Enum.FillDirection.Horizontal, 6)
+			for i, def in Raids.list do
+				local b = Panel.button(raids, `Raid · {def.name}`, function()
+					SocialState.ask("mode", { mode = def.mode })
+				end, { Size = UDim2.fromOffset(138, 34), TextSize = 16, LayoutOrder = i })
+				if def.mode == party.mode then
+					b.BackgroundColor3 = def.color
+					b.TextColor3 = C.shadow
+				end
+			end
+		end
 	end
 	Panel.para(card, `<b>{mode.name}.</b> {mode.line}`, C.text)
 	if mode.heat then
@@ -126,6 +140,20 @@ local function climbCard(body: ScrollingFrame, party)
 	end
 	if party.blocked then
 		Panel.para(card, party.blocked, C.danger)
+	end
+	local raid = Raids.ofMode(party.mode)
+	local looking = SocialState.finder
+	if raid and looking then
+		Panel.para(card, `<b>The Raid Finder is looking for you:</b> {looking.waiting} waiting on all servers.`, GOOD)
+		if leads then
+			Panel.button(card, "Stop looking", function()
+				SocialState.ask("unseek")
+			end, { Size = UDim2.fromOffset(200, 34), LayoutOrder = Panel.nextOrder(card) })
+		end
+	elseif raid and leads and #party.members < Config.MAX_PARTY and not party.checking then
+		Panel.button(card, "Find more raiders", function()
+			SocialState.ask("seek", { difficulty = raid.id })
+		end, { Size = UDim2.fromOffset(200, 34), LayoutOrder = Panel.nextOrder(card) })
 	end
 	if not leads then
 		Panel.para(card, "The leader picks the climb and starts it.")
@@ -232,7 +260,7 @@ local function friendNote(row): string
 		if mode.practice then
 			return "In the Training Yard"
 		end
-		return `{mode.name} · floor {row.floor} of {row.last} · {row.count} climbing`
+		return `{mode.name} · {if mode.raid then "wing" else "floor"} {row.floor} of {row.last} · {row.count} climbing`
 	end
 	local where = if row.here then "In this Hearth" elseif row.private then "In a Private Hearth" else "In another Hearth"
 	return if row.count > 1 then `{where} · in a party of {row.count}` else where
