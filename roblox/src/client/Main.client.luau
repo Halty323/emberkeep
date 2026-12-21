@@ -2,6 +2,7 @@
 -- Emberkeep's client entry point.
 
 local Players = game:GetService("Players")
+local ProximityPromptService = game:GetService("ProximityPromptService")
 
 local Callouts = require(script.Parent.Callouts)
 local CameraController = require(script.Parent.CameraController)
@@ -14,11 +15,16 @@ local Menus = require(script.Parent.Menus)
 local MetaState = require(script.Parent.MetaState)
 local Pickups = require(script.Parent.Pickups)
 local SpellFx = require(script.Parent.SpellFx)
+local Happenings = require(script.Parent.Happenings)
+local Wearables = require(script.Parent.Wearables)
+local YardHud = require(script.Parent.YardHud)
 local Panel = require(script.Parent.Panels.Panel)
 local ClimbPanel = require(script.Parent.Panels.ClimbPanel)
 local EventsPanel = require(script.Parent.Panels.EventsPanel)
 local MorePanel = require(script.Parent.Panels.MorePanel)
 local QuestsPanel = require(script.Parent.Panels.QuestsPanel)
+local SatchelPanel = require(script.Parent.Panels.SatchelPanel)
+local ShopPanel = require(script.Parent.Panels.ShopPanel)
 local TreePanel = require(script.Parent.Panels.TreePanel)
 
 local player = Players.LocalPlayer
@@ -43,6 +49,9 @@ MapView.start()
 MetaState.start()
 Callouts.start()
 MorePanel.start()
+Wearables.start()
+Happenings.start()
+YardHud.start()
 
 -- The menu bar, in the order the plan gives (later updates add the Tree,
 -- the Satchel, the Shop and Guilds between these).
@@ -60,6 +69,18 @@ MenuBar.add({
 	end,
 })
 MenuBar.add({
+	key = "satchel",
+	label = "Satchel",
+	order = 30,
+	color = Color3.fromHex("e0c8a0"),
+	open = function()
+		SatchelPanel.open()
+	end,
+	dot = function()
+		return SatchelPanel.unseen() > 0
+	end,
+})
+MenuBar.add({
 	key = "quests",
 	label = "Quests",
 	order = 40,
@@ -72,6 +93,19 @@ MenuBar.add({
 	end,
 })
 MenuBar.add({ key = "events", label = "Events", order = 50, color = Color3.fromHex("9fd3ff"), open = EventsPanel.open })
+MenuBar.add({
+	key = "shop",
+	label = "Shop",
+	order = 60,
+	color = Color3.fromHex("ffb14e"),
+	open = function()
+		ShopPanel.open()
+	end,
+	dot = function()
+		local s = MetaState.state
+		return s ~= nil and s.pedlar ~= nil
+	end,
+})
 MenuBar.add({
 	key = "more",
 	label = "More",
@@ -89,7 +123,7 @@ end)
 -- Open screens redraw when what they show changes.
 MetaState.changed:Connect(function()
 	local key = Panel.current()
-	if key == "quests" or key == "events" or key == "climb" or key == "tree" then
+	if key == "quests" or key == "events" or key == "climb" or key == "tree" or key == "satchel" or key == "shop" then
 		Panel.refresh()
 	end
 	MenuBar.refresh()
@@ -102,3 +136,34 @@ for _, name in { "HeatChoice", "HeatUnlocked", "Level" } do
 		end
 	end)
 end
+
+-- The Hearth's stations: a prompt names the screen it opens (and its tab).
+local stations = {
+	climb = function()
+		ClimbPanel.open()
+	end,
+	tree = function(tab)
+		TreePanel.open(tab)
+	end,
+	satchel = function(tab)
+		SatchelPanel.open(tab)
+	end,
+	shop = function(tab)
+		ShopPanel.open(tab)
+	end,
+	quests = function(tab)
+		QuestsPanel.open(tab)
+	end,
+	events = function()
+		EventsPanel.open()
+	end,
+}
+ProximityPromptService.PromptTriggered:Connect(function(prompt, who)
+	if who ~= player or busy() then
+		return
+	end
+	local open = stations[prompt:GetAttribute("Opens") or ""]
+	if open then
+		open(prompt:GetAttribute("Tab"))
+	end
+end)

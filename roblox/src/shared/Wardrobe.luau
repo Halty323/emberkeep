@@ -1,0 +1,291 @@
+--!strict
+-- The Satchel's rules, with no Instances so the tests can check them: what
+-- a player may wear, saved outfits, the Ember shop's daily six, the
+-- Wandering Pedlar's three, and the Hearth's hourly clock.
+--
+-- The clock runs on UTC like the rest of the game:
+--   on the hour     the Ember Shower, 2 minutes
+--   at half past    the Wandering Pedlar, 10 minutes
+
+local Cosmetics = require(script.Parent.Cosmetics)
+local Rng = require(script.Parent.Rng)
+
+export type Equipped = { [string]: string }
+export type Outfit = { name: string, equipped: Equipped }
+export type Offer = { id: string, price: number, deal: boolean }
+
+local Wardrobe = {}
+
+Wardrobe.LEVEL = 5 -- the wardrobe opens (the plan's level gate)
+Wardrobe.OUTFITS = 3
+Wardrobe.SHOP_SIZE = 6
+Wardrobe.PEDLAR_SIZE = 3
+Wardrobe.PEDLAR_DISCOUNT = 0.75 -- what the Pedlar charges for a shop item
+Wardrobe.SHOWER_SECONDS = 120
+Wardrobe.PEDLAR_AT = 1800 -- seconds past the hour
+Wardrobe.PEDLAR_SECONDS = 600
+Wardrobe.PEDLAR_GRACE = 30 -- a purchase started as the cart leaves still counts
+Wardrobe.SHOWER_EMBERS = 3 -- each ember caught
+Wardrobe.SHOWER_CAP = 60 -- the most one player catches in one shower
+Wardrobe.LEVEL_TITLE = "level:" -- a level title's id is "level:25"
+
+-- Seconds added to the clock for the Shower and the Pedlar. Always 0 on a
+-- published server; Studio moves it so the happenings can be tried at once
+-- (Config.STUDIO_CLOCK), and tells clients through the HearthClock
+-- attribute on ReplicatedStorage.
+Wardrobe.shift = 0
+
+local wearable: { [string]: boolean } = {}
+for _, slot in Cosmetics.WEARABLE do
+	wearable[slot] = true
+end
+
+-- Keeps only what can be a slot and an id, from an old or damaged save.
+function Wardrobe.cleanEquipped(raw: any): Equipped
+	local out: Equipped = {}
+	if type(raw) ~= "table" then
+		return out
+	end
+	for slot, id in raw do
+		if type(slot) == "string" and wearable[slot] and type(id) == "string" and #id <= 40 then
+			out[slot] = id
+		end
+	end
+	return out
+end
+
+function Wardrobe.cleanOutfits(raw: any): { Outfit }
+	local out: { Outfit } = {}
+	if type(raw) ~= "table" then
+		raw = {}
+	end
+	for i = 1, Wardrobe.OUTFITS do
+		local o = raw[i]
+		if type(o) == "table" then
+			out[i] = {
+				name = if type(o.name) == "string" then string.sub(o.name, 1, 24) else `Outfit {i}`,
+				equipped = Wardrobe.cleanEquipped(o.equipped),
+			}
+		else
+			out[i] = { name = `Outfit {i}`, equipped = {} }
+		end
+	end
+	return out
+end
+
+-- The level a level title is earned at, from its id.
+function Wardrobe.levelTitleAt(id: string): number?
+	if string.sub(id, 1, #Wardrobe.LEVEL_TITLE) ~= Wardrobe.LEVEL_TITLE then
+		return nil
+	end
+	return tonumber(string.sub(id, #Wardrobe.LEVEL_TITLE + 1))
+end
+
+-- Whether a player may wear this in this slot, and if not, why.
+function Wardrobe.canWear(
+	owned: { [string]: boolean },
+	level: number,
+	titles: { [number]: string },
+	slot: string,
+	id: string
+): (boolean, string?)
+	if not wearable[slot] then
+		return false, "Nothing goes there yet."
+	end
+	if level < Wardrobe.LEVEL then
+		return false, `The wardrobe opens at level {Wardrobe.LEVEL}.`
+	end
+	if slot == "title" then
+		local at = Wardrobe.levelTitleAt(id)
+		if at then
+			if titles[at] and at <= level then
+				return true, nil
+			end
+			return false, `That title comes at level {at}.`
+		end
+	end
+	local c = Cosmetics.byId[id]
+	if not c or c.slot ~= slot then
+		return false, "That does not go there."
+	end
+	if not owned[id] then
+		return false, "You do not have that yet."
+	end
+	return true, nil
+end
+
+-- The titles a player can wear: every level title earned, then the
+-- cosmetic titles owned.
+function Wardrobe.titleOptions(
+	owned: { [string]: boolean },
+	level: number,
+	titles: { [number]: string }
+): { { id: string, name: string, color: string? } }
+	local levels = {}
+	for at in titles do
+		if at <= level then
+			table.insert(levels, at)
+		end
+	end
+	table.sort(levels, function(a, b)
+		return a > b
+	end)
+	local out = {}
+	for _, at in levels do
+		table.insert(out, { id = `{Wardrobe.LEVEL_TITLE}{at}`, name = titles[at], color = nil })
+	end
+	for _, c in Cosmetics.list do
+		if c.slot == "title" and owned[c.id] then
+			table.insert(out, { id = c.id, name = c.name, color = c.look.color })
+		end
+	end
+	return out
+end
+
+-- The title shown over a player's head: the one they chose, or the best
+-- level title.
+function Wardrobe.titleText(equipped: Equipped, level: number, titles: { [number]: string }, fallback: string): string
+	local id = equipped.title
+	if id then
+		local at = Wardrobe.levelTitleAt(id)
+		if at and titles[at] and at <= level then
+			return titles[at]
+		end
+		local c = Cosmetics.byId[id]
+		if c and c.slot == "title" then
+			return c.name
+		end
+	end
+	return fallback
+end
+
+-- An outfit worn: each piece the player may still wear goes on, the rest of
+-- the slots come off.
+function Wardrobe.wearOutfit(outfit: Outfit, owned: { [string]: boolean }, level: number, titles: { [number]: string }): Equipped
+	local out: Equipped = {}
+	for slot, id in outfit.equipped do
+		if Wardrobe.canWear(owned, level, titles, slot, id) then
+			out[slot] = id
+		end
+	end
+	return out
+end
+
+-- Shop ----------------------------------------------------------------
+
+local function pool(source: string): { Cosmetics.Cosmetic }
+	local out = {}
+	for _, c in Cosmetics.list do
+		if c.source == source then
+			table.insert(out, c)
+		end
+	end
+	return out
+end
+
+-- The Ember shop's six for a day, the same on every server.
+function Wardrobe.shopFor(day: number): { Offer }
+	local rng = Rng.derive("ember-shop", day)
+	local list = rng:shuffle(pool("shop"))
+	local out: { Offer } = {}
+	local perSlot: { [string]: number } = {}
+	-- At most two of one slot, so a day's shop always has some range.
+	for _, c in list do
+		if #out >= Wardrobe.SHOP_SIZE then
+			break
+		end
+		if (perSlot[c.slot] or 0) < 2 then
+			perSlot[c.slot] = (perSlot[c.slot] or 0) + 1
+			table.insert(out, { id = c.id, price = c.price or 0, deal = false })
+		end
+	end
+	return out
+end
+
+-- The hour a Pedlar visit belongs to, when it opens and closes, and
+-- whether it is here now.
+function Wardrobe.pedlarWindow(real: number): (number, number, number, boolean)
+	local now = real + Wardrobe.shift
+	local hour = now // 3600
+	local opens = hour * 3600 + Wardrobe.PEDLAR_AT
+	local closes = opens + Wardrobe.PEDLAR_SECONDS
+	-- Opens and closes in real seconds.
+	return hour, opens - Wardrobe.shift, closes - Wardrobe.shift, now >= opens and now < closes
+end
+
+-- The Pedlar's three for one visit: two that only the Pedlar sells, and
+-- one from the shop for a quarter less. The same for everyone.
+function Wardrobe.pedlarFor(hour: number): { Offer }
+	local rng = Rng.derive("pedlar", hour)
+	local own = rng:shuffle(pool("pedlar"))
+	local shop = rng:shuffle(pool("shop"))
+	local out: { Offer } = {}
+	for i = 1, math.min(Wardrobe.PEDLAR_SIZE - 1, #own) do
+		table.insert(out, { id = own[i].id, price = own[i].price or 0, deal = false })
+	end
+	if shop[1] then
+		local c = shop[1]
+		local price = math.floor((c.price or 0) * Wardrobe.PEDLAR_DISCOUNT / 10 + 0.5) * 10
+		table.insert(out, { id = c.id, price = price, deal = true })
+	end
+	return out
+end
+
+-- Whether an offer is on sale right now, and its price.
+function Wardrobe.priceNow(where: string, id: string, now: number): number?
+	if where == "shop" then
+		for _, offer in Wardrobe.shopFor(now // 86400) do
+			if offer.id == id then
+				return offer.price
+			end
+		end
+	elseif where == "pedlar" then
+		local hour, opens, closes = Wardrobe.pedlarWindow(now)
+		if now >= opens and now < closes + Wardrobe.PEDLAR_GRACE then
+			for _, offer in Wardrobe.pedlarFor(hour) do
+				if offer.id == id then
+					return offer.price
+				end
+			end
+		end
+	end
+	return nil
+end
+
+-- The Hearth's clock ------------------------------------------------------
+
+export type Clock = {
+	shower: boolean,
+	showerLeft: number, -- seconds left, while it falls
+	showerNext: number, -- seconds to the next one
+	pedlar: boolean,
+	pedlarLeft: number,
+	pedlarNext: number,
+}
+
+function Wardrobe.clock(now: number): Clock
+	local into = (now + Wardrobe.shift) % 3600
+	local shower = into < Wardrobe.SHOWER_SECONDS
+	local _, opens, closes, here = Wardrobe.pedlarWindow(now)
+	return {
+		shower = shower,
+		showerLeft = if shower then Wardrobe.SHOWER_SECONDS - into else 0,
+		showerNext = 3600 - into,
+		pedlar = here,
+		pedlarLeft = if here then closes - now else 0,
+		pedlarNext = if now < opens then opens - now else opens + 3600 - now,
+	}
+end
+
+-- What's new: owned cosmetics the player has not looked at yet.
+function Wardrobe.unseen(owned: { [string]: boolean }, seen: { [string]: boolean }): number
+	local n = 0
+	for id in owned do
+		if Cosmetics.byId[id] and not seen[id] then
+			n += 1
+		end
+	end
+	return n
+end
+
+return Wardrobe

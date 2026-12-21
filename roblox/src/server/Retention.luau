@@ -28,6 +28,7 @@ local Reactions = require(Shared.Reactions)
 local Relics = require(Shared.Relics)
 
 local Growth = require(script.Parent.Growth)
+local Satchel = require(script.Parent.Satchel)
 local Journey = require(Shared.Journey)
 local Tree = require(Shared.Tree)
 
@@ -181,6 +182,9 @@ function Retention.state(data: Progression.Profile, now: number): { [string]: an
 		owned = owned,
 	}
 	for k, v in Growth.state(data) do
+		state[k] = v
+	end
+	for k, v in Satchel.state(data, now) do
 		state[k] = v
 	end
 	local saved = data.resume

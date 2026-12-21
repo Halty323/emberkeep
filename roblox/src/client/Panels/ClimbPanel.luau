@@ -93,6 +93,18 @@ local function buildClimb(body: ScrollingFrame)
 		end, { Size = UDim2.fromOffset(220, 38), LayoutOrder = Panel.nextOrder(daily) })
 	end
 
+	local yardMode = Climbs.MODES.yard
+	local yard = Panel.card(body, yardMode.color)
+	Panel.heading(yard, "The Training Yard").TextColor3 = yardMode.color
+	Panel.para(
+		yard,
+		"Try your tree and a spellbook on dummies that never strike back. A damage meter, relics to try, and a lectern for another book. It pays nothing.",
+		C.text
+	)
+	Panel.button(yard, "Go to the yard pad", function()
+		goTo("yard")
+	end, { Size = UDim2.fromOffset(220, 38), LayoutOrder = Panel.nextOrder(yard) })
+
 	local heat = Panel.card(body, Heat.COLOR)
 	Panel.heading(heat, "Heat").TextColor3 = Heat.COLOR
 	local unlocked = s.heatUnlocked or player:GetAttribute("HeatUnlocked") or 0

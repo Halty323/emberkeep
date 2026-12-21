@@ -504,6 +504,24 @@ function FloorGen.generate(seed: number, number: number): FloorPlan
 	return result
 end
 
+-- The Training Yard (Shared/Climbs "yard"): the start room, and one great
+-- hall of dummies through its east door. No chests, no secrets, no twist.
+function FloorGen.yard(seed: number): FloorPlan
+	local plan = newPlan(seed, 1)
+	plan.floorId = "cellar"
+	placeRoom(plan, Floors.roomById.hearth_1x1, { { x = 0, z = 0 } }, { x = 0, z = 0 }).type = "start"
+	local hall = Floors.roomById.great_2x2
+	local shape = FloorGen.rotateCells(hall.cells, 0)
+	local yard = placeRoom(plan, hall, shape, { x = 1, z = 0 })
+	yard.type = "yard"
+	addPortal(plan, { x = 0, z = 0 }, { x = 1, z = 0 })
+	local depth = FloorGen.distances(plan)
+	for id, room in plan.rooms do
+		room.depth = depth[id] or 0
+	end
+	return plan
+end
+
 -- Problems with a plan, empty when it is valid. Used by the tests.
 function FloorGen.validate(plan: FloorPlan): { string }
 	local problems = {}

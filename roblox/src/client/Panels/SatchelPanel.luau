@@ -1,0 +1,323 @@
+--!nonstrict
+-- The Satchel: everything a player owns between climbs, all of it
+-- cosmetic. Four tabs:
+--   Wardrobe     wear cosmetics by slot, and three saved outfits
+--   Collection   every cosmetic in the game; locked ones say how to get them
+--   Currencies   what you hold and where each one comes from
+--   Keepsakes    badges and boss trophies
+-- Anything new carries a dot until you have looked at it.
+
+local Players = game:GetService("Players")
+
+local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local Badges = require(Shared.Badges)
+local Cosmetics = require(Shared.Cosmetics)
+local Mastery = require(Shared.Mastery)
+local Net = require(Shared.Net)
+local Wardrobe = require(Shared.Wardrobe)
+
+local MetaState = require(script.Parent.Parent.MetaState)
+local Ui = require(script.Parent.Parent.Ui)
+local Panel = require(script.Parent.Panel)
+local Swatch = require(script.Parent.Swatch)
+
+local SatchelPanel = {}
+
+local C = Ui.colors
+local player = Players.LocalPlayer
+local event = Net.event("Satchel")
+
+local function ask(op: string, extra: { [string]: any }?)
+	local message = { op = op }
+	for k, v in extra or {} do
+		message[k] = v
+	end
+	event:FireServer(message)
+end
+SatchelPanel.ask = ask
+
+local function state()
+	return MetaState.state or {}
+end
+
+local function ownedSet(): { [string]: boolean }
+	local set = {}
+	for _, id in state().owned or {} do
+		set[id] = true
+	end
+	return set
+end
+
+local function seenSet(): { [string]: boolean }
+	local set = {}
+	for _, id in state().seen or {} do
+		set[id] = true
+	end
+	return set
+end
+
+-- New things seen on this screen stop carrying a dot (after the player
+-- has had a moment to spot them).
+local function markSeen(ids: { string })
+	if #ids == 0 then
+		return
+	end
+	task.delay(1.5, function()
+		ask("seen", { ids = ids })
+	end)
+end
+
+function SatchelPanel.unseen(): number
+	return (player:GetAttribute("Unseen") :: number?) or 0
+end
+
+local function level(): number
+	return (player:GetAttribute("Level") :: number?) or 1
+end
+
+-- Wardrobe -----------------------------------------------------------------
+
+local function outfitsRow(body: ScrollingFrame)
+	local card = Panel.card(body)
+	Panel.heading(card, "Outfits")
+	Panel.para(card, "Save what you are wearing to a slot, and put it all back on with one tap.")
+	local row = Panel.row(card, 40)
+	Ui.list(row, Enum.FillDirection.Horizontal, 10)
+	for i, outfit in state().outfits or {} do
+		local filled = next(outfit.equipped or {}) ~= nil
+		local wear = Panel.button(row, `Wear {outfit.name}`, function()
+			ask("outfit", { index = i })
+		end, { Size = UDim2.fromOffset(140, 34), LayoutOrder = i * 2 }, filled)
+		wear.TextSize = 15
+		local save = Panel.button(row, "Save", function()
+			ask("save", { index = i })
+		end, { Size = UDim2.fromOffset(70, 34), LayoutOrder = i * 2 + 1 })
+		save.TextSize = 15
+	end
+end
+
+local function slotRow(body: ScrollingFrame, slot: string, owned, seen, fresh: { string })
+	local s = state()
+	local equipped = s.equipped or {}
+	local card = Panel.card(body)
+	local wearing = equipped[slot]
+	local name = "nothing"
+	if slot == "title" then
+		for _, t in s.titles or {} do
+			if t.id == wearing then
+				name = t.name
+			end
+		end
+		if not wearing then
+			name = "your best level title"
+		end
+	elseif wearing and Cosmetics.byId[wearing] then
+		name = Cosmetics.byId[wearing].name
+	end
+	Panel.heading(card, `{Cosmetics.SLOTS[slot]} · {name}`)
+	if slot == "title" then
+		local grid = Swatch.grid(card, Panel.nextOrder(card), 170, 34)
+		local function choice(id: string?, text: string, color: Color3, order: number)
+			local on = wearing == id
+			local b = Panel.button(grid, text, function()
+				if id then
+					ask("wear", { slot = "title", id = id })
+				else
+					ask("off", { slot = "title" })
+				end
+			end, { LayoutOrder = order })
+			b.TextSize = 15
+			b.TextColor3 = color
+			if on then
+				Ui.stroke(b, C.gold, 2.5)
+			end
+		end
+		choice(nil, "Best level title", C.muted, 0)
+		for i, t in s.titles or {} do
+			choice(t.id, t.name, Cosmetics.color(t.color, C.text), i)
+			if not Wardrobe.levelTitleAt(t.id) and not seen[t.id] then
+				table.insert(fresh, t.id)
+			end
+		end
+		return
+	end
+	local grid = Swatch.grid(card, Panel.nextOrder(card), 120, 150)
+	local none = Instance.new("TextButton")
+	none.Text = "None"
+	none.Font = Ui.font
+	none.TextSize = 16
+	none.TextColor3 = C.muted
+	none.BackgroundColor3 = C.shadow
+	none.BackgroundTransparency = 0.25
+	none.LayoutOrder = 0
+	none.Parent = grid
+	Ui.corner(none, 6)
+	Ui.stroke(none, if wearing == nil then C.gold else C.ring, if wearing == nil then 2.5 else 1)
+	none.Activated:Connect(function()
+		ask("off", { slot = slot })
+	end)
+	local any = false
+	for i, c in Cosmetics.list do
+		if c.slot == slot and owned[c.id] then
+			any = true
+			local isNew = not seen[c.id]
+			if isNew then
+				table.insert(fresh, c.id)
+			end
+			Swatch.tile(grid, c, {
+				width = 120,
+				height = 150,
+				order = i,
+				selected = wearing == c.id,
+				fresh = isNew,
+				sub = if wearing == c.id then "Wearing" else c.rarity,
+				onClick = function()
+					ask("wear", { slot = slot, id = c.id })
+				end,
+			})
+		end
+	end
+	if not any then
+		Panel.para(card, "None yet. The Collection says where to find them.")
+	end
+end
+
+local function buildWardrobe(body: ScrollingFrame)
+	if level() < Wardrobe.LEVEL then
+		local card = Panel.card(body, C.gold)
+		Panel.heading(card, `The wardrobe opens at level {Wardrobe.LEVEL}`)
+		Panel.para(
+			card,
+			"Everything you collect before then waits in your Satchel. Every climb pays XP, win or lose. Look through the Collection to see what's out there.",
+			C.text
+		)
+		return
+	end
+	local owned, seen = ownedSet(), seenSet()
+	local fresh = {}
+	outfitsRow(body)
+	for _, slot in Cosmetics.WEARABLE do
+		slotRow(body, slot, owned, seen, fresh)
+	end
+	markSeen(fresh)
+end
+
+-- Collection -------------------------------------------------------------
+
+local function buildCollection(body: ScrollingFrame)
+	local owned, seen = ownedSet(), seenSet()
+	local have = 0
+	for _, c in Cosmetics.list do
+		if owned[c.id] then
+			have += 1
+		end
+	end
+	Panel.para(body, `You have {have} of {#Cosmetics.list}. Tap a locked one to see how to get it.`, C.text)
+	local detail = Panel.para(body, "", C.gold)
+	local fresh = {}
+	for _, slot in Cosmetics.WEARABLE do
+		local card = Panel.card(body)
+		Panel.heading(card, Cosmetics.SLOTS[slot])
+		local grid = Swatch.grid(card, Panel.nextOrder(card), 120, 150)
+		for i, c in Cosmetics.list do
+			if c.slot ~= slot then
+				continue
+			end
+			local mine = owned[c.id] == true
+			local isNew = mine and not seen[c.id]
+			if isNew then
+				table.insert(fresh, c.id)
+			end
+			Swatch.tile(grid, c, {
+				width = 120,
+				height = 150,
+				order = i,
+				locked = not mine,
+				fresh = isNew,
+				sub = if mine then c.rarity else Cosmetics.howToGet(c),
+				onClick = function()
+					detail.Text =
+						`<b>{c.name}</b> · {Cosmetics.kindText(c)}. {c.line} {if mine then "It's yours." else Cosmetics.howToGet(c)}`
+				end,
+			})
+		end
+	end
+	markSeen(fresh)
+end
+
+-- Currencies -------------------------------------------------------------
+
+local function buildCurrencies(body: ScrollingFrame)
+	local s = state()
+	local embers = Panel.card(body, C.warm)
+	Panel.heading(embers, `Embers · {s.embers or player:GetAttribute("Embers") or 0}`).TextColor3 = C.warm
+	Panel.para(
+		embers,
+		"Every climb pays Embers, win or lose. So do daily and weekly quests, your login streak, the Ember Calendar and the Ember Shower on the hour.",
+		C.text
+	)
+	Panel.para(embers, "Spend them in the Ember shop, at the Wandering Pedlar, and on extra build slots. Embers are never sold for Robux.")
+	local glimmers = Panel.card(body, Color3.fromHex("cdb6ef"))
+	Panel.heading(glimmers, `Glimmers · {s.glimmers or 0}`).TextColor3 = Color3.fromHex("cdb6ef")
+	Panel.para(glimmers, "A rarer currency. The Ember Calendar gives a few. The Glimmer shop opens soon.", C.text)
+end
+
+-- Keepsakes --------------------------------------------------------------
+
+local function buildKeepsakes(body: ScrollingFrame)
+	local s = state()
+	local earned = {}
+	for _, key in s.badges or {} do
+		earned[key] = true
+	end
+	local card = Panel.card(body)
+	local count = 0
+	for _, b in Badges.list do
+		if earned[b.key] then
+			count += 1
+		end
+	end
+	Panel.heading(card, `Badges · {count} of {#Badges.list}`)
+	for _, b in Badges.list do
+		local row = Panel.row(card, 22)
+		local got = earned[b.key] == true
+		Ui.text(row, `{if got then "◆" else "◇"}  {b.name}`, 16, if got then C.gold else C.muted, { Size = UDim2.new(0.42, 0, 1, 0) })
+		Ui.text(row, b.description, 15, C.muted, {
+			Position = UDim2.fromScale(0.42, 0),
+			Size = UDim2.new(0.58, 0, 1, 0),
+			Font = Ui.bodyFont,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+		})
+	end
+	local m = s.mastery or { b = {} }
+	local trophies = Panel.card(body, Color3.fromHex("da9b80"))
+	Panel.heading(trophies, "Boss trophies")
+	Panel.para(trophies, "A trophy for each boss you have beaten, one step brighter at heat 3, 6 and 10.")
+	for _, id in Mastery.FLOORS do
+		local tier = Mastery.bossTier((m.b or {})[id])
+		local row = Panel.row(trophies, 22)
+		local marks = string.rep("★", tier) .. string.rep("☆", #Mastery.BOSS_TIERS - tier)
+		Ui.text(row, Mastery.bossName(id), 16, if tier > 0 then C.text else C.muted, { Size = UDim2.new(0.6, 0, 1, 0) })
+		Ui.text(row, marks, 16, if tier > 0 then C.gold else C.ring, {
+			Position = UDim2.fromScale(0.6, 0),
+			Size = UDim2.new(0.4, 0, 1, 0),
+			TextXAlignment = Enum.TextXAlignment.Right,
+		})
+	end
+end
+
+function SatchelPanel.open(tab: number?)
+	Panel.open({
+		key = "satchel",
+		title = "Satchel",
+		tab = tab,
+		tabs = {
+			{ name = "Wardrobe", build = buildWardrobe },
+			{ name = "Collection", build = buildCollection },
+			{ name = "Currencies", build = buildCurrencies },
+			{ name = "Keepsakes", build = buildKeepsakes },
+		},
+	})
+end
+
+return SatchelPanel

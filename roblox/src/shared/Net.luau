@@ -5,11 +5,14 @@
 --                   Settings, Journal (asks), Heat (a heat choice),
 --                   Meta (calendar box, quest reroll, daily board),
 --                   Tree (learn, forget, respec, builds),
---                   Callout (a ping or a quick-chat line, relayed to the party)
+--                   Callout (a ping or a quick-chat line, relayed to the party),
+--                   Satchel (wear, outfits, buy, seen), Happening (an ember caught),
+--                   Yard (the Training Yard's lectern and exit)
 -- Server to client: Spell, ShotEnd, Hits, Fx, Notify, Offer, Results,
 --                   Pickups, Profile, Journal (answers), Map,
 --                   Meta (quests and calendar state, board, box opened),
---                   Callout (a teammate's ping or line)
+--                   Callout (a teammate's ping or line),
+--                   Happening (the Ember Shower's embers, the Pedlar)
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -38,6 +41,9 @@ Net.NAMES = {
 	"Meta",
 	"Tree",
 	"Callout",
+	"Satchel",
+	"Happening",
+	"Yard",
 }
 
 local folder: Folder

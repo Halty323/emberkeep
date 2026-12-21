@@ -812,11 +812,13 @@ function Foes.kill(run, foe, killer)
 	foe.alive = false
 	foe.targetable = false
 	local at = Foes.center(foe)
+	local credit = killer or foe.lastHitBy or foe.dotOwner
 	if not foe.inert then
-		Spells.fx(run, { t = "burst", p = at, c = foe.def.color, n = if foe.boss then 24 else 12 })
+		-- k: who gets the kill, for their finisher.
+		local by = if credit and credit.player then credit.player.UserId else nil
+		Spells.fx(run, { t = "burst", p = at, c = foe.def.color, n = if foe.boss then 24 else 12, k = by })
 		Spells.makeNoise(run, at, 1.5)
 	end
-	local credit = killer or foe.lastHitBy or foe.dotOwner
 	if not foe.inert then
 		if credit then
 			credit.summary.kills += 1
@@ -1425,7 +1427,7 @@ function Foes.register(map)
 	end
 end
 
-for _, name in { "Classic", "Theme", "Bosses" } do
+for _, name in { "Classic", "Theme", "Bosses", "Yard" } do
 	Foes.register(require(script.Parent.Kinds[name])(Foes, Spells, Party, WorldBuilder))
 end
 

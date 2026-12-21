@@ -304,7 +304,7 @@ end)
 
 test("Every foe a floor names exists, and has server behaviour", function()
 	local specs = ""
-	for _, name in { "Classic", "Theme", "Bosses" } do
+	for _, name in { "Classic", "Theme", "Bosses", "Yard" } do
 		specs ..= fs.readFile(`src/server/Run/Kinds/{name}.luau`)
 	end
 	for _, floor in Floors.list do
@@ -1235,6 +1235,160 @@ test("Callouts: lines and pings, and no spamming", function()
 	end
 	check(not Callouts.allow(times, 10.5), "then a pause")
 	check(Callouts.allow(times, 10 + Callouts.BURST_SECONDS + 0.1), "until the burst passes")
+end)
+
+test("Cosmetics: forty-odd, every one buildable and gettable, a gift every 10 levels", function()
+	local Cosmetics = load("Cosmetics")
+	check(#Cosmetics.list >= 40, `about forty to start, got {#Cosmetics.list}`)
+	local ids = {}
+	local wearable = {}
+	for _, slot in Cosmetics.WEARABLE do
+		wearable[slot] = true
+	end
+	for _, c in Cosmetics.list do
+		check(not ids[c.id], `{c.id} twice`)
+		ids[c.id] = true
+		check(wearable[c.slot], `{c.id}: {c.slot} is not a slot the wardrobe fills`)
+		check(Cosmetics.RARITY_COLOR[c.rarity], `{c.id}: rarity {c.rarity}`)
+		check(type(c.look) == "table" and next(c.look) ~= nil, `{c.id} has a build recipe`)
+		check(Cosmetics.howToGet(c) ~= "Coming soon.", `{c.id} says how to get it`)
+		if c.source == "shop" or c.source == "pedlar" then
+			check((c.price or 0) > 0, `{c.id} has a price`)
+		else
+			check(c.price == nil, `{c.id} is free and has no price`)
+		end
+		for key, value in c.look do
+			if
+				key == "accent"
+				or key == "frame"
+				or key == "glass"
+				or key == "flame"
+				or key == "body"
+				or key == "glow"
+				or key == "a"
+				or key == "b"
+				or key == "color"
+				or key == "text"
+				or key == "edge"
+			then
+				check(type(value) == "string" and #value == 6, `{c.id}: {key} is a colour`)
+			end
+		end
+	end
+	for level = 10, 100, 10 do
+		local gift = Cosmetics.atLevel(level)
+		check(gift, `a gift at level {level}`)
+	end
+	equal(#Cosmetics.levelRewards(35), 3, "three gifts by level 35")
+	equal(#Cosmetics.levelRewards(9), 0, "none before level 10")
+	local gifts = Progression.unlocksAt(20)
+	local found = false
+	for _, line in gifts do
+		found = found or string.find(line, "Cinder Pup", 1, true) ~= nil
+	end
+	check(found, "level 20's unlocks name its gift")
+end)
+
+test("Wardrobe: what can be worn, outfits and titles", function()
+	local Wardrobe = load("Wardrobe")
+	local titles = Progression.TITLES
+	local owned = { trail_cinder = true, familiar_wisp = true }
+	check(not Wardrobe.canWear(owned, 4, titles, "trail", "trail_cinder"), "the wardrobe opens at level 5")
+	check(Wardrobe.canWear(owned, 5, titles, "trail", "trail_cinder"), "an owned trail at level 5")
+	check(not Wardrobe.canWear(owned, 10, titles, "trail", "trail_rime"), "not one you do not own")
+	check(not Wardrobe.canWear(owned, 10, titles, "lantern", "trail_cinder"), "not in the wrong slot")
+	check(not Wardrobe.canWear(owned, 10, titles, "banner", "trail_cinder"), "not a slot that is not open")
+	check(Wardrobe.canWear(owned, 12, titles, "title", "level:10"), "a level title earned")
+	check(not Wardrobe.canWear(owned, 12, titles, "title", "level:15"), "not one still to come")
+	check(not Wardrobe.canWear(owned, 12, titles, "title", "level:11"), "not a level with no title")
+	equal(Wardrobe.titleText({ title = "level:10" }, 12, titles, "x"), titles[10], "a level title shows")
+	equal(Wardrobe.titleText({ title = "title_hearthbound" }, 12, titles, "x"), "Hearthbound", "a cosmetic title shows")
+	equal(Wardrobe.titleText({}, 12, titles, "best"), "best", "nothing chosen: the best level title")
+	local options = Wardrobe.titleOptions({ title_hearthbound = true }, 10, titles)
+	equal(options[1].id, "level:10", "the highest level title first")
+	equal(options[#options].id, "title_hearthbound", "owned titles after")
+	local worn = Wardrobe.wearOutfit({ name = "A", equipped = { trail = "trail_cinder", lantern = "lantern_first" } }, owned, 10, titles)
+	equal(worn.trail, "trail_cinder", "an outfit puts back what you still own")
+	equal(worn.lantern, nil, "and leaves out what you do not")
+	local clean = Wardrobe.cleanEquipped({ trail = "trail_cinder", banner = "x", [3] = "y", lantern = 5 })
+	equal(clean.trail, "trail_cinder", "keeps good slots")
+	check(clean.banner == nil and clean.lantern == nil, "drops the rest")
+	equal(#Wardrobe.cleanOutfits(nil), Wardrobe.OUTFITS, "three outfit slots")
+	equal(Wardrobe.unseen({ trail_cinder = true, familiar_wisp = true, gone = true }, { trail_cinder = true }), 1, "one new")
+	local migrated = Progression.migrate({ xp = 10, equipped = { trail = 7 }, outfits = "x" }, 100)
+	check(next(migrated.equipped) == nil and #migrated.outfits == 3, "old saves get a clean Satchel")
+end)
+
+test("Ember shop and Pedlar: the same for everyone, fair and on the clock", function()
+	local Wardrobe = load("Wardrobe")
+	local Cosmetics = load("Cosmetics")
+	for day = 20000, 20060 do
+		local shop = Wardrobe.shopFor(day)
+		equal(#shop, Wardrobe.SHOP_SIZE, "six a day")
+		local seen, perSlot = {}, {}
+		for _, offer in shop do
+			local c = Cosmetics.byId[offer.id]
+			check(c and c.source == "shop", `{offer.id} is a shop item`)
+			check(not seen[offer.id], "no repeats")
+			seen[offer.id] = true
+			perSlot[c.slot] = (perSlot[c.slot] or 0) + 1
+			check(perSlot[c.slot] <= 2, "at most two of a slot")
+			equal(offer.price, c.price, "the shop's price")
+		end
+		equal(Wardrobe.shopFor(day)[1].id, shop[1].id, "the same all day")
+	end
+	local hour = 500000
+	local pedlar = Wardrobe.pedlarFor(hour)
+	equal(#pedlar, 3, "three offers")
+	local own, deals = 0, 0
+	for _, offer in pedlar do
+		local c = Cosmetics.byId[offer.id]
+		if c.source == "pedlar" then
+			own += 1
+		end
+		if offer.deal then
+			deals += 1
+			check(offer.price < (c.price or 0), "a deal costs less")
+		end
+	end
+	equal(own, 2, "two that only the Pedlar sells")
+	equal(deals, 1, "one shop item for less")
+	local base = hour * 3600
+	check(Wardrobe.clock(base + 30).shower, "the shower on the hour")
+	check(not Wardrobe.clock(base + Wardrobe.SHOWER_SECONDS + 1).shower, "for two minutes")
+	check(Wardrobe.clock(base + 1800).pedlar, "the Pedlar at half past")
+	check(not Wardrobe.clock(base + 1800 + Wardrobe.PEDLAR_SECONDS).pedlar, "for ten minutes")
+	equal(Wardrobe.clock(base + 1700).pedlarNext, 100, "counts down to the Pedlar")
+	equal(Wardrobe.priceNow("pedlar", pedlar[1].id, base + 1805), pedlar[1].price, "the Pedlar's price while here")
+	equal(Wardrobe.priceNow("pedlar", pedlar[1].id, base + 100), nil, "nothing when the cart is gone")
+	Wardrobe.shift = 1700
+	check(Wardrobe.clock(base + 100).pedlar, "Studio can move the clock")
+	Wardrobe.shift = 0
+end)
+
+test("The Training Yard: practice only, one hall of dummies", function()
+	local Climbs = load("Climbs")
+	local yard = Climbs.mode("yard")
+	check(yard.practice, "the yard is practice")
+	check(not yard.countsAsWin and not yard.resumable and not yard.heat and yard.completeXp == 0, "and pays and counts nothing")
+	local plan = FloorGen.yard(1234)
+	local types = {}
+	local count = 0
+	for _, room in plan.rooms do
+		types[room.type] = true
+		count += 1
+	end
+	equal(count, 2, "two rooms")
+	check(types.start and types.yard, "a start room and the yard")
+	local doors = 0
+	for _ in plan.portals do
+		doors += 1
+	end
+	equal(doors, 1, "joined by one doorway")
+	check(plan.twist == nil, "no twist")
+	for _, kind in { "dummy", "dummy_walker", "dummy_marked" } do
+		check(SharedFoes[kind] and not SharedFoes[kind].contact and SharedFoes[kind].coins == 0, `{kind} never hurts and drops nothing`)
+	end
 end)
 
 -- Report -------------------------------------------------------------------------

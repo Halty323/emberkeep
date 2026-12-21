@@ -64,11 +64,12 @@ downed teammate by standing near them for 3 seconds.
 | Move | WASD | Left stick | Thumbstick |
 | Aim / look | Mouse (locked to centre) | Right stick | Swipe the right side |
 | Cast (hold) | Left mouse | R2 | FIRE |
-| Dash (catches enemy embers as sparks) | Shift or Q | L1 | DASH |
+| Dash (catches enemy embers as sparks; in the Hearth, just for fun) | Shift or Q | L1 | DASH |
 | Use held item | F | R1 | ITEM |
 | Light a bomb | B | D-pad down | BOMB |
 | First / third person | V | Y | VIEW |
-| Interact (reliquary, shop, chest, altar, stairs) | E | X | Tap the prompt |
+| Interact (reliquary, shop, chest, altar, stairs, Hearth stations) | E | X | Tap the prompt |
+| Reset the Training Yard's damage meter (at the lectern) | R | D-pad right | Tap the prompt |
 | Floor map | M | Back | Tap the small map |
 | Ping what you aim at | G | D-pad up | PING |
 | Quick chat (then 1 to 8) | T | D-pad left | CHAT |
@@ -95,7 +96,7 @@ Studio Access to API Services** is on. With it off, every Play starts a new
 player; with it on, your test profile is saved like a real one.
 
 - **Menu bar.** In the Hearth a row of diamonds sits at the bottom centre:
-  Climb, Quests, Events, More. Each opens a panel in the middle of the
+  Climb, Tree, Satchel, Quests, Events, Shop, More. Each opens a panel in the middle of the
   screen. Check it on a phone-sized view (**Test > Device**): the bar and
   panels should shrink with the HUD and nothing should overlap the
   thumbstick or the jump button.
@@ -173,6 +174,49 @@ publishing.
   more open at levels 10, 12, 18, 24, 30 and 35. The four new held items
   (Rally Horn, Chain Hook, Mirror Lantern, Ember Totem) come from chests.
 
+### The new Hearth, the Satchel and the Training Yard
+
+- **The courtyard.** The Hearth is now an open courtyard under the night
+  sky around a great bonfire. Walk the ring: the Climb Gate and its four pads
+  (north), the dark Raid Portal, the Ember Tree with the mastery shrine at its
+  roots (north-east), the Training Yard (east), the Ember shop's stall
+  (south-east), the old hearth with the calendar chest and the notice board
+  (south, where you spawn), the Hall of Records with the daily board and the
+  trophy case (south-west), the Guild Halls' empty banners (west) and the
+  Mirror (north-west). Every station's prompt (E) opens its screen; the menu
+  bar opens the same screens from anywhere. You can sit on the log benches,
+  and dash in the Hearth to show off a trail.
+- **The Satchel** (menu bar, or the Mirror). Wardrobe opens at level 5 (set
+  `Config.STUDIO_TEST_LEVEL` to 5 or more to try it at once). Wear a trail,
+  lantern, familiar, spell skin, finisher, nameplate or title, then check:
+  the lantern hangs on your back, the familiar follows you (flyers at the
+  shoulder, walkers at the heel), the nameplate and title show over your head
+  to other players, the trail shows when you dash, the spell skin dresses
+  your spells' trails and impacts (the core keeps the element's colour), and
+  the finisher plays on every foe you defeat. Save an outfit, change, and
+  wear the outfit again. The Collection lists all 49 cosmetics; tap a locked
+  one to see how to get it. New things carry a red dot until you look.
+- **Level gifts.** Levels 10, 20, ... 100 each give a cosmetic (the results
+  screen lists it). A profile that is already past a level gets the gift on
+  its next load.
+- **The Shop** (menu bar, or the Ember shop's stall). Six cosmetics a day for
+  Embers, the same on every server. Buying one wears it if that slot is free.
+- **The hourly happenings.** In Studio the clock is moved so the Ember
+  Shower starts 15 seconds after Play (`Config.STUDIO_CLOCK = "shower"`).
+  Embers fall around the bonfire for two minutes; run into them for 3 Embers
+  each, up to 60 a shower. Set `Config.STUDIO_CLOCK = "pedlar"` to bring the
+  Wandering Pedlar's cart instead: it parks by the Market for ten minutes with
+  three offers (two only the Pedlar sells, one shop item for a quarter less).
+  The Events screen shows both on the clock. Published servers keep UTC.
+- **The Training Yard.** Step on the yard's pad (or Climb, then "Go to the
+  yard pad"): after 5 seconds you are in a room of dummies that never strike
+  back and stand up again when they fall. Some walk, two carry an element's
+  mark that changes every few seconds (hit them with any element to set off
+  a reaction). The damage meter at the top shows damage a second, the total
+  and the best hit. At the lectern take another book or reset the meter (R);
+  the shelf gives three relics to try as often as you like; the gate takes
+  you back. Nothing there pays, saves or counts for quests.
+
 ## Publishing (real teleports)
 
 Teleports only work in a published game. You can publish with **File > Publish
@@ -246,15 +290,19 @@ roblox/
     Progression          profile, XP curve, titles, unlocks, run rewards
     Daily, Login         the UTC clock and daily seed; the Ember Calendar, streak and candle
     Quests, Heat, Badges daily and weekly quests, the ten heat levels, Roblox badges
-    Cosmetics            the cosmetic catalog (so far, what the calendar and Journey give)
+    Cosmetics, LookKit   the cosmetic catalog (49, each with its build recipe), and the
+                         builder that turns a recipe into a lantern, familiar or nameplate
+    Wardrobe             what can be worn, outfits, the Ember shop's day, the Pedlar, the hourly clock
     Tree                 the Ember Tree: 361 nodes, gates, Oaths, caps, paths, build codes
     Mastery, Journey     spellbook, floor, boss and journal masteries; first-session steps
-    Climbs               climb modes (Climb, Quick Climb, Daily), the gentle start, saved climbs
+    Climbs               climb modes (Climb, Quick Climb, Daily, Training Yard), the gentle start, saved climbs
     Goals, Callouts      the results' Next goal card; ping kinds and quick chat lines
     Foes, Net            every foe's numbers, remote events
   src/server/            ServerScriptService.Server
     Main                 decides lobby or climb server
-    Lobby, Teleport      the Hearth, queue pads, reserved servers
+    Lobby, Teleport      queue pads, reserved servers
+    Hearth, Happenings   the courtyard and its stations; the Ember Shower and the Pedlar
+    Satchel, Looks       wearing, outfits, buying, level gifts; lanterns, nameplates, trails on characters
     Profiles             DataStore save with session locking
     Retention            calendar, streak, quests, First Light, the daily board, badges
     Growth               the tree (learn, forget, respec, builds), masteries, the Journey
@@ -262,17 +310,20 @@ roblox/
                          Residue (what lies on the floor), Hazards (pools, vents, blades),
                          Powers (relic powers), RelicPowers (the newer relics' powers),
                          TreePowers (the tree's named powers),
-                         Actives (held items, bombs), Altar (Death)
-    Run/Kinds/           how each foe behaves: Classic, Theme, Bosses
+                         Actives (held items, bombs), Altar (Death), Yard (the Training Yard)
+    Run/Kinds/           how each foe behaves: Classic, Theme, Bosses, Yard (dummies)
   src/client/            StarterPlayerScripts.Client
     CameraController     over-the-shoulder camera, first-person toggle
     Controls, Hud, Menus, SpellFx, Pickups, Sounds, Ui
     MapView, Markers     the floor map, foe markers
     Callouts             pings and quick chat in a climb
+    Wearables            everyone's familiars, drawn and moved on each client
+    Happenings, YardHud  the Ember Shower's embers; the Training Yard's damage meter
     MenuBar, MetaState   the Hearth's menu bar and the quests-and-calendar state it reads
     Settings             saved settings, read by the camera, effects and sounds
     Panels/              Panel (the shared frame) and one screen each: Climb, Tree,
-                         Quests, Events, More (Journal and Settings)
+                         Satchel, Quests, Events, Shop, More (Journal and Settings);
+                         Swatch draws a cosmetic's picture
   tests/run.luau         unit tests for src/shared, run with Lune
 ```
 
@@ -293,10 +344,10 @@ rojo build -o Emberkeep.rbxl
 
 - The paintings in galleries (their frames are in; the collection comes with the paintings).
 - Real sounds. The sounds are placeholders, and real audio needs uploaded assets.
-- Monetization: the Lantern Pass and the cosmetics shop.
-- Wearing cosmetics: the calendar's trails, titles, familiars and lanterns are
-  kept on your profile and become wearable with the Satchel.
-- The Training Yard (dummies and a damage meter) comes with the new Hearth.
-- Cosmetics every 10 levels come with the Satchel; levels give titles for now.
+- Monetization: the Lantern Pass, the Glimmer shop and the Hearth Keeper
+  subscription (plan PR 9).
+- Banners and emotes (emotes need uploaded animations), spell skins from
+  spellbook masteries, and the Mirror's photo spot.
+- The Raid Portal and the Guild Halls are scenery until raids and guilds come.
 - Parties, guilds, events and raids (see the player-ready plan). Friends
   dropping into a climb at the next floor comes with parties.

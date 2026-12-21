@@ -22,6 +22,7 @@ local Tree = require(Shared.Tree)
 
 local Growth = require(script.Parent.Growth)
 local Retention = require(script.Parent.Retention)
+local Satchel = require(script.Parent.Satchel)
 
 local STORE_NAME = "EmberkeepProfiles_v1"
 local LOCK_STALE_SECONDS = 30
@@ -69,7 +70,7 @@ local function publish(player: Player, data: Progression.Profile)
 	player:SetAttribute("Embers", data.embers)
 	player:SetAttribute("Runs", data.runs)
 	player:SetAttribute("Wins", data.wins)
-	player:SetAttribute("Title", data.title or Progression.titleFor(level))
+	Satchel.publish(player, data)
 	local count = 0
 	for _ in data.discovered do
 		count += 1
@@ -192,6 +193,7 @@ function Profiles.grant(player: Player, reward: Progression.Reward, apply: (Prog
 	apply(data)
 	local after = Progression.levelOf(data.xp)
 	data.title = Progression.titleFor(after)
+	Satchel.levelGifts(player, data, true)
 	local entry = entries[player]
 	entry.dirty = true
 	publish(player, data)
@@ -200,15 +202,30 @@ function Profiles.grant(player: Player, reward: Progression.Reward, apply: (Prog
 end
 
 -- Changes a profile outside a payout (a climb saved for later, say) and
--- saves it at once.
-function Profiles.update(player: Player, change: (Progression.Profile) -> ())
+-- saves it at once. `show` also sends the new numbers to the player.
+function Profiles.update(player: Player, change: (Progression.Profile) -> (), show: boolean?)
 	local entry = entries[player]
 	if not entry then
 		return
 	end
 	change(entry.data)
 	entry.dirty = true
+	if show then
+		publish(player, entry.data)
+	end
 	task.spawn(saveData, player, entry, false)
+end
+
+-- Embers found in the Hearth (the Ember Shower): kept, shown, and saved
+-- with the next autosave rather than at once.
+function Profiles.addEmbers(player: Player, amount: number)
+	local entry = entries[player]
+	if not entry or amount <= 0 then
+		return
+	end
+	entry.data.embers += amount
+	entry.dirty = true
+	player:SetAttribute("Embers", entry.data.embers)
 end
 
 -- Setting a saved climb down: it pays what its finished floors earned,
@@ -265,6 +282,7 @@ local function onPlayerAdded(player: Player)
 		end
 	end
 	local changed = Retention.loaded(player, data, os.time())
+	changed = Satchel.levelGifts(player, data, true) or changed
 	entries[player] = { data = data, persistent = persistent, dirty = changed, released = false }
 	publish(player, data)
 end
@@ -344,6 +362,43 @@ local function onMeta(player: Player, message: any)
 	end
 end
 
+-- The Satchel's and the shops' asks.
+local function onSatchel(player: Player, message: any)
+	if type(message) ~= "table" or type(message.op) ~= "string" or tooSoon(player, 0.2) then
+		return
+	end
+	local entry = entries[player]
+	if not entry then
+		return
+	end
+	local data = entry.data
+	local op = message.op
+	local slot = if type(message.slot) == "string" then message.slot else ""
+	local id = if type(message.id) == "string" then message.id else ""
+	local index = if type(message.index) == "number" and message.index == message.index then math.floor(message.index) else 0
+	local changed = false
+	if op == "wear" then
+		changed = Satchel.wear(player, data, slot, id)
+	elseif op == "off" then
+		changed = Satchel.takeOff(player, data, slot)
+	elseif op == "save" then
+		changed = Satchel.saveOutfit(player, data, index)
+	elseif op == "outfit" then
+		changed = Satchel.wearOutfit(player, data, index)
+	elseif op == "buy" and player:GetAttribute("InRun") ~= true and (message.where == "shop" or message.where == "pedlar") then
+		changed = Satchel.buy(player, data, message.where, id, os.time())
+		if changed then
+			task.spawn(saveData, player, entry, false)
+		end
+	elseif op == "seen" and type(message.ids) == "table" then
+		changed = Satchel.markSeen(data, message.ids)
+	end
+	if changed then
+		entry.dirty = true
+		publish(player, data)
+	end
+end
+
 -- The Tree screen's asks. The tree only changes in the Hearth: a climb
 -- keeps the tree it started with.
 local function onTree(player: Player, message: any)
@@ -401,6 +456,7 @@ function Profiles.start()
 	end)
 	metaEvent.OnServerEvent:Connect(onMeta)
 	Net.event("Tree").OnServerEvent:Connect(onTree)
+	Net.event("Satchel").OnServerEvent:Connect(onSatchel)
 	Players.PlayerRemoving:Connect(function(player)
 		lastAsk[player] = nil
 	end)
