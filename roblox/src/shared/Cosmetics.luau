@@ -8,12 +8,18 @@
 --   skin      accent, trail (long, sparkle, ribbon, smoke), impact (stars,
 --             ring, petals, shards, flare). A skin never changes a spell's
 --             core colour, which tells its element.
---   lantern   frame, glass, flame, shape (round, box, tall, orb)
---   familiar  body, glow, shape (wisp, moth, bird, pup, beetle, owl, golem, cat)
+--   lantern   frame, glass, flame, shape (round, box, tall, orb, star, moon,
+--             cage, hive, crown, keep)
+--   familiar  body, glow, shape (wisp, moth, bird, pup, beetle, owl, golem,
+--             cat, fox, bat, bee, jelly, drake)
 --   trail     a, b (start and end colours), width, sparks
---   finisher  color, style (sparks, ash, bloom, star, nova, bell)
+--   finisher  color, style (sparks, ash, bloom, star, nova, bell, shatter,
+--             wisps, runes, wave)
 --   nameplate text, edge, glow
 --   title     color
+--
+-- What Robux can pay for (the Glimmer shop, a season's premium pass, Hearth
+-- Keeper, the Founder's Pack) is in PaidLooks.
 --
 -- Where it comes from is `source`: the Ember Calendar, the Journey, the
 -- welcome-back gift, a level (every 10 levels), the Ember shop, the
@@ -34,11 +40,13 @@ export type Cosmetic = {
 	price: number?, -- Embers, for the shop and the Pedlar
 	level: number?, -- for level rewards
 	marks: number?, -- Marks, for the Valor shop
+	glimmers: number?, -- Glimmers, for the Glimmer shop
 	from: string?, -- the season or holiday it belongs to
 	at: string?, -- where on the Lantern Pass
 	raid: string?, -- the raid difficulty to clear before it can be bought
 }
 
+local PaidLooks = require(script.Parent.PaidLooks)
 local Raids = require(script.Parent.Raids)
 
 local Cosmetics = {}
@@ -72,6 +80,9 @@ Cosmetics.DUPLICATE_EMBERS = { common = 40, rare = 100, epic = 200, legendary = 
 -- Ember prices by rarity (the shop's; the Pedlar takes a quarter off what
 -- the shop also sells).
 Cosmetics.PRICE = { common = 300, rare = 900, epic = 2400, legendary = 5000 }
+
+-- Glimmer prices by rarity.
+Cosmetics.GLIMMERS = { rare = 120, epic = 240, legendary = 480 }
 
 local function item(id: string, name: string, slot: string, rarity: string, source: string, line: string, look: { [string]: any }): Cosmetic
 	local c: Cosmetic = { id = id, name = name, slot = slot, rarity = rarity, source = source, line = line, look = look }
@@ -755,6 +766,29 @@ Cosmetics.list = {
 	}),
 } :: { Cosmetic }
 
+local function shelve(rows: { PaidLooks.Row }, source: string, dress: ((Cosmetic, number) -> ())?)
+	for i, row in rows do
+		local c = item(row[1], row[2], row[3], row[4], source, row[5], row[6])
+		if dress then
+			dress(c, i)
+		end
+		table.insert(Cosmetics.list, c)
+	end
+end
+
+for _, season in { { "The Long Night", PaidLooks.LONGNIGHT }, { "The Waking Roots", PaidLooks.WAKINGROOTS } } :: { any } do
+	local rows = season[2]
+	shelve(rows, "premium", function(c, i)
+		c.from = season[1]
+		c.at = if i == 1 then "yours at once" elseif i == #rows then "tier 50" else `tier {(i - 1) * 2}`
+	end)
+end
+shelve(PaidLooks.GLIMMER, "glimmer", function(c)
+	c.glimmers = Cosmetics.GLIMMERS[c.rarity]
+end)
+shelve(PaidLooks.KEEPER, "keeper")
+shelve(PaidLooks.FOUNDER, "founder")
+
 Cosmetics.byId = {} :: { [string]: Cosmetic }
 for _, c in Cosmetics.list do
 	Cosmetics.byId[c.id] = c
@@ -792,7 +826,15 @@ function Cosmetics.howToGet(c: Cosmetic): string
 	elseif c.source == "gauntlet" then
 		return `Finish a week's Gauntlet in the top {if c.rarity == "legendary" then "hundredth" else "tenth"} of your league.`
 	end
-	if c.source == "raid" then
+	if c.source == "premium" then
+		return `On the premium Lantern Pass in the season of {c.from or ""}: {c.at or ""}.`
+	elseif c.source == "glimmer" then
+		return `In the Glimmer shop on some days, for {c.glimmers or 0} Glimmers, and in its set's weekly bundle for less.`
+	elseif c.source == "keeper" then
+		return "One new colour for each month as Hearth Keeper, to keep."
+	elseif c.source == "founder" then
+		return "In the Founder's Pack, sold only in the game's first months."
+	elseif c.source == "raid" then
 		return `Clear the week's Mythic wings of {Raids.NAME} faster than nine in ten of your league.`
 	end
 	return "Coming soon."

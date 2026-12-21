@@ -602,6 +602,59 @@ function SpellFx.finisher(at: Vector3, look, big: boolean)
 		Debris:AddItem(star, 0.4)
 		SpellFx.burst(at, Color3.new(1, 1, 1), 10 * scale, 0.3)
 		SpellFx.ring(at, 4 * scale, color, 0.3)
+	elseif style == "shatter" then
+		-- Shards fly out, turning, and fall.
+		for i = 1, 7 * scale do
+			local a = i / (7 * scale) * math.pi * 2
+			local out = Vector3.new(math.cos(a), 0.6 + (i % 3) * 0.4, math.sin(a))
+			local shard = basePart("Shard", Vector3.new(0.16, 0.9, 0.4), color:Lerp(Color3.new(1, 1, 1), (i % 3) * 0.3))
+			shard.CFrame = CFrame.new(at + out * 0.5) * CFrame.Angles(a, a * 2, 0)
+			TweenService:Create(shard, TweenInfo.new(0.55, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				CFrame = CFrame.new(at + out * 3.2 * (if big then 1.4 else 1) - Vector3.new(0, 1.2, 0))
+					* CFrame.Angles(a + 4, a * 2 + 3, 2),
+				Transparency = 1,
+			}):Play()
+			Debris:AddItem(shard, 0.6)
+		end
+	elseif style == "wisps" then
+		-- Small lights drift up and wander off.
+		for i = 1, 4 * scale do
+			local a = i / (4 * scale) * math.pi * 2
+			local side = Vector3.new(math.cos(a), 0, math.sin(a))
+			local wisp = basePart("Wisp", Vector3.one * 0.45, color)
+			wisp.Shape = Enum.PartType.Ball
+			wisp.CFrame = CFrame.new(at + side * 0.6)
+			TweenService:Create(wisp, TweenInfo.new(1 + i * 0.08, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {
+				CFrame = CFrame.new(at + side * 1.8 + Vector3.new(0, 4 + (i % 2), 0)),
+				Size = Vector3.one * 0.1,
+				Transparency = 1,
+			}):Play()
+			Debris:AddItem(wisp, 1.5)
+		end
+	elseif style == "runes" then
+		-- A ring of letters stands up out of the floor and burns away.
+		for i = 1, 6 do
+			local a = i / 6 * math.pi * 2
+			local spot = at + Vector3.new(math.cos(a), 0, math.sin(a)) * 1.8 * scale
+			local rune = basePart("Rune", Vector3.new(0.7, 0.12, 0.08), color)
+			rune.CFrame = CFrame.lookAt(spot - Vector3.new(0, 1.5, 0), at - Vector3.new(0, 1.5, 0))
+			TweenService:Create(rune, TweenInfo.new(0.5, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+				Size = Vector3.new(0.5, 1.5, 0.08),
+				CFrame = CFrame.lookAt(spot, at),
+			}):Play()
+			TweenService:Create(rune, TweenInfo.new(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.In, 0, false, 0.45), {
+				Transparency = 1,
+			}):Play()
+			Debris:AddItem(rune, 0.9)
+		end
+	elseif style == "wave" then
+		-- Water rolls out along the floor.
+		for i = 0, 2 do
+			task.delay(i * 0.09, function()
+				SpellFx.ring(at - Vector3.new(0, 1, 0), (4 + i * 2) * scale, color:Lerp(Color3.new(1, 1, 1), i * 0.25), 0.45)
+			end)
+		end
+		SpellFx.burst(at, color, 12 * scale, 0.35)
 	end
 end
 

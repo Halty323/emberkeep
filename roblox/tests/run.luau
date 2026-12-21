@@ -2811,6 +2811,241 @@ test("Raid spoils: Marks buy them, some only after a clear, and the board has a 
 	check(Leagues.PRIZES.raid.top10, "the top tenth")
 end)
 
+-- The Glimmer shop and what Robux buys -----------------------------------------------
+
+test("What Robux buys: looks, Glimmers and nothing that wins a climb", function()
+	local Products, Cosmetics = load("Products"), load("Cosmetics")
+	local keys, last = {}, 0
+	for _, p in Products.list do
+		check(not keys[p.key], `{p.key} twice`)
+		keys[p.key] = true
+		check(p.price >= 1 and p.name ~= "" and #p.name <= 50 and p.description ~= "", p.key)
+		check(p.kind == "product" or p.kind == "pass", p.key)
+		for what in p.gives do
+			check(table.find({ "glimmers", "premium", "rerolls", "cosmetics" }, what), `{p.key} gives {what}`)
+		end
+		for _, id in p.gives.cosmetics or {} do
+			check(Cosmetics.byId[id], `{id} exists`)
+		end
+	end
+	local packs = Products.packs()
+	check(#packs >= 4, "packs of a few sizes")
+	for i, pack in packs do
+		local each = pack.product.gives.glimmers / pack.product.price
+		check(each >= last, `a bigger pack is never worse value: {pack.product.key}`)
+		last = each
+		equal(pack.bonus > 0, i > 1, "and says what more it gives than the smallest")
+	end
+	equal(Products.packFor(1).key, packs[1].product.key, "the smallest that is enough")
+	equal(Products.packFor(packs[1].product.gives.glimmers + 1).key, packs[2].product.key)
+	equal(Products.packFor(10 ^ 6).key, packs[#packs].product.key, "or the largest there is")
+	-- Nothing has an id until it is made on Roblox.
+	equal(Products.byRobloxId("product", 0), nil)
+	local ids = load("AssetIds")
+	ids.products.quest_reroll = 777
+	equal(Products.idOf("quest_reroll"), 777)
+	equal(Products.byRobloxId("product", 777).key, "quest_reroll")
+	equal(Products.byRobloxId("pass", 777), nil, "passes and products are numbered apart")
+	ids.products.quest_reroll = nil
+	equal(Products.idOf("quest_reroll"), 0)
+end)
+
+test("The Glimmer shop: four a day, and everything comes round", function()
+	local Wardrobe, Cosmetics = load("Wardrobe"), load("Cosmetics")
+	local count = 0
+	for _, c in Cosmetics.list do
+		if c.source == "glimmer" then
+			count += 1
+			check(c.glimmers and c.glimmers > 0 and c.price == nil and c.marks == nil, `{c.id} is priced in Glimmers alone`)
+			check(string.find(Cosmetics.howToGet(c), "Glimmer", 1, true), c.id)
+		else
+			equal(c.glimmers, nil, `{c.id} is not sold for Glimmers`)
+		end
+	end
+	check(count >= 20, "a real shelf")
+	local seen, days = {}, math.ceil(count / Wardrobe.GLIMMER_SIZE)
+	local start = days * 1000
+	for day = start, start + days - 1 do
+		local today = Wardrobe.glimmerFor(day)
+		equal(#today, Wardrobe.GLIMMER_SIZE)
+		local twice = {}
+		for _, offer in today do
+			check(not twice[offer.id], "never the same thing twice in a day")
+			twice[offer.id] = true
+			seen[offer.id] = true
+			equal(offer.price, Cosmetics.byId[offer.id].glimmers)
+			equal(Wardrobe.priceNow("glimmer", offer.id, day * 86400 + 5), offer.price)
+		end
+	end
+	local met = 0
+	for _ in seen do
+		met += 1
+	end
+	equal(met, count, "nobody waits more than a week or so for a thing they want")
+	equal(Wardrobe.priceNow("glimmer", "trail_moss", start * 86400), nil)
+	equal(Wardrobe.CURRENCY.glimmer.field, "glimmers")
+end)
+
+test("The weekly bundle costs less, and only for what you do not have", function()
+	local Wardrobe, Cosmetics = load("Wardrobe"), load("Cosmetics")
+	local seen = {}
+	for week = 3000, 3000 + #Wardrobe.BUNDLES - 1 do
+		local bundle = Wardrobe.bundleFor(week)
+		check(not seen[bundle.id], "a different one each week")
+		seen[bundle.id] = true
+		local full = 0
+		for _, id in bundle.items do
+			equal(Cosmetics.byId[id].source, "glimmer", id)
+			full += Cosmetics.byId[id].glimmers
+		end
+		check(#bundle.items >= 3)
+		local price = Wardrobe.bundlePrice(bundle, {})
+		check(price < full * 0.8 and price > full * 0.6, `{bundle.id}: {price} of {full}`)
+		local mine = { [bundle.items[1]] = true }
+		check(Wardrobe.bundlePrice(bundle, mine) < price, "less if you have some already")
+		for _, id in bundle.items do
+			mine[id] = true
+		end
+		equal(Wardrobe.bundlePrice(bundle, mine), nil, "and not for sale when you have it all")
+	end
+end)
+
+test("The premium track: twenty-five to wear, and most of its price back", function()
+	local Season, Cosmetics = load("Season"), load("Cosmetics")
+	local used = {}
+	for index, def in Season.SEASONS do
+		local worn, glimmers = 1, 0
+		check(Cosmetics.byId[def.premium[1]], "one at once")
+		for tier = 1, Season.TIERS do
+			local r = Season.premiumReward(def, tier)
+			check(r.embers > 0 or r.glimmers > 0 or r.cosmetic, `season {index} tier {tier} holds something`)
+			glimmers += r.glimmers
+			worn += if r.cosmetic then 1 else 0
+		end
+		equal(worn, 25)
+		equal(#def.premium, 25)
+		local slots = {}
+		for _, id in def.premium do
+			local c = Cosmetics.byId[id]
+			check(c, `{id} exists`)
+			check(not used[id], `{id} twice`)
+			used[id] = true
+			equal(c.source, "premium", id)
+			check(string.find(Cosmetics.howToGet(c), def.name, 1, true), id)
+			slots[c.slot] = true
+		end
+		for _, slot in Cosmetics.WEARABLE do
+			check(slots[slot], `season {index} has a {slot}`)
+		end
+		equal(Cosmetics.byId[Season.premiumReward(def, 50).cosmetic].rarity, "legendary")
+		check(glimmers < Season.PREMIUM_GLIMMERS and glimmers >= Season.PREMIUM_GLIMMERS * 0.75, `{glimmers} back`)
+		equal(Season.premiumReward(def, 51).embers, 0, "past the end the free track pays")
+	end
+end)
+
+test("The premium track: bought late, it hands over every tier already reached", function()
+	local Season = load("Season")
+	local def = Season.SEASONS[1]
+	local r = Season.clean(nil, 1)
+	Season.addLight(r, 620)
+	equal(#Season.collect(r, def), 6, "the free track alone")
+	equal(Season.waiting(r), 0)
+	check(Season.buyPremium(r))
+	check(not Season.buyPremium(r), "once a season")
+	equal(Season.waiting(r), 6)
+	local got = Season.collect(r, def)
+	equal(#got, 6)
+	equal(got[2].cosmetic, def.premium[2])
+	check(got[1].premium, "and says which track it is from")
+	equal(#Season.collect(r, def), 0)
+	Season.addLight(r, 100)
+	equal(Season.waiting(r), 1, "one tier, though both tracks pay it")
+	equal(#Season.collect(r, def), 2)
+	-- Saved, loaded, and rolled over.
+	Season.addLight(r, 100)
+	local again = Season.clean(r, 1)
+	equal(again.premium, true)
+	equal(again.claimedPremium, 7)
+	local fresh, left = Season.roll(again, 2)
+	equal(#left, 2, "both tracks' last tier")
+	equal(fresh.premium, false, "each season's pass is its own")
+	equal(Season.clean({ number = 1, light = 200, claimedPremium = 50, premium = true }, 1).claimedPremium, 2)
+	equal(Season.clean({ number = 1, light = 200, premium = "yes" }, 1).premium, false)
+end)
+
+test("Hearth Keeper: each month paid for is given once, however late", function()
+	local Keeper, Cosmetics = load("Keeper"), load("Cosmetics")
+	local day = 86400
+	local history = { -- Roblox gives the newest first
+		{ start = 100 * day, paid = true },
+		{ start = 70 * day, paid = false }, -- refunded
+		{ start = 40 * day, paid = true },
+		{ start = 10 * day, paid = true },
+	}
+	local r = Keeper.clean(nil)
+	local due = Keeper.due(r, history)
+	equal(#due, 3, "a refunded month gives nothing")
+	equal(due[1], 10 * day, "the oldest first")
+	local first = Keeper.give(r, due[1], {})
+	equal(first.glimmers, Keeper.GLIMMERS)
+	equal(Cosmetics.byId[first.lantern].source, "keeper")
+	equal(#Keeper.due(r, history), 2, "given once")
+	local second = Keeper.give(r, due[2], { [first.lantern] = true })
+	check(second.lantern ~= first.lantern, "another colour")
+	Keeper.give(r, due[3], {})
+	equal(#Keeper.due(r, history), 0)
+	equal(Keeper.clean({ last = 100 * day, months = 3 }).months, 3)
+	equal(Keeper.clean({ last = "x" }).last, 0)
+	local all = {}
+	for _, id in Keeper.LANTERNS do
+		check(Cosmetics.byId[id] and Cosmetics.byId[id].slot == "lantern", id)
+		all[id] = true
+	end
+	equal(#Keeper.LANTERNS, 12, "a year of them")
+	local after = Keeper.give(Keeper.clean(nil), 1, all)
+	equal(after.lantern, nil)
+	check(after.glimmers > Keeper.GLIMMERS, "past a year, more Glimmers instead")
+	equal(Keeper.embers(200), 20, "a tenth more Embers")
+	equal(Keeper.embers(0), 0)
+end)
+
+test("A gift: to someone here who does not have it, and never to a dearer region", function()
+	local Products = load("Products")
+	equal(Products.mayGift(1000, 1000), true)
+	equal(Products.mayGift(1000, 400), true, "to where things cost less")
+	equal(Products.mayGift(400, 1000), false, "not the other way: that is how prices are gamed")
+	equal(Products.mayGift(nil, 1000), false, "not while Roblox does not say")
+end)
+
+test("Receipts: each purchase is remembered, and the list does not grow for ever", function()
+	local Progression = load("Progression")
+	local p = Progression.newProfile(0)
+	check(Progression.newReceipt(p, "a"))
+	check(not Progression.newReceipt(p, "a"), "not twice")
+	for i = 1, 200 do
+		check(Progression.newReceipt(p, `r{i}`))
+	end
+	check(#p.receipts <= 100 and not Progression.newReceipt(p, "r200"))
+	local old = Progression.migrate({ version = 8, glimmers = 60, season = { number = 1, light = 300, claimed = 3 } }, 1797000000)
+	equal(old.glimmers, 60)
+	equal(#old.receipts, 0)
+	equal(old.rerollTokens, 0)
+	equal(old.keeper.months, 0)
+	equal(old.founder, false)
+	equal(#Progression.migrate({ receipts = { "x", 5, "y" } }, 0).receipts, 2, "a damaged list is mended")
+end)
+
+test("Every look has its own build", function()
+	local Cosmetics = load("Cosmetics")
+	local source = fs.readFile("src/shared/LookKit.luau") .. fs.readFile("src/client/SpellFx.luau")
+	for _, c in Cosmetics.list do
+		local shape = c.look.shape or c.look.style
+		if shape and shape ~= "round" then
+			check(string.find(source, `"{shape}"`, 1, true), `{c.id}: nothing draws a {shape} {c.slot}`)
+		end
+	end
+end)
+
 -- Report -------------------------------------------------------------------------
 
 print(`{passed} passed, {failed} failed`)

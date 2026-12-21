@@ -1,7 +1,9 @@
 --!strict
--- Roblox badges. Make each one in Creator Hub (Experience > Engagement >
--- Badges), then paste its id here. A badge whose id is still 0 is skipped,
--- so the game runs before any exist.
+-- Roblox badges. tools/sync_roblox.py makes them and writes their ids to
+-- AssetIds. A badge with no id yet (0) is skipped, so the game runs before
+-- any exist.
+
+local AssetIds = require(script.Parent.AssetIds)
 
 export type Badge = { key: string, name: string, description: string, id: number }
 
@@ -25,28 +27,28 @@ export type Climb = {
 
 local Badges = {}
 
-local function badge(key: string, name: string, description: string, id: number): Badge
-	return { key = key, name = name, description = description, id = id }
+local function badge(key: string, name: string, description: string): Badge
+	return { key = key, name = name, description = description, id = AssetIds.badges[key] or 0 }
 end
 
 Badges.list = {
-	badge("first_climb", "First Steps", "Finish your first climb, however it ends.", 0),
-	badge("first_boss", "Warden Breaker", "Defeat a boss.", 0),
-	badge("top_floor", "The Last Hearth", "Reach the fifth floor.", 0),
-	badge("first_win", "Carry the Light Home", "Win a climb.", 0),
-	badge("heat_5", "Kindled", "Win a climb at heat 5 or higher.", 0),
-	badge("heat_10", "Inferno", "Win a climb at heat 10.", 0),
-	badge("secret", "Hidden Passage", "Bomb your way into a secret room.", 0),
-	badge("bargain", "Deal with Death", "Strike a bargain at a dark altar.", 0),
-	badge("trial", "Death Keeps Its Word", "Win one of Death's trials.", 0),
-	badge("together", "Many Hands", "Finish a climb with friends.", 0),
-	badge("daily", "Every Day a Tower", "Finish a daily climb.", 0),
-	badge("reactions", "What Meets, and What It Makes", "Set off all twelve reactions.", 0),
-	badge("relics_40", "Collector", "Discover 40 relics.", 0),
-	badge("relics_all", "The Things We Carry", "Discover every relic.", 0),
-	badge("raid_normal", "The Crown Is Broken", "Clear all three wings of the Hollow Crown in one week.", 0),
-	badge("raid_heroic", "Unruled", "Clear all three wings of the Hollow Crown on Heroic in one week.", 0),
-	badge("raid_mythic", "Nobody's Subjects", "Clear all three wings of the Hollow Crown on Mythic in one week.", 0),
+	badge("first_climb", "First Steps", "Finish your first climb, however it ends."),
+	badge("first_boss", "Warden Breaker", "Defeat a boss."),
+	badge("top_floor", "The Last Hearth", "Reach the fifth floor."),
+	badge("first_win", "Carry the Light Home", "Win a climb."),
+	badge("heat_5", "Kindled", "Win a climb at heat 5 or higher."),
+	badge("heat_10", "Inferno", "Win a climb at heat 10."),
+	badge("secret", "Hidden Passage", "Bomb your way into a secret room."),
+	badge("bargain", "Deal with Death", "Strike a bargain at a dark altar."),
+	badge("trial", "Death Keeps Its Word", "Win one of Death's trials."),
+	badge("together", "Many Hands", "Finish a climb with friends."),
+	badge("daily", "Every Day a Tower", "Finish a daily climb."),
+	badge("reactions", "What Meets, and What It Makes", "Set off all twelve reactions."),
+	badge("relics_40", "Collector", "Discover 40 relics."),
+	badge("relics_all", "The Things We Carry", "Discover every relic."),
+	badge("raid_normal", "The Crown Is Broken", "Clear all three wings of the Hollow Crown in one week."),
+	badge("raid_heroic", "Unruled", "Clear all three wings of the Hollow Crown on Heroic in one week."),
+	badge("raid_mythic", "Nobody's Subjects", "Clear all three wings of the Hollow Crown on Mythic in one week."),
 }
 
 Badges.byKey = {} :: { [string]: Badge }

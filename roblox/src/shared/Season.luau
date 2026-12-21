@@ -4,8 +4,11 @@
 -- reaches the next. Light comes from quests, not from grinding: a few
 -- climbs a week finish the free track.
 --
--- Everything here is the free track. The premium track comes with the
--- monetization update and adds cosmetics beside it, never power.
+-- The free track is for everyone. The premium track runs beside it on the
+-- same Light and holds looks, and most of its price back in Glimmers. It
+-- can be bought at any time: tiers already reached are paid at once.
+
+local PaidLooks = require(script.Parent.PaidLooks)
 
 export type Quest = { id: string, text: string, stat: string, need: number }
 export type Def = {
@@ -15,16 +18,19 @@ export type Def = {
 	color: Color3,
 	rewards: { [number]: string }, -- a cosmetic at these tiers
 	questReward: string, -- for finishing every season quest
+	premium: { string }, -- the premium track's looks, in order
 	quests: { Quest },
 }
 export type Record = {
 	number: number,
 	light: number,
 	claimed: number, -- the highest tier collected
+	premium: boolean, -- the premium track is theirs this season
+	claimedPremium: number,
 	quests: { [string]: number },
 	done: { [string]: boolean },
 }
-export type Reward = { tier: number, embers: number, glimmers: number, cosmetic: string? }
+export type Reward = { tier: number, embers: number, glimmers: number, cosmetic: string?, premium: boolean? }
 
 local Season = {}
 
@@ -36,6 +42,17 @@ Season.WEEKLY_LIGHT = 100
 Season.QUEST_LIGHT = 150
 Season.TIER_EMBERS = 40
 Season.OVER_EMBERS = 25 -- each tier past the last
+Season.PREMIUM_GLIMMERS = 480 -- what the premium track costs
+Season.PREMIUM_BACK = 50 -- Glimmers at every sixth tier from the fifth
+Season.PREMIUM_EMBERS = 60
+
+local function ids(rows: { PaidLooks.Row }): { string }
+	local out = {}
+	for i, row in rows do
+		out[i] = row[1]
+	end
+	return out
+end
 
 -- The themes, in turn. A theme that comes round again pays Embers for the
 -- cosmetics a player already has.
@@ -54,6 +71,7 @@ Season.SEASONS = {
 			[50] = "lantern_midnight",
 		},
 		questReward = "skin_aurora",
+		premium = ids(PaidLooks.LONGNIGHT),
 		quests = {
 			{ id = "s_foes", text = "Defeat %d foes", stat = "kills", need = 1500 },
 			{ id = "s_rooms", text = "Clear %d rooms", stat = "roomsCleared", need = 250 },
@@ -81,6 +99,7 @@ Season.SEASONS = {
 			[50] = "lantern_sapling",
 		},
 		questReward = "skin_verdant",
+		premium = ids(PaidLooks.WAKINGROOTS),
 		quests = {
 			{ id = "s_foes", text = "Defeat %d foes", stat = "kills", need = 1500 },
 			{ id = "s_floors", text = "Climb %d floors", stat = "floorsCleared", need = 40 },
@@ -115,6 +134,24 @@ function Season.reward(def: Def, tier: number): Reward
 	return r
 end
 
+-- What a tier of the premium track holds. Its first look comes with the
+-- pass itself; past the last tier only the free track pays.
+function Season.premiumReward(def: Def, tier: number): Reward
+	local r: Reward = { tier = tier, embers = 0, glimmers = 0, cosmetic = nil, premium = true }
+	if tier > Season.TIERS then
+		return r
+	elseif tier == Season.TIERS then
+		r.cosmetic = def.premium[#def.premium]
+	elseif tier % 2 == 0 and tier / 2 + 1 < #def.premium then
+		r.cosmetic = def.premium[tier / 2 + 1]
+	elseif tier % 6 == 5 then
+		r.glimmers = Season.PREMIUM_BACK
+	else
+		r.embers = Season.PREMIUM_EMBERS
+	end
+	return r
+end
+
 local function whole(v: any): number
 	return if type(v) == "number" and v == v then math.max(0, math.floor(v)) else 0
 end
@@ -122,13 +159,15 @@ end
 -- A saved record repaired, or a fresh one for `number` if there is none.
 -- An older season's record is kept as it is: `roll` pays it out.
 function Season.clean(raw: any, number: number): Record
-	local r: Record = { number = number, light = 0, claimed = 0, quests = {}, done = {} }
+	local r: Record = { number = number, light = 0, claimed = 0, premium = false, claimedPremium = 0, quests = {}, done = {} }
 	if type(raw) ~= "table" or type(raw.number) ~= "number" or raw.number < 1 or raw.number ~= raw.number then
 		return r
 	end
 	r.number = math.floor(raw.number)
 	r.light = whole(raw.light)
 	r.claimed = math.min(whole(raw.claimed), r.light // Season.TIER_LIGHT)
+	r.premium = raw.premium == true
+	r.claimedPremium = math.min(whole(raw.claimedPremium), r.light // Season.TIER_LIGHT)
 	for _, q in Season.defOf(r.number).quests do
 		if type(raw.quests) == "table" then
 			local have = whole(raw.quests[q.id])
@@ -154,16 +193,35 @@ end
 
 -- How many tiers wait to be collected.
 function Season.waiting(r: Record): number
-	return math.max(0, Season.tier(r) - r.claimed)
+	local from = r.claimed
+	if r.premium and r.claimedPremium < Season.TIERS then
+		from = math.min(from, r.claimedPremium)
+	end
+	return math.max(0, Season.tier(r) - from)
 end
 
--- Collects every tier reached and not yet paid.
+-- Opens the premium track for this season. False if it is open already.
+function Season.buyPremium(r: Record): boolean
+	if r.premium then
+		return false
+	end
+	r.premium = true
+	return true
+end
+
+-- Collects every tier reached and not yet paid, the free track first.
 function Season.collect(r: Record, def: Def): { Reward }
 	local out = {}
 	for tier = r.claimed + 1, Season.tier(r) do
 		table.insert(out, Season.reward(def, tier))
 	end
 	r.claimed = math.max(r.claimed, Season.tier(r))
+	if r.premium then
+		for tier = r.claimedPremium + 1, math.min(Season.tier(r), Season.TIERS) do
+			table.insert(out, Season.premiumReward(def, tier))
+		end
+		r.claimedPremium = math.max(r.claimedPremium, Season.tier(r))
+	end
 	return out
 end
 
