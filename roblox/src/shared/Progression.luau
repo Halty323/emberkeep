@@ -7,6 +7,7 @@ local Climbs = require(script.Parent.Climbs)
 local Cosmetics = require(script.Parent.Cosmetics)
 local Heat = require(script.Parent.Heat)
 local Mastery = require(script.Parent.Mastery)
+local Parties = require(script.Parent.Parties)
 local Relics = require(script.Parent.Relics)
 local Wardrobe = require(script.Parent.Wardrobe)
 
@@ -85,6 +86,8 @@ export type RunSummary = {
 	seconds: number,
 	heat: number?,
 	mode: string?, -- climb, quick or daily
+	friends: number?, -- Roblox friends in the party
+	mentor: boolean?, -- the party spans 30 or more levels from this climber
 }
 
 export type Reward = { xp: number, embers: number, lines: { { label: string, xp: number } } }
@@ -322,6 +325,20 @@ function Progression.reward(summary: RunSummary): Reward
 	if heat > 0 then
 		local bonus = math.floor(xp * (Heat.rewardScale(heat) - 1) + 0.5)
 		add(`Heat {heat}`, bonus)
+		xp += bonus
+	end
+	-- Climbing together: both are shares of the climb itself, so they add
+	-- up rather than multiply.
+	local climbed = xp
+	local friends = summary.friends or 0
+	if friends > 0 then
+		local bonus = math.floor(climbed * Parties.friendBonus(friends) + 0.5)
+		add(if friends == 1 then "Climbing with a friend" else `Climbing with {friends} friends`, bonus)
+		xp += bonus
+	end
+	if summary.mentor then
+		local bonus = math.floor(climbed * Parties.MENTOR_BONUS + 0.5)
+		add("Mentor bonus", bonus)
 		xp += bonus
 	end
 	-- Every run pays something, even a quick fall.

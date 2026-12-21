@@ -1,6 +1,6 @@
 --!nonstrict
 -- The More screen: the Journal (everything you have found, and your
--- records) and Settings. During a climb the MENU diamond opens it.
+-- records), Settings and Friends. During a climb the MENU diamond opens it.
 
 local Players = game:GetService("Players")
 
@@ -11,7 +11,9 @@ local Reactions = require(Shared.Reactions)
 local Relics = require(Shared.Relics)
 
 local Settings = require(script.Parent.Parent.Settings)
+local SocialState = require(script.Parent.Parent.SocialState)
 local Ui = require(script.Parent.Parent.Ui)
+local FriendsPanel = require(script.Parent.FriendsPanel)
 local Panel = require(script.Parent.Panel)
 
 local MorePanel = {}
@@ -203,11 +205,16 @@ end
 
 function MorePanel.open(tab: number?)
 	journalEvent:FireServer()
+	local tabs = { { name = "Journal", build = buildJournal }, { name = "Settings", build = buildSettings } }
+	if player:GetAttribute("InRun") ~= true then
+		SocialState.refreshFriends()
+		table.insert(tabs, { name = "Friends", build = FriendsPanel.buildFriends })
+	end
 	Panel.open({
 		key = "more",
 		title = "More",
 		tab = tab,
-		tabs = { { name = "Journal", build = buildJournal }, { name = "Settings", build = buildSettings } },
+		tabs = tabs,
 	})
 end
 

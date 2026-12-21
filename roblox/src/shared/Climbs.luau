@@ -105,6 +105,21 @@ function Climbs.gentle(runs: { number }, mode: string, heat: number): boolean
 	return true
 end
 
+-- Joining a climb in progress ------------------------------------------------
+
+Climbs.CATCH_UP_RELICS = 2
+
+-- Relics handed to someone who joins on this floor, for the ones they missed.
+function Climbs.catchUp(floor: number): number
+	return Climbs.CATCH_UP_RELICS * math.max(0, floor - 1)
+end
+
+-- Whether a win counts as one for a climber who joined on this floor: only
+-- when they climbed at least half of the tower.
+function Climbs.countsFrom(floor: number, floors: number): boolean
+	return floor <= math.ceil(floors / 2)
+end
+
 -- Resuming ------------------------------------------------------------------
 
 Climbs.RESUME_SECONDS = 24 * 3600

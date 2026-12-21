@@ -5,7 +5,8 @@
 -- opens the same screens from anywhere, so a phone player never has to
 -- walk. North is -Z.
 --
---   North        the Climb Gate: four pads, and the gate's lectern
+--   North        the Climb Gate: four pads, the gate's lectern, and the
+--                Quick Join board: open parties on every server
 --   North-east   the Raid Portal (dark until raids arrive) and the Ember
 --                Tree, with the mastery shrine at its roots
 --   East         the Training Yard: dummies, and the pad into the yard
@@ -36,6 +37,7 @@ export type Built = {
 	cartAt: CFrame, -- where the Pedlar's cart stops
 	bonfire: Vector3,
 	showerRadius: number,
+	quickJoin: BasePart, -- the Quick Join board's face
 }
 
 local RADIUS = 80
@@ -682,6 +684,29 @@ local function mirror(model: Model)
 	station(frame, "Dress up", "Mirror", "satchel", 1)
 end
 
+-- North, before the pads: the Quick Join board ---------------------------------------------
+
+local function quickJoin(model: Model): BasePart
+	local at = Vector3.new(-26, 0, -30)
+	local look = facing(at, Vector3.zero)
+	local board = part(model, "QuickJoin", Vector3.new(11, 7, 0.6), look * CFrame.new(0, 5.5, 0), DARK_WOOD, Enum.Material.Wood)
+	for _, x in { -5, 5 } do
+		part(model, "QuickJoinPost", Vector3.new(0.7, 9, 0.7), look * CFrame.new(x, 4.5, 0.4), DARK_WOOD, Enum.Material.Wood)
+	end
+	local face = part(
+		model,
+		"QuickJoinFace",
+		Vector3.new(10.4, 6.4, 0.1),
+		look * CFrame.new(0, 5.5, -0.36),
+		Color3.fromHex("2a1d14"),
+		Enum.Material.SmoothPlastic
+	)
+	face.CanCollide = false
+	sign(board, "QUICK JOIN", "Open parties, everywhere", Color3.fromHex("b7ddc0"), 6)
+	station(board, "Look for a party", "Quick Join", "friends", 3)
+	return face
+end
+
 function Hearth.build(): Built
 	local model = Instance.new("Model")
 	model.Name = "Hearth"
@@ -697,8 +722,17 @@ function Hearth.build(): Built
 	local board = records(model)
 	guilds(model)
 	mirror(model)
+	local quick = quickJoin(model)
 	model.Parent = Workspace
-	return { model = model, pads = pads, board = board, cartAt = cartAt, bonfire = fireAt, showerRadius = 34 }
+	return {
+		model = model,
+		pads = pads,
+		board = board,
+		cartAt = cartAt,
+		bonfire = fireAt,
+		showerRadius = 34,
+		quickJoin = quick,
+	}
 end
 
 -- The Wandering Pedlar's cart, built when the Pedlar comes and taken away

@@ -12,7 +12,9 @@ local Net = require(Shared.Net)
 local Quests = require(Shared.Quests)
 
 local MetaState = require(script.Parent.Parent.MetaState)
+local SocialState = require(script.Parent.Parent.SocialState)
 local Ui = require(script.Parent.Parent.Ui)
+local FriendsPanel = require(script.Parent.FriendsPanel)
 local Panel = require(script.Parent.Panel)
 
 local ClimbPanel = {}
@@ -52,9 +54,29 @@ local function buildClimb(body: ScrollingFrame)
 		Panel.para(card, "Setting it down pays XP for the floors you finished, as if you fell there.", C.muted)
 	end
 
+	-- A party starts from its own screen, without walking to a pad.
+	local party = SocialState.party
+	if party and #party.members > 1 then
+		local names = {}
+		for _, member in party.members do
+			table.insert(names, member.name)
+		end
+		local card = Panel.card(body, C.gold)
+		Panel.heading(card, "Your party")
+		Panel.para(card, table.concat(names, ", "), C.text)
+		Panel.button(card, if SocialState.leads() then "Choose a climb and start" else "See the party", function()
+			Panel.close()
+			FriendsPanel.open(1)
+		end, { Size = UDim2.fromOffset(260, 38), LayoutOrder = Panel.nextOrder(card) })
+	end
+
 	local climb = Panel.card(body, C.panelEdge)
 	Panel.heading(climb, "Climb the tower")
-	Panel.para(climb, "Five floors, a new tower every time. Up to four climb together: friends on the same pad climb as one party.", C.text)
+	Panel.para(
+		climb,
+		"Five floors, a new tower every time. Up to four climb together: everyone on the same pad climbs as one party.",
+		C.text
+	)
 	if s.firstLight then
 		Panel.para(climb, "<b>First Light:</b> your first climb today pays double XP, win or lose.", C.gold)
 	else

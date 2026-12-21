@@ -75,4 +75,9 @@ Config.STUDIO_TEST_LEVEL = 0
 -- Published servers always keep UTC.
 Config.STUDIO_CLOCK = "shower"
 
+-- Studio testing: treat every test player as a Roblox friend, so a local
+-- server with two players can try invites, joining a climb and the friend
+-- bonus. Published servers always ask Roblox.
+Config.STUDIO_FRIENDS = true
+
 return Config

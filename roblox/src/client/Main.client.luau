@@ -13,7 +13,9 @@ local Markers = require(script.Parent.Markers)
 local MenuBar = require(script.Parent.MenuBar)
 local Menus = require(script.Parent.Menus)
 local MetaState = require(script.Parent.MetaState)
+local PartyHud = require(script.Parent.PartyHud)
 local Pickups = require(script.Parent.Pickups)
+local SocialState = require(script.Parent.SocialState)
 local SpellFx = require(script.Parent.SpellFx)
 local Happenings = require(script.Parent.Happenings)
 local Wearables = require(script.Parent.Wearables)
@@ -21,6 +23,7 @@ local YardHud = require(script.Parent.YardHud)
 local Panel = require(script.Parent.Panels.Panel)
 local ClimbPanel = require(script.Parent.Panels.ClimbPanel)
 local EventsPanel = require(script.Parent.Panels.EventsPanel)
+local FriendsPanel = require(script.Parent.Panels.FriendsPanel)
 local MorePanel = require(script.Parent.Panels.MorePanel)
 local QuestsPanel = require(script.Parent.Panels.QuestsPanel)
 local SatchelPanel = require(script.Parent.Panels.SatchelPanel)
@@ -52,9 +55,17 @@ MorePanel.start()
 Wearables.start()
 Happenings.start()
 YardHud.start()
+FriendsPanel.start()
+PartyHud.setBlockedCheck(function()
+	return Menus.isOpen() or Panel.isOpen()
+end)
+PartyHud.start(function()
+	FriendsPanel.open(1)
+end)
+SocialState.start()
 
--- The menu bar, in the order the plan gives (later updates add the Tree,
--- the Satchel, the Shop and Guilds between these).
+-- The menu bar, in the order the plan gives (Guilds come later). Friends
+-- open from the party strip at the top, the Quick Join board and More.
 MenuBar.add({ key = "climb", label = "Climb", order = 10, open = ClimbPanel.open })
 MenuBar.add({
 	key = "tree",
@@ -120,6 +131,13 @@ MenuBar.start(function()
 	MorePanel.open(2)
 end)
 
+SocialState.changed:Connect(function(op)
+	local key = Panel.current()
+	if key == "more" or (key == "climb" and op == "party") then
+		Panel.refresh()
+	end
+end)
+
 -- Open screens redraw when what they show changes.
 MetaState.changed:Connect(function()
 	local key = Panel.current()
@@ -156,6 +174,9 @@ local stations = {
 	end,
 	events = function()
 		EventsPanel.open()
+	end,
+	friends = function(tab)
+		FriendsPanel.open(tab)
 	end,
 }
 ProximityPromptService.PromptTriggered:Connect(function(prompt, who)

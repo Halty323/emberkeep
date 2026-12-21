@@ -18,6 +18,7 @@ local Heat = require(Shared.Heat)
 local Quests = require(Shared.Quests)
 local Happenings = require(script.Parent.Happenings)
 local Hearth = require(script.Parent.Hearth)
+local Links = require(script.Parent.Links)
 local Profiles = require(script.Parent.Profiles)
 local Retention = require(script.Parent.Retention)
 local Teleport = require(script.Parent.Teleport)
@@ -148,36 +149,57 @@ local function refresh(pad: Pad)
 	end
 end
 
+-- Takes a player off whatever pad they stand on.
+local function leavePads(player: Player)
+	for _, pad in pads do
+		local at = table.find(pad.members, player)
+		if at then
+			table.remove(pad.members, at)
+		end
+	end
+	player:SetAttribute("Pad", nil)
+	player:SetAttribute("PadCount", nil)
+	player:SetAttribute("PadTime", nil)
+end
+
+-- Starts a climb for these players: a pad's, or a party's from anywhere in
+-- the Hearth. Returns false if it could not start.
+function Lobby.launch(players: { Player }, mode: string, heat: number): boolean
+	local daily = mode == "daily"
+	local seed = if daily then Daily.seedOf(Daily.dayOf(os.time())) else Random.new():NextInteger(1, 2147483646)
+	local runs = {}
+	for _, player in players do
+		leavePads(player)
+		-- Not onto another pad while the teleport is on its way.
+		player:SetAttribute("Launching", true)
+		task.delay(6, function()
+			player:SetAttribute("Launching", nil)
+		end)
+		table.insert(runs, (player:GetAttribute("Runs") :: number?) or 0)
+	end
+	local gentle = Climbs.gentle(runs, mode, heat)
+	local ok = if onLaunch then onLaunch(players, seed, { heat = heat, daily = daily, mode = mode, gentle = gentle }) else false
+	if not ok then
+		for _, player in players do
+			player:SetAttribute("Launching", nil)
+			notify:FireClient(player, {
+				title = "The climb could not start",
+				line = "Try again in a moment.",
+				color = Color3.fromHex("e0a18b"),
+				kind = "banner",
+			})
+		end
+	end
+	return ok
+end
+
 local function launch(pad: Pad)
 	if pad.launching or #pad.members == 0 then
 		return
 	end
 	pad.launching = true
 	refresh(pad)
-	local party = table.clone(pad.members)
-	local heat = padHeat(pad)
-	local seed = if pad.daily then Daily.seedOf(Daily.dayOf(os.time())) else Random.new():NextInteger(1, 2147483646)
-	for _, player in party do
-		player:SetAttribute("Pad", nil)
-		player:SetAttribute("PadCount", nil)
-		player:SetAttribute("PadTime", nil)
-	end
-	local runs = {}
-	for _, player in party do
-		table.insert(runs, (player:GetAttribute("Runs") :: number?) or 0)
-	end
-	local gentle = Climbs.gentle(runs, pad.mode, heat)
-	local ok = if onLaunch then onLaunch(party, seed, { heat = heat, daily = pad.daily, mode = pad.mode, gentle = gentle }) else false
-	if not ok then
-		for _, player in party do
-			notify:FireClient(player, {
-				title = "The climb could not start",
-				line = "Step off the pad and try again.",
-				color = Color3.fromHex("e0a18b"),
-				kind = "banner",
-			})
-		end
-	end
+	Lobby.launch(table.clone(pad.members), pad.mode, padHeat(pad))
 	pad.members = {}
 	pad.countdown = nil
 	task.delay(3, function()
@@ -204,7 +226,12 @@ local function tick(dt: number)
 		end
 		pad.members = still
 		for _, player in Players:GetPlayers() do
-			if not table.find(pad.members, player) and not player:GetAttribute("InRun") and onPad(pad, player) then
+			if
+				not table.find(pad.members, player)
+				and not player:GetAttribute("InRun")
+				and not player:GetAttribute("Launching")
+				and onPad(pad, player)
+			then
 				local elsewhere = player:GetAttribute("Pad")
 				local level = (player:GetAttribute("Level") :: number?) or 1
 				if pad.daily and level < Quests.DAILY_LEVEL then
@@ -380,6 +407,43 @@ local function buildBoard(board: BasePart)
 	end)
 end
 
+-- The Quick Join board by the gate: parties anyone may join, everywhere.
+local function buildQuickJoin(face: BasePart)
+	local gui = Instance.new("SurfaceGui")
+	gui.Face = Enum.NormalId.Front
+	gui.CanvasSize = Vector2.new(420, 260)
+	gui.LightInfluence = 0
+	gui.Parent = face
+	local text = Instance.new("TextLabel")
+	text.Size = UDim2.fromScale(1, 1)
+	text.BackgroundTransparency = 1
+	text.Font = Enum.Font.FredokaOne
+	text.TextColor3 = Color3.fromHex("ffe1b0")
+	text.TextSize = 24
+	text.TextWrapped = true
+	text.Text = "QUICK JOIN"
+	text.Parent = gui
+	task.spawn(function()
+		while face.Parent do
+			local rows = Links.openParties()
+			local lines = { "QUICK JOIN", "" }
+			for i = 1, math.min(4, #rows) do
+				local row = rows[i]
+				local heat = if row.heat > 0 then ` · heat {row.heat}` else ""
+				table.insert(lines, `{row.leader} · {Climbs.mode(row.mode).name}{heat} · {row.count}/{Config.MAX_PARTY}`)
+			end
+			if #rows == 0 then
+				table.insert(lines, "No open parties right now.")
+				table.insert(lines, "Open yours and others will find it.")
+			elseif #rows > 4 then
+				table.insert(lines, `and {#rows - 4} more`)
+			end
+			text.Text = table.concat(lines, "\n")
+			task.wait(20)
+		end
+	end)
+end
+
 function Lobby.start(launcher: (players: { Player }, seed: number, opts: LaunchOptions) -> boolean)
 	onLaunch = launcher
 	local built = Hearth.build()
@@ -389,6 +453,7 @@ function Lobby.start(launcher: (players: { Player }, seed: number, opts: LaunchO
 	buildBoard(built.board)
 	hearthLighting()
 	Happenings.start(built)
+	buildQuickJoin(built.quickJoin)
 	Net.event("Heat").OnServerEvent:Connect(function(player, level)
 		if type(level) ~= "number" or level ~= level then
 			return
