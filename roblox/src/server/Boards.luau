@@ -1,6 +1,6 @@
 --!strict
--- Leaderboards on every server: the daily climb's and the Gauntlet's, one
--- for each league (Shared/Leagues), and the season's highest heat.
+-- Leaderboards on every server: the daily climb's, the Gauntlet's and the
+-- Mythic raid's, one for each league (Shared/Leagues), and the season's highest heat.
 --
 -- A board is an OrderedDataStore of best scores by user id. When the day or
 -- the week is over, the first server that needs to know works out which
@@ -41,6 +41,10 @@ end
 
 function Boards.gauntlet(week: number, league: string): string
 	return `EmberkeepGauntlet_{week}_{league}`
+end
+
+function Boards.raid(week: number, league: string): string
+	return `EmberkeepRaid_{week}_{league}`
 end
 
 function Boards.heat(season: number): string
@@ -187,7 +191,7 @@ local function cutoffs(board: string): Leagues.Cutoffs?
 end
 
 local PLACE = { top1 = "hundredth", top10 = "tenth" }
-local BOARD = { daily = "a daily climb", gauntlet = "a week's Gauntlet" }
+local BOARD = { daily = "a daily climb", gauntlet = "a week's Gauntlet", raid = "a week's Mythic raid" }
 
 -- Pays what a player's closed boards earned them. Yields.
 function Boards.settle(player: Player, access: Access)

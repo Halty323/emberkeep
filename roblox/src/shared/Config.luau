@@ -20,7 +20,8 @@ Config.MAX_PARTY = 4
 Config.QUEUE_SECONDS = 15
 Config.PARTY_FOE_COUNT = 0.35 -- +35% foes per extra player
 Config.PARTY_FOE_HEALTH = 0.3 -- +30% foe health per extra player
-Config.RAID_BOSS_HEALTH = 0.65 -- a raid boss's health for each climber
+Config.RAID_BOSS_HEALTH = 2 -- a raid boss's health for each climber
+Config.RAID_FOE_HEALTH = 1.5 -- and how much sturdier its other foes are
 Config.REKINDLE_SECONDS = 3
 Config.REKINDLE_RANGE = 9
 

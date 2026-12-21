@@ -215,6 +215,9 @@ local function healthFor(run, def, kind: string): number
 	if def.inert and kind ~= "shackle_post" then
 		return def.health
 	end
+	if run.raid then
+		partyScale *= Config.RAID_FOE_HEALTH
+	end
 	return def.health * (1 + Config.FOE_FLOOR_HEALTH * (depth - 1)) * partyScale * power * tough * swarm * heat
 end
 

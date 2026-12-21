@@ -11,6 +11,7 @@ local Journey = require(Shared.Journey)
 local Mastery = require(Shared.Mastery)
 local Net = require(Shared.Net)
 local Progression = require(Shared.Progression)
+local Raids = require(Shared.Raids)
 local Tree = require(Shared.Tree)
 
 local Growth = {}
@@ -45,7 +46,7 @@ function Growth.masteryPoints(data: Progression.Profile): number
 end
 
 function Growth.points(data: Progression.Profile): number
-	return Tree.levelPoints(levelOf(data)) + Growth.masteryPoints(data)
+	return Tree.levelPoints(levelOf(data)) + Growth.masteryPoints(data) + Raids.treePoints(data.raid)
 end
 
 -- The saved tree, repaired: points for removed or changed nodes come back.
@@ -334,6 +335,7 @@ function Growth.state(data: Progression.Profile): { [string]: any }
 		code = Tree.encode(set),
 		builds = builds,
 		buildSlots = data.buildSlots,
+		raidPoints = Raids.treePoints(data.raid),
 		mastery = data.mastery,
 		elementWins = data.elementWins,
 		journey = data.journey,

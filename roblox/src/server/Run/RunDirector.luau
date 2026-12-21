@@ -552,6 +552,22 @@ local function countFriends(run)
 	end
 end
 
+-- From here on, the next payment counts from now.
+local function countFromNow(run, climber, floors: number)
+	climber.roomsBefore = run.roomsCleared
+	climber.bossesBefore = #(run.bossesBeaten or {})
+	climber.floorsBefore = floors
+	climber.floorRoomsBefore = table.clone(run.floorRooms or {})
+	climber.joinedSeconds = os.clock() - run.startedAt
+	climber.questsSeen = {}
+	local s = climber.summary
+	for _, key in SUMMARY_NUMBERS do
+		s[key] = 0
+	end
+	s.newDiscoveries = {}
+	s.reactionsSeen = {}
+end
+
 -- `guest` marks someone who joins a climb already under way.
 function RunDirector.addClimber(run, player: Player, guest: boolean?)
 	if run.climbers[player] then
@@ -569,6 +585,9 @@ function RunDirector.addClimber(run, player: Player, guest: boolean?)
 		climber.floorRoomsBefore = table.clone(run.floorRooms or {})
 		climber.joinedSeconds = os.clock() - run.startedAt
 		climber.graceUntil = os.clock() + 8 -- time to look around and pick a book
+	end
+	if run.raid then
+		countFromNow(run, climber, run.floorNumber - 1)
 	end
 	climber.kindleCooling = (if run.wind then 1.8 else 1) * run.rules.kindleFade
 	climber.pace = run.rules.speed
@@ -758,7 +777,9 @@ local function buildStair(run, room)
 	light.Brightness = 3
 	light.Parent = column
 	local prompt = Instance.new("ProximityPrompt")
-	prompt.ActionText = if run.floorNumber < run.lastFloor then "Climb the stair" else "Climb to the light"
+	prompt.ActionText = if run.floorNumber < run.lastFloor
+		then (if run.raid then "On to the next wing" else "Climb the stair")
+		else "Climb to the light"
 	prompt.ObjectText = "The way up"
 	prompt.HoldDuration = 0.6
 	prompt.MaxActivationDistance = 12
@@ -806,6 +827,13 @@ local function clearRoom(run, room)
 	if room.plan.type == "boss" then
 		Loot.reliquary(run, room.center + Vector3.new(0, 0, -12), 3, 2.5, `boss:{run.floorNumber}`)
 		buildStair(run, room)
+		if run.raid and run.raid.won then
+			run.raid.won = false
+			RunDirector.payWing(run)
+			if run.floorNumber < run.lastFloor then
+				Raid.wayHome(run, room.center + Vector3.new(14, 0, 0))
+			end
+		end
 		runState:SetAttribute("BossName", nil)
 	elseif room.plan.awardsRelic then
 		Loot.reliquary(run, room.center, 2, 1, `fight:{run.floorNumber}:{room.id}`)
@@ -826,6 +854,9 @@ function RunDirector.bossDefeated(run, foe)
 	table.insert(run.bossesBeaten, run.world.floor.id)
 	local boss = run.world.floor.boss
 	RunDirector.announce(run, `{boss.name} falls`, boss.defeated or "The way up opens.", Color3.fromHex("ffd27a"))
+	if run.raid then
+		run.raid.won = true -- the wing pays once its last room counts as cleared
+	end
 	-- A shared moment: everyone's screen holds its breath for a beat.
 	Spells.fx(run, { t = "beat", p = if foe then foe.position else run.world.startPosition, c = Color3.fromHex("ffd27a") })
 end
@@ -1099,13 +1130,14 @@ local function climbNumbers(run, climber, won: boolean): { [string]: number }
 	local c = climber.summary
 	local floors = if won then run.floorNumber else run.floorNumber - 1
 	return {
+		raidWings = if won and run.raid then 1 else 0,
 		kills = c.kills,
 		roomsCleared = run.roomsCleared - (climber.roomsBefore or 0),
 		reactions = c.reactions,
 		crossReactions = c.crossReactions,
 		relights = c.relights,
 		bossKills = (run.bossesKilled or 0) - (climber.bossesBefore or 0),
-		floorsCleared = floors - (climber.floorsBefore or 0),
+		floorsCleared = math.max(0, floors - (climber.floorsBefore or 0)),
 		chests = c.chests or 0,
 		secrets = c.secrets or 0,
 		itemsUsed = c.itemsUsed or 0,
@@ -1188,6 +1220,329 @@ local function shareOf(run, climber): ({ string }, { [string]: number })
 	return bosses, rooms
 end
 
+local function partyOf(run)
+	local party = {}
+	for _, climber in run.climbersList do
+		if climber.player.Parent then
+			table.insert(party, buildOf(climber))
+		end
+	end
+	return party
+end
+
+-- What a climber was paid, for the results.
+type Paid = {
+	xp: number,
+	embers: number,
+	lines: { { label: string, xp: number, embers: number? } },
+	levelBefore: number,
+	levelAfter: number,
+	unlocks: { string },
+	discoveries: { string },
+	recap: { [string]: number },
+}
+
+-- Pays a climber for what the party did since they joined (in a raid, since
+-- they were last paid: `wing` is set when its boss has just fallen). `done`
+-- hears what it came to, once their profile has it.
+local function pay(run, climber, won: boolean, wing: { seconds: number }?, done: (Paid) -> ())
+	local player = climber.player
+	local seconds = os.clock() - run.startedAt
+	-- A Quick Climb finished is not a win: heat, Oaths and win quests need
+	-- the whole tower, or at least half of it for a guest.
+	local whole = Climbs.countsFrom(climber.joinedFloor or 1, run.lastFloor)
+	local counted = won and run.mode.countsAsWin and whole
+	local numbers = climbNumbers(run, climber, won)
+	local bosses, floorRooms = shareOf(run, climber)
+	local levels = {}
+	local guild = player:GetAttribute("GuildId")
+	local guildmate = false
+	for _, other in run.climbersList do
+		if other ~= climber then
+			table.insert(levels, other.player:GetAttribute("Level") or 1)
+			guildmate = guildmate or (guild ~= nil and other.player:GetAttribute("GuildId") == guild)
+		end
+	end
+	local spent = seconds - (climber.joinedSeconds or 0)
+	local summary: Progression.RunSummary = {
+		won = won and whole,
+		floorsCleared = numbers.floorsCleared,
+		roomsCleared = numbers.roomsCleared,
+		kills = climber.summary.kills,
+		bossKilled = numbers.bossKills > 0,
+		reactions = climber.summary.reactions,
+		crossReactions = climber.summary.crossReactions,
+		relights = climber.summary.relights,
+		newDiscoveries = #climber.summary.newDiscoveries,
+		seconds = spent,
+		heat = run.heat,
+		mode = run.mode.id,
+		friends = math.min(climber.friends or 0, math.max(0, (run.maxParty or 1) - 1)),
+		mentor = Parties.mentor(player:GetAttribute("Level") or 1, levels),
+		guildmate = guildmate,
+		wing = if wing then run.world.floor.name else nil,
+	}
+	local c = climber.summary
+	local combos = {}
+	for id in climber.pairings do
+		table.insert(combos, `p:{id}`)
+	end
+	if climber.book and ((climber :: any).resonance or 0) > 0 then
+		table.insert(combos, `e:{climber.book.element}`)
+	end
+	local climb: Retention.Climb = {
+		won = counted,
+		bossKilled = summary.bossKilled,
+		floorsCleared = summary.floorsCleared,
+		roomsCleared = summary.roomsCleared,
+		kills = c.kills,
+		seconds = spent,
+		heat = run.heat,
+		daily = run.daily,
+		mode = run.mode.id,
+		fromStart = (climber.joinedFloor or 1) == 1,
+		scoring = climber.scoring == true,
+		seed = run.seed,
+		partySize = run.maxParty or #run.climbersList,
+		numbers = numbers,
+		reactionsSeen = c.reactionsSeen or {},
+		combos = combos,
+		floors = if run.raid then {} else run.floorIds or {}, -- the journal lists the tower's
+		element = if climber.book then climber.book.element else nil,
+		pattern = if climber.book then climber.book.pattern else nil,
+		floorRooms = if run.raid then {} else floorRooms,
+		bossesBeaten = if run.raid then {} else bosses,
+		raid = if wing
+			then { difficulty = run.raid.difficulty.id, wing = run.floorNumber, seconds = wing.seconds, party = #run.climbersList }
+			else nil,
+	}
+	local firstPay = not climber.paidOnce -- a raid pays more than once, and is one climb
+	climber.paidOnce = true
+	local discovered = table.clone(climber.summary.newDiscoveries)
+	local reward = Progression.reward(summary)
+	-- The guild counts what the climb itself earned, before any boosts.
+	local guildName = GuildHall.contribute(player, {
+		xp = reward.xp,
+		kills = summary.kills,
+		rooms = summary.roomsCleared,
+		bosses = numbers.bossKills,
+		reactions = summary.reactions,
+		climbs = if summary.floorsCleared >= 1 then 1 else 0,
+	})
+	local guildLine = if guildName then `{guildName} gained {reward.xp} guild XP` else nil
+	task.spawn(function()
+		local extraLines = {}
+		local before, after = Profiles.grant(player, reward, function(profile)
+			profile.resume = nil -- the climb is over: nothing to pick up
+			if firstPay then
+				profile.runs += 1
+			end
+			profile.kills += summary.kills
+			if counted then
+				profile.wins += 1
+				if (climber.joinedFloor or 1) == 1 and (not profile.bestWinSeconds or spent < profile.bestWinSeconds) then
+					profile.bestWinSeconds = math.floor(spent)
+				end
+			end
+			if summary.bossKilled then
+				profile.bossKills += 1
+			end
+			if not run.raid then
+				profile.deepest = math.max(profile.deepest, summary.floorsCleared)
+			end
+			for _, id in discovered do
+				profile.discovered[id] = true
+			end
+			extraLines = Retention.afterClimb(player, profile, climb, os.time())
+		end)
+		local unlocks = table.clone(extraLines)
+		for level = before + 1, after do
+			for _, line in Progression.unlocksAt(level) do
+				table.insert(unlocks, line)
+			end
+		end
+		if guildLine then
+			table.insert(unlocks, guildLine)
+		end
+		local discoveries = {}
+		for _, id in discovered do
+			local relic = Relics.byId[id]
+			if relic then
+				table.insert(discoveries, relic.name)
+			end
+		end
+		done({
+			xp = reward.xp,
+			embers = reward.embers,
+			lines = reward.lines,
+			levelBefore = before,
+			levelAfter = after,
+			unlocks = unlocks,
+			discoveries = discoveries,
+			recap = {
+				bestHit = c.bestHit or 0,
+				bestChain = c.bestChain or 0,
+				kills = c.kills,
+				reactions = c.reactions,
+				downs = c.downs or 0,
+				rooms = summary.roomsCleared,
+			},
+		})
+	end)
+end
+
+local function sendResults(run, climber, won: boolean, seconds: number, party, paid: Paid, more: { [string]: any }?)
+	local player = climber.player
+	local data = Profiles.get(player, 0)
+	local message = {
+		won = won,
+		seconds = math.floor(seconds),
+		cause = climber.lastHarm,
+		floor = run.world.floor.name,
+		autoReturn = Config.RESULTS_SECONDS,
+		mode = run.mode.id,
+		modeName = run.mode.name,
+		floorNumber = run.floorNumber,
+		lastFloor = run.lastFloor,
+		build = buildOf(climber),
+		party = party,
+		goal = if data then Retention.goal(data, os.time()) else nil,
+	}
+	for key, value in paid do
+		message[key] = value
+	end
+	for key, value in more or {} do
+		message[key] = value
+	end
+	resultsEvent:FireClient(player, message)
+end
+
+-- A raid's pay ---------------------------------------------------------------
+
+-- Adds one payment to what the raid has paid a climber so far.
+local function addTo(climber, paid: Paid)
+	local all = climber.paid
+	if not all then
+		climber.paid = paid
+		return
+	end
+	all.xp += paid.xp
+	all.embers += paid.embers
+	all.levelAfter = paid.levelAfter
+	for _, key in { "unlocks", "discoveries" } do
+		for _, line in (paid :: any)[key] do
+			table.insert((all :: any)[key], line)
+		end
+	end
+	-- One line for each reason, however many wings it came from.
+	for _, line in paid.lines do
+		local same = nil
+		for _, l in all.lines do
+			if l.label == line.label then
+				same = l
+			end
+		end
+		if same then
+			same.xp += line.xp
+			same.embers = if line.embers then (same.embers or 0) + line.embers else same.embers
+		else
+			table.insert(all.lines, line)
+		end
+	end
+	for key, n in paid.recap do
+		all.recap[key] = if key == "bestHit" or key == "bestChain" then math.max(all.recap[key], n) else all.recap[key] + n
+	end
+end
+
+-- A wing's boss fell: everyone here is paid for the wing at once.
+function RunDirector.payWing(run)
+	local seconds = os.clock() - (run.raid.wingBegan or run.startedAt)
+	for _, climber in table.clone(run.climbersList) do
+		if climber.player.Parent then
+			climber.wings = climber.wings or {}
+			table.insert(climber.wings, run.world.floor.name)
+			local before = Profiles.get(climber.player, 0)
+			local marks = if before then before.marks else 0
+			pay(run, climber, true, { seconds = seconds }, function(paid)
+				addTo(climber, paid)
+				local data = Profiles.get(climber.player, 0)
+				local gained = if data then data.marks - marks else 0
+				notify:FireClient(climber.player, {
+					title = `{run.world.floor.name} is yours`,
+					line = `+{paid.xp} XP{if paid.embers > 0 then `, +{paid.embers} Embers` else ""}{if gained > 0
+						then `, +{gained} Marks`
+						else ""}. This wing is saved, whatever comes next.`,
+					color = Raids.COLOR,
+					kind = "banner",
+				})
+			end)
+			countFromNow(run, climber, run.floorNumber)
+		end
+	end
+end
+
+-- The rest of what a raider is owed, then `done` with all of it. `done`
+-- hears nil if the raid has paid nothing.
+local function settle(run, climber, done: (Paid?) -> ())
+	local numbers = climbNumbers(run, climber, false)
+	if numbers.roomsCleared > 0 or numbers.kills > 0 then
+		pay(run, climber, false, nil, function(paid)
+			addTo(climber, paid)
+			done(climber.paid)
+		end)
+		countFromNow(run, climber, run.floorNumber)
+	else
+		done(climber.paid)
+	end
+end
+
+-- Someone who has seen their results, or had none, goes home.
+local function sendHome(run, player: Player)
+	if run.departing then
+		run.departing[player] = nil
+	end
+	if run.studio then
+		if returnToLobby then
+			returnToLobby(player)
+		end
+		if #run.climbersList == 0 and not (run.departing and next(run.departing)) then
+			RunDirector.destroy(run)
+		end
+	else
+		Teleport.toLobby({ player }, run.home)
+	end
+end
+
+-- A raider sets the raid down: what they cleared is saved, and the others
+-- go on without them.
+function RunDirector.depart(run, player: Player)
+	local climber = run.climbers[player]
+	if not climber or run.phase == "results" then
+		return
+	end
+	local party = partyOf(run)
+	local seconds = os.clock() - run.startedAt
+	run.departing = run.departing or {}
+	run.departing[player] = true
+	settle(run, climber, function(paid)
+		RunDirector.removeClimber(run, player)
+		if not player.Parent then
+			return
+		end
+		RunDirector.announce(run, `{player.DisplayName} leaves the raid`, "", Raids.COLOR)
+		if not paid then
+			sendHome(run, player)
+			return
+		end
+		sendResults(run, climber, #(climber.wings or {}) > 0, seconds, party, paid, { wings = climber.wings or {}, left = true })
+		task.delay(Config.RESULTS_SECONDS, function()
+			if run.departing[player] and player.Parent then
+				sendHome(run, player)
+			end
+		end)
+	end)
+end
+
 function RunDirector.finish(run, won: boolean)
 	if run.phase == "results" or active ~= run then
 		return
@@ -1200,164 +1555,21 @@ function RunDirector.finish(run, won: boolean)
 	Spells.clearAll(run)
 	Foes.clearAll(run)
 	local seconds = os.clock() - run.startedAt
-	local party = {}
-	for _, climber in run.climbersList do
-		if climber.player.Parent then
-			table.insert(party, buildOf(climber))
-		end
-	end
+	local party = partyOf(run)
 	for _, climber in table.clone(run.climbersList) do
-		local player = climber.player
-		if not player.Parent then
+		if not climber.player.Parent then
 			continue
-		end
-		-- A Quick Climb finished is not a win: heat, Oaths and win quests need
-		-- the whole tower, or at least half of it for a guest.
-		local whole = Climbs.countsFrom(climber.joinedFloor or 1, run.lastFloor)
-		local counted = won and run.mode.countsAsWin and whole
-		local numbers = climbNumbers(run, climber, won)
-		local bosses, floorRooms = shareOf(run, climber)
-		local levels = {}
-		local guild = player:GetAttribute("GuildId")
-		local guildmate = false
-		for _, other in run.climbersList do
-			if other ~= climber then
-				table.insert(levels, other.player:GetAttribute("Level") or 1)
-				guildmate = guildmate or (guild ~= nil and other.player:GetAttribute("GuildId") == guild)
-			end
-		end
-		local spent = seconds - (climber.joinedSeconds or 0)
-		local summary: Progression.RunSummary = {
-			won = won and whole,
-			floorsCleared = numbers.floorsCleared,
-			roomsCleared = numbers.roomsCleared,
-			kills = climber.summary.kills,
-			bossKilled = numbers.bossKills > 0,
-			reactions = climber.summary.reactions,
-			crossReactions = climber.summary.crossReactions,
-			relights = climber.summary.relights,
-			newDiscoveries = #climber.summary.newDiscoveries,
-			seconds = spent,
-			heat = run.heat,
-			mode = run.mode.id,
-			friends = math.min(climber.friends or 0, math.max(0, (run.maxParty or 1) - 1)),
-			mentor = Parties.mentor(player:GetAttribute("Level") or 1, levels),
-			guildmate = guildmate,
-		}
-		local c = climber.summary
-		local combos = {}
-		for id in climber.pairings do
-			table.insert(combos, `p:{id}`)
-		end
-		if climber.book and ((climber :: any).resonance or 0) > 0 then
-			table.insert(combos, `e:{climber.book.element}`)
-		end
-		local climb: Retention.Climb = {
-			won = counted,
-			bossKilled = summary.bossKilled,
-			floorsCleared = summary.floorsCleared,
-			roomsCleared = summary.roomsCleared,
-			kills = c.kills,
-			seconds = spent,
-			heat = run.heat,
-			daily = run.daily,
-			mode = run.mode.id,
-			fromStart = (climber.joinedFloor or 1) == 1,
-			scoring = climber.scoring == true,
-			seed = run.seed,
-			partySize = run.maxParty or #run.climbersList,
-			numbers = numbers,
-			reactionsSeen = c.reactionsSeen or {},
-			combos = combos,
-			floors = run.floorIds or {},
-			element = if climber.book then climber.book.element else nil,
-			pattern = if climber.book then climber.book.pattern else nil,
-			floorRooms = floorRooms,
-			bossesBeaten = bosses,
-		}
-		local reward = Progression.reward(summary)
-		-- The guild counts what the climb itself earned, before any boosts.
-		local guildName = GuildHall.contribute(player, {
-			xp = reward.xp,
-			kills = summary.kills,
-			rooms = summary.roomsCleared,
-			bosses = numbers.bossKills,
-			reactions = summary.reactions,
-			climbs = if summary.floorsCleared >= 1 then 1 else 0,
-		})
-		local guildLine = if guildName then `{guildName} gained {reward.xp} guild XP` else nil
-		task.spawn(function()
-			local extraLines = {}
-			local goal = nil
-			local before, after = Profiles.grant(player, reward, function(profile)
-				profile.resume = nil -- the climb is over: nothing to pick up
-				profile.runs += 1
-				profile.kills += summary.kills
-				if counted then
-					profile.wins += 1
-					if (climber.joinedFloor or 1) == 1 and (not profile.bestWinSeconds or spent < profile.bestWinSeconds) then
-						profile.bestWinSeconds = math.floor(spent)
-					end
+		elseif run.raid then
+			settle(run, climber, function(paid)
+				if paid then
+					sendResults(run, climber, won, seconds, party, paid, { wings = climber.wings or {} })
 				end
-				if summary.bossKilled then
-					profile.bossKills += 1
-				end
-				profile.deepest = math.max(profile.deepest, summary.floorsCleared)
-				for _, id in climber.summary.newDiscoveries do
-					profile.discovered[id] = true
-				end
-				extraLines = Retention.afterClimb(player, profile, climb, os.time())
 			end)
-			local data = Profiles.get(player, 0)
-			if data then
-				goal = Retention.goal(data, os.time())
-			end
-			local unlocks = table.clone(extraLines)
-			for level = before + 1, after do
-				for _, line in Progression.unlocksAt(level) do
-					table.insert(unlocks, line)
-				end
-			end
-			if guildLine then
-				table.insert(unlocks, guildLine)
-			end
-			local discoveries = {}
-			for _, id in climber.summary.newDiscoveries do
-				local relic = Relics.byId[id]
-				if relic then
-					table.insert(discoveries, relic.name)
-				end
-			end
-			resultsEvent:FireClient(player, {
-				won = won,
-				seconds = math.floor(seconds),
-				cause = climber.lastHarm,
-				xp = reward.xp,
-				embers = reward.embers,
-				lines = reward.lines,
-				levelBefore = before,
-				levelAfter = after,
-				unlocks = unlocks,
-				discoveries = discoveries,
-				floor = run.world.floor.name,
-				autoReturn = Config.RESULTS_SECONDS,
-				mode = run.mode.id,
-				modeName = run.mode.name,
-				floorNumber = run.floorNumber,
-				lastFloor = run.lastFloor,
-				recap = {
-					bestHit = c.bestHit or 0,
-					bestChain = c.bestChain or 0,
-					kills = c.kills,
-					reactions = c.reactions,
-					downs = c.downs or 0,
-					rooms = summary.roomsCleared,
-				},
-				build = buildOf(climber),
-				party = party,
-				goal = goal,
-			})
-		end)
+		else
+			pay(run, climber, won, nil, function(paid)
+				sendResults(run, climber, won, seconds, party, paid)
+			end)
+		end
 	end
 	task.delay(Config.RESULTS_SECONDS, function()
 		if active == run then
@@ -1410,6 +1622,9 @@ end
 -- A climber leaves the results: back to the Hearth, or climb again.
 function RunDirector.leave(run, player: Player, action: string)
 	if not run.climbers[player] then
+		if run.departing and run.departing[player] and action == "lobby" then
+			sendHome(run, player)
+		end
 		return
 	end
 	if action == "again" then
@@ -1458,16 +1673,7 @@ function RunDirector.leave(run, player: Player, action: string)
 		return
 	end
 	RunDirector.removeClimber(run, player)
-	if run.studio then
-		if returnToLobby then
-			returnToLobby(player)
-		end
-		if #run.climbersList == 0 then
-			RunDirector.destroy(run)
-		end
-	else
-		Teleport.toLobby({ player }, run.home)
-	end
+	sendHome(run, player)
 end
 
 -- The loop ------------------------------------------------------------
@@ -1670,10 +1876,16 @@ function RunDirector.bindRemotes(onReturn: ((Player) -> ())?)
 	Net.event("Choose").OnServerEvent:Connect(function(player, payload)
 		local run = active
 		local climber = run and run.climbers[player]
-		if not climber or type(payload) ~= "table" then
+		if not run or type(payload) ~= "table" then
 			return
 		end
 		local kind, key, index = payload.kind, payload.key, payload.index
+		if not climber then
+			if kind == "results" and key == "lobby" then
+				RunDirector.leave(run, player, key) -- a raider who left before the others
+			end
+			return
+		end
 		if kind == "book" and type(index) == "number" and run.raid then
 			Raid.chooseBook(run, climber, math.floor(index))
 		elseif kind == "book" and type(index) == "number" and not climber.book then
@@ -1742,6 +1954,9 @@ function RunDirector.bindRemotes(onReturn: ((Player) -> ())?)
 		recent[player] = nil
 		if active then
 			RunDirector.removeClimber(active, player)
+			if active.departing then
+				active.departing[player] = nil
+			end
 		end
 	end)
 end

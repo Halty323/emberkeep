@@ -626,6 +626,7 @@ local function newServer(studio: boolean?)
 	function self.trigger(prompt: any, player: any)
 		signalOf(prompt, "Triggered").fire(player)
 	end
+	self.server("LiveOps").start()
 	self.server("Profiles").start()
 	self.server("GuildHall").start({
 		get = self.server("Profiles").get,
@@ -1420,6 +1421,148 @@ test("A courtier's ward breaks like the Crown's shield", function()
 	check(not strike(run, courtier, 5), "one climber can't")
 	reactOn(run, courtier, ann, bo)
 	check(strike(run, courtier, 1), "two can")
+end)
+
+-- A wing's boss beaten, however it was done.
+local function beat(server: any, run: any)
+	enter(server, run, "boss")
+	for _ = 1, 2 do -- two wardens fall in two blows
+		for _, foe in table.clone(run.foes) do
+			if foe.boss and foe.alive then
+				run.Foes.kill(run, foe, run.climbersList[1])
+			end
+		end
+	end
+	server.pass(1)
+	equal(run.activeRoom, nil, "the hall is won")
+end
+
+local function takeStair(server: any, run: any)
+	local stair = run.world.interact:FindFirstChild("Stair")
+	server.trigger(stair.PromptPoint:FindFirstChildOfClass("ProximityPrompt"), server.players[1])
+	server.pass(4)
+end
+
+local function goHome(server: any, run: any, player: any)
+	server.trigger(run.world.interact:FindFirstChild("WayHome"):FindFirstChildOfClass("ProximityPrompt"), player)
+	server.pass(1)
+end
+
+local function profileOf(server: any, player: any): any
+	return server.server("Profiles").get(player, 0)
+end
+
+test("Each wing of a raid pays as its boss falls", function()
+	local server, run = raidWith(2)
+	local ann, bo = server.players[1], server.players[2]
+	draft(server)
+	server.pass(1)
+	local data = profileOf(server, ann)
+	local xp, light, marks = data.xp, data.season.light, data.marks
+	beat(server, run)
+	equal(run.phase, "play", "the raid goes on")
+	equal(data.marks, marks + 30)
+	check(data.season.light >= light + 40, "Light for a fresh wing")
+	check(data.xp >= xp + 120, "and XP")
+	check(data.raid.done["normal:1"], "the wing is written down")
+	equal(data.runs, 1)
+	check(server.told(ann, "30 Marks"), "Ann hears what it paid")
+	local paid = data.xp
+	takeStair(server, run)
+	equal(run.floorNumber, 2)
+	-- Ann stops here; Bo stays.
+	goHome(server, run, ann)
+	local results = server.got(ann, "Results")
+	equal(#results, 1)
+	equal(results[1].wings[1], "The Divided Gate")
+	check(results[1].left, "she left, she did not fall")
+	check(results[1].xp >= 120, `{results[1].xp} XP for the whole raid`)
+	check(#results[1].lines > 0)
+	equal(data.xp, paid, "nothing is paid twice")
+	equal(data.runs, 1, "one climb, not two")
+	equal(run.climbers[ann], nil)
+	check(run.climbers[bo], "Bo climbs on")
+	equal(#server.got(bo, "Results"), 0)
+	equal(run.phase, "play")
+	server.fire(ann, "Choose", { kind = "results", key = "lobby" })
+	server.pass(1)
+	check(server.returned[ann], "back to the Hearth")
+	check(not server.returned[bo])
+end)
+
+test("A raider who leaves the results open is brought home", function()
+	local server, run = raidWith(2, { published = true })
+	draft(server)
+	server.pass(1)
+	beat(server, run)
+	goHome(server, run, server.players[1])
+	equal(#server.teleports, 0)
+	server.pass(62)
+	equal(#server.teleports, 1)
+	equal(server.teleports[1].players[1], server.players[1])
+end)
+
+test("Leaving a raid that paid nothing skips the results", function()
+	local server, run = raidWith(2)
+	draft(server)
+	server.pass(1)
+	goHome(server, run, server.players[1])
+	equal(#server.got(server.players[1], "Results"), 0)
+	check(server.returned[server.players[1]])
+end)
+
+test("The whole Hollow Crown", function()
+	local server, run = raidWith(2)
+	local ann = server.players[1]
+	local data = profileOf(server, ann)
+	local points = server.server("Growth").points(data)
+	draft(server)
+	server.pass(1)
+	for wing = 1, 3 do
+		equal(run.floorNumber, wing)
+		server.pass(1)
+		check(not gateShut(run), "nobody drafts twice")
+		beat(server, run)
+		takeStair(server, run)
+	end
+	equal(run.phase, "results")
+	local results = server.got(ann, "Results")
+	equal(#results, 1)
+	check(results[1].won, "won")
+	equal(#results[1].wings, 3)
+	equal(data.marks, 90)
+	check(data.raid.firsts.normal, "the first clear is written down")
+	local levels = server.shared("Tree").levelPoints(server.shared("Progression").levelOf(data.xp)) - server.shared("Tree").levelPoints(25)
+	check(server.server("Growth").points(data) >= points + levels + 3, "tree points for it")
+	check(string.find(table.concat(results[1].unlocks, " "), "3 Ember Tree points"), "and the results say so")
+	equal(data.wins, 0, "a raid is not a climb won")
+	equal(data.deepest, 0)
+	check(not data.floors.raid_gate, "the journal keeps the tower's floors")
+	equal(#data.standings, 0, "no board on Normal")
+end)
+
+test("Three Mythic wings go on the board", function()
+	local server = newServer()
+	local week = server.shared("Calendar").raid(EPOCH)
+	local run
+	server, run = raidWith(2, { mode = "raid_mythic", seed = week.seed, twists = { week.affix }, level = 60 })
+	draft(server)
+	server.pass(1)
+	for _ = 1, 3 do
+		server.pass(100)
+		beat(server, run)
+		takeStair(server, run)
+	end
+	local data = profileOf(server, server.players[1])
+	equal(data.marks, 225)
+	equal(#data.standings, 1)
+	equal(data.standings[1].kind, "raid")
+	local score = data.standings[1].score
+	local league = server.shared("Leagues").of(60)
+	local board = server.saved[server.server("Boards").raid(week.week, league.id)]
+	check(board, "the board was written")
+	equal(board[tostring(server.players[1].UserId)], score)
+	check(score < server.shared("Raids").score(300), "at least a hundred seconds a wing")
 end)
 
 -- Report ----------------------------------------------------------------------------------------

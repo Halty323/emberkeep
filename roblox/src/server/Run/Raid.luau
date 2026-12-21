@@ -209,6 +209,7 @@ end
 
 local function openGate(run)
 	run.raid.begun = true
+	run.raid.wingBegan = run.raid.wingBegan or os.clock()
 	for _, climber in run.climbersList do
 		remember(climber)
 	end
@@ -388,8 +389,48 @@ end
 
 -- A wing begins, or begins again ----------------------------------------------------
 
+-- A way out at any time, for one: what is cleared stays cleared.
+function Raid.wayHome(run, at: Vector3)
+	local post = Instance.new("Part")
+	post.Name = "WayHome"
+	post.Anchored = true
+	post.Size = Vector3.new(2.4, 5, 2.4)
+	post.CFrame = CFrame.new(at + Vector3.new(0, 2.5, 0))
+	post.Color = Color3.fromHex("4a4456")
+	post.Material = Enum.Material.Slate
+	local flame = Instance.new("Part")
+	flame.Name = "HomeLight"
+	flame.Anchored = true
+	flame.CanCollide = false
+	flame.CanQuery = false
+	flame.Shape = Enum.PartType.Ball
+	flame.Size = Vector3.one * 1.6
+	flame.CFrame = CFrame.new(at + Vector3.new(0, 6, 0))
+	flame.Color = Raids.COLOR
+	flame.Material = Enum.Material.Neon
+	flame.Parent = post
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.ActionText = "Leave the raid"
+	prompt.ObjectText = "Cleared wings stay cleared"
+	prompt.HoldDuration = 1.5
+	prompt.MaxActivationDistance = 9
+	prompt.RequiresLineOfSight = false
+	prompt.Parent = post
+	prompt.Triggered:Connect(function(player)
+		if run.phase == "play" and not run.activeRoom then
+			run.Director.depart(run, player)
+		end
+	end)
+	post.Parent = run.world.interact
+end
+
 function Raid.floorBuilt(run)
 	local raid = run.raid
+	if raid.wing ~= run.floorNumber then
+		raid.wing = run.floorNumber
+		raid.wingBegan = nil -- a wing begun again is still on its first clock
+	end
+	Raid.wayHome(run, startRoom(run).center + Vector3.new(-14, 0, 14))
 	raid.since = os.clock()
 	raid.chances = Raids.CHANCES
 	show("Raid", raid.difficulty.id)
