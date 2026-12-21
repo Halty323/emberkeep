@@ -940,6 +940,9 @@ local function buildFloor(run)
 		run.residue = nil
 	end
 	local plan = if run.mode.practice then FloorGen.yard(run.seed) else FloorGen.generate(run.seed, run.floorNumber)
+	-- How far up the tower the foes think they are. A raid's wings are
+	-- harder than the floors of the same number.
+	run.depth = run.floorNumber
 	run.world = WorldBuilder.build(plan, Config.FLOOR_ORIGIN, Workspace, run.rules.dead)
 	run.floorIds = run.floorIds or {}
 	if not table.find(run.floorIds, plan.floorId) then

@@ -84,7 +84,7 @@ local function levelOf(data: Progression.Profile): number
 end
 
 local function context(data: Progression.Profile): Quests.Context
-	return { heatUnlocked = data.heatUnlocked }
+	return { heatUnlocked = data.heatUnlocked, level = levelOf(data) }
 end
 
 -- Banners wait until the player has looked around, then come one by one

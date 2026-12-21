@@ -194,7 +194,7 @@ end
 -- Numbers ----------------------------------------------------------------
 
 local function healthFor(run, def, kind: string): number
-	local depth = run.floorNumber
+	local depth = run.depth
 	local party = math.max(1, #run.climbersList)
 	local partyScale = 1 + Config.PARTY_FOE_HEALTH * (party - 1)
 	local relics = 0
@@ -216,7 +216,7 @@ end
 
 -- How fast its clock runs: a Lampwright's light, a restless floor, depth.
 function Foes.tempo(run, foe): number
-	local t = 1.0 + 0.03 * (run.floorNumber - 1)
+	local t = 1.0 + 0.03 * (run.depth - 1)
 	if foe.auraHaste > os.clock() then
 		t *= 1.35
 	end
@@ -253,7 +253,7 @@ function Foes.spawn(run, kind: string, room, position: Vector3, opts)
 		scale = 1,
 		hp = hp,
 		maxHp = hp,
-		speed = def.speed * S * (1 + Config.FOE_FLOOR_SPEED * (run.floorNumber - 1)) * (if restless then 1.15 else 1),
+		speed = def.speed * S * (1 + Config.FOE_FLOOR_SPEED * (run.depth - 1)) * (if restless then 1.15 else 1),
 		alive = true,
 		targetable = true,
 		contact = def.contact,
@@ -1212,7 +1212,7 @@ function Foes.rosterFor(run): { { kind: string, weight: number, cap: number } }
 end
 
 function Foes.eliteChance(run): number
-	local depth = math.clamp(run.floorNumber, 1, #FoeKinds.ELITE_CHANCE)
+	local depth = math.clamp(run.depth, 1, #FoeKinds.ELITE_CHANCE)
 	local chance = FoeKinds.ELITE_CHANCE[depth] + (if depth == 1 then 0.04 else 0.07)
 	if run.world.plan.twist == "gilded" then
 		chance += 0.2
@@ -1275,7 +1275,7 @@ end
 
 function Foes.encounterCount(run, room): number
 	local cells = #room.plan.cells
-	local depth = run.floorNumber
+	local depth = run.depth
 	local base = math.floor((3 + math.min(depth, 4) + math.min(math.floor(room.plan.depth / 3), 2)) * (1 + 0.45 * (cells - 1)) + 0.5)
 	local count = math.clamp(math.floor(base * 0.75 + 0.5), 3, 12)
 	count = math.clamp(count + (if depth <= 2 then 1 else 2), 4, 16)

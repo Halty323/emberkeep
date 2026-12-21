@@ -246,7 +246,7 @@ function Altar.start(run, climber)
 end
 
 local function waveSize(run): number
-	return 3 + run.floorNumber // 2
+	return 3 + run.depth // 2
 end
 
 -- Raises a trial's foes around its challenger.
@@ -275,14 +275,14 @@ local function raise(run, climber, op: string)
 		local pick = if #roster > 0 then roster[rng:int(1, #roster)].kind else "brute"
 		local foe = run.Foes.spawn(run, pick, trial.room, around(4.5, 6.5), nil)
 		run.Foes.makeElite(run, foe, ({ "gilded", "volatile", "warded" })[rng:int(1, 3)], nil)
-		foe.maxHp *= 2.6 + 0.3 * run.floorNumber
+		foe.maxHp *= 2.6 + 0.3 * run.depth
 		foe.hp = foe.maxHp
 		run.Spells.fx(run, { t = "burst", p = foe.position + Vector3.new(0, 2, 0), c = Death.COLOR, n = 16 })
 		table.insert(trial.foes, foe)
 		trial.pending = true
 		return
 	end
-	local count = if op == "wave" then waveSize(run) else 2 + run.floorNumber // 2
+	local count = if op == "wave" then waveSize(run) else 2 + run.depth // 2
 	for _, entry in run.Foes.compose(roster, run.Foes.eliteChance(run), count, rng) do
 		local foe = run.Foes.spawn(run, entry.kind, trial.room, around(3.5, 6.5), nil)
 		if entry.elite ~= "" and entry.elite ~= "twinned" and entry.elite ~= "twinned-mate" then

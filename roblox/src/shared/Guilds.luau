@@ -45,6 +45,7 @@ export type Guild = {
 	weekXp: number,
 	contract: Contract?,
 	past: Contract?, -- last week's, until everyone has been paid
+	raidAt: number?, -- the guild's next raid night
 }
 
 local Guilds = {}
@@ -473,6 +474,37 @@ function Guilds.setMotd(g: Guild, by: number, text: string): (boolean, string?)
 	return true, nil
 end
 
+-- Raid nights: an hour the leader or an officer sets for the guild's raid.
+-- Everyone in the guild is told an hour before, just before and when it
+-- begins.
+Guilds.RAID_AHEAD = 7 * 86400
+Guilds.RAID_OPEN = 3600 -- how long after its hour a raid night lasts
+
+-- Sets the hour, or calls the raid night off with nil.
+function Guilds.setRaid(g: Guild, by: number, at: number?, now: number): (boolean, string?)
+	if not helps(g, by) then
+		return false, "Only the leader and officers set the raid night."
+	end
+	if at and (at ~= at or at < now or at > now + Guilds.RAID_AHEAD) then
+		return false, "Choose a time within the next seven days."
+	end
+	g.raidAt = if at then math.floor(at) else nil
+	return true, nil
+end
+
+-- Which notice a raid night calls for now, if any: "hour", "soon" (ten
+-- minutes) or "now".
+function Guilds.raidNotice(at: number?, now: number): string?
+	if not at then
+		return nil
+	end
+	local left = at - now
+	if left > 3600 or left < -Guilds.RAID_OPEN then
+		return nil
+	end
+	return if left > 600 then "hour" elseif left > 0 then "soon" else "now"
+end
+
 function Guilds.setEmblem(g: Guild, by: number, emblem: any): (boolean, string?)
 	if not leads(g, by) then
 		return false, "Only the leader chooses the banner."
@@ -617,6 +649,7 @@ function Guilds.clean(raw: any): Guild?
 	raw.invites = if type(raw.invites) == "table" then raw.invites else {}
 	raw.motd = if type(raw.motd) == "string" then raw.motd else ""
 	raw.emblem = cleanEmblem(raw.emblem)
+	raw.raidAt = if type(raw.raidAt) == "number" and raw.raidAt == raw.raidAt then raw.raidAt else nil
 	raw.contract = cleanContract(raw.contract)
 	raw.past = cleanContract(raw.past)
 	local g = raw :: Guild

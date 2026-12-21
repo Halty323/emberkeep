@@ -563,7 +563,7 @@ function Decor.dressStair(column: BasePart)
 	ring.CanTouch = false
 	ring.Shape = Enum.PartType.Cylinder
 	ring.Size = Vector3.new(0.2, 10, 10)
-	local base = column.Position - Vector3.new(0, column.Size.X / 2, 0)
+	local base = column.CFrame.Position - Vector3.new(0, column.Size.X / 2, 0)
 	ring.CFrame = CFrame.new(base + Vector3.new(0, 0.1, 0)) * CFrame.Angles(0, 0, math.rad(90))
 	ring.Material = Enum.Material.Neon
 	ring.Color = Color3.fromHex("ffd9a0")

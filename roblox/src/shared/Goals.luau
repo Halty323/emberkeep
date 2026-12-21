@@ -7,6 +7,7 @@
 -- only chooses, so the choice can be tested.
 
 local Progression = require(script.Parent.Progression)
+local Raids = require(script.Parent.Raids)
 
 export type QuestFact = { text: string, progress: number, need: number, weekly: boolean }
 
@@ -19,6 +20,7 @@ export type Facts = {
 	quests: { QuestFact },
 	journey: { text: string, hint: string }?,
 	tiers: number?, -- Lantern Pass tiers waiting to be collected
+	raid: { wings: number, marks: number }?, -- raid wings left this week, once raids are open
 }
 
 export type Goal = { kind: string, title: string, line: string }
@@ -32,6 +34,7 @@ Goals.COLORS = {
 	level = Color3.fromHex("f1cc8a"),
 	journey = Color3.fromHex("9fd3ff"),
 	season = Color3.fromHex("9fc8ff"),
+	raid = Raids.COLOR,
 }
 
 -- How close a quest is to done, 0 to 1, with dailies a little ahead of
@@ -98,6 +101,13 @@ function Goals.next(f: Facts): Goal
 	end
 	if f.journey then
 		return { kind = "journey", title = `Journey: {f.journey.text}`, line = f.journey.hint }
+	end
+	if f.raid and f.raid.wings > 0 and f.raid.marks > 0 then
+		return {
+			kind = "raid",
+			title = `{f.raid.wings} raid wing{if f.raid.wings == 1 then "" else "s"} left this week`,
+			line = `{Raids.NAME} still holds {f.raid.marks} Marks for you. The Raid Portal is in the Hearth.`,
+		}
 	end
 	if best then
 		return {

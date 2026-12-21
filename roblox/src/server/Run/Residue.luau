@@ -284,10 +284,15 @@ function Residue:ignite(at: Vector3, radius: number, tame: boolean?)
 	if boiled and not self:cloudAt(at) then
 		self:addCloud(at, math.max(1.2 * S, radius * 1.4), "steam")
 	end
-	for i = #self.clouds, 1, -1 do
-		local cloud = self.clouds[i]
-		if cloud.kind == "spores" and Vector3.new(cloud.at.X - at.X, 0, cloud.at.Z - at.Z).Magnitude < cloud.radius + radius * 0.5 then
-			self:explodeCloud(i, tame)
+	-- One bursting cloud can set off the next, so each is looked up again.
+	for _, cloud in table.clone(self.clouds) do
+		local index = table.find(self.clouds, cloud)
+		if
+			index
+			and cloud.kind == "spores"
+			and Vector3.new(cloud.at.X - at.X, 0, cloud.at.Z - at.Z).Magnitude < cloud.radius + radius * 0.5
+		then
+			self:explodeCloud(index, tame)
 		end
 	end
 end
@@ -536,8 +541,11 @@ function Residue:step(dt: number)
 			self:setTile(tile.ix, tile.iz, if tile.kind == "ice" then tile.under else "")
 		end
 	end
-	for i = #self.clouds, 1, -1 do
-		local cloud = self.clouds[i]
+	for _, cloud in table.clone(self.clouds) do
+		local i = table.find(self.clouds, cloud)
+		if not i then
+			continue -- another cloud's burst took it
+		end
 		cloud.age += dt
 		if cloud.age >= cloud.life then
 			self:removeCloud(i)

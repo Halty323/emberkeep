@@ -32,7 +32,7 @@ export type Floor = {
 	epigraph: string,
 	arrival: { string },
 	lore: string,
-	boss: { kind: string, name: string, intro: { string } },
+	boss: { kind: string, name: string, intro: { string }, defeated: string? },
 	roster: { RosterEntry },
 	hazard: string, -- "", water, wax, frost, vents, pendulums
 	excludeTwists: { string },
@@ -411,9 +411,144 @@ Floors.list = {
 	},
 } :: { Floor }
 
+-- The Hollow Crown's three wings (Shared/Raids). They are kept apart from
+-- the list above, so a climb, the journal and the masteries never count them.
+Floors.raids = {
+	{
+		id = "raid_gate",
+		name = "The Divided Gate",
+		band = "raid",
+		epigraph = "Two wardens were set to watch one door. They have never agreed which side of it they are on.",
+		arrival = { "The Divided Gate", "Split up. Keep together." },
+		lore = "Above the Last Hearth there is a door the keepers built and never spoke of. They gave it two wardens, one for the morning and one for the night, and bound their lives into one thread so that neither could be bribed alone.",
+		boss = {
+			kind = "dawn",
+			name = "DAWN AND DUSK",
+			intro = { "Dawn and Dusk share one life", "Fight both at once. The one that falls behind can't be hurt." },
+			defeated = "The gate stands open.",
+		},
+		roster = roster({
+			{ "mote", 1.2, 9 },
+			{ "charger", 1.6, 9 },
+			{ "brute", 1.4, 3 },
+			{ "clinker", 1.2, 3 },
+			{ "lampwright", 0.8, 1 },
+			{ "scrivener", 1.0, 2 },
+			{ "splitter", 1.2, 9 },
+		}),
+		hazard = "",
+		excludeTwists = {},
+		deadLanterns = 0.35,
+		look = {
+			floor = floorColors({ "4e4a5a", "4a4656", "534e5e", "464252", "575166" }),
+			wall = lift("4c4860", 0.12),
+			cap = lift("a08a58", 0.1),
+			base = lift("26222e", 0.08),
+			motes = hex("ffd59a"),
+			lamp = hex("ffcf8a"),
+			ambient = hex("5a566e"),
+			fog = hex("1c1a26"),
+			floorMaterial = Enum.Material.Slate,
+			wallMaterial = Enum.Material.Marble,
+			ceiling = hex("2c2838"),
+			ceilingMaterial = Enum.Material.Slate,
+			beam = hex("8a7444"),
+			candles = 0.8,
+		},
+	},
+	{
+		id = "raid_nave",
+		name = "The Unlit Nave",
+		band = "raid",
+		epigraph = "They still sing for the light. It stopped listening long ago.",
+		arrival = { "The Unlit Nave", "Four lanterns, one breath." },
+		lore = "The keepers' choir sang to the first flame every evening so that it would not feel alone. When the last keeper put the lanterns out, the choir went on singing in the dark, and in time there was nothing left of it but the song.",
+		boss = {
+			kind = "choir",
+			name = "THE LANTERN CHOIR",
+			intro = { "The Lantern Choir sings in the dark", "Light all four lanterns together. While they burn, it can be hurt." },
+			defeated = "The song ends. The way to the throne is lit.",
+		},
+		roster = roster({
+			{ "mote", 1.0, 9 },
+			{ "spitter", 1.2, 9 },
+			{ "mourner", 1.6, 3 },
+			{ "snuffer", 1.2, 2 },
+			{ "tallow", 1.1, 2 },
+			{ "pages", 1.2, 2 },
+			{ "scrivener", 1.1, 2 },
+			{ "chime", 0.8, 1 },
+		}),
+		hazard = "",
+		excludeTwists = {},
+		deadLanterns = 0.7,
+		look = {
+			floor = floorColors({ "2e3146", "2b2e42", "32354b", "292c3e", "363a52" }),
+			wall = lift("33374e", 0.12),
+			cap = lift("5a6080", 0.08),
+			base = lift("171926", 0.08),
+			motes = hex("a8b8ff"),
+			lamp = hex("ffe0a8"),
+			ambient = hex("464c68"),
+			fog = hex("10121e"),
+			floorMaterial = Enum.Material.Marble,
+			wallMaterial = Enum.Material.Cobblestone,
+			ceiling = hex("1c1e2e"),
+			ceilingMaterial = Enum.Material.Slate,
+			beam = hex("3c4058"),
+			candles = 1.4,
+		},
+	},
+	{
+		id = "raid_throne",
+		name = "The Empty Throne",
+		band = "raid",
+		epigraph = "Nobody has sat here for a hundred years. The crown never noticed.",
+		arrival = { "The Empty Throne", "It has never needed a head." },
+		lore = "The last keeper died on the throne and the crown went on ruling. It took the warmth from everyone who came to serve it, then from the lanterns, then from the stones of the floor. It is still hungry, and it is still giving orders.",
+		boss = {
+			kind = "hollow_crown",
+			name = "THE HOLLOW CROWN",
+			intro = { "The Hollow Crown wears nobody", "Its shield breaks when two climbers' elements react on it." },
+			defeated = "It rolls across the floor, and is only a crown.",
+		},
+		roster = roster({
+			{ "mote", 0.8, 9 },
+			{ "spitter", 1.0, 9 },
+			{ "brute", 1.4, 3 },
+			{ "prism", 1.1, 2 },
+			{ "mourner", 1.1, 2 },
+			{ "cog", 1.2, 3 },
+			{ "cinderling", 1.4, 4 },
+			{ "lampwright", 1.0, 2 },
+		}),
+		hazard = "",
+		excludeTwists = {},
+		deadLanterns = 0.45,
+		look = {
+			floor = floorColors({ "5e564c", "585047", "635b50", "524b42", "695f52" }),
+			wall = lift("5a5048", 0.14),
+			cap = lift("c0a050", 0.08),
+			base = lift("2e2822", 0.08),
+			motes = hex("e8d8ff"),
+			lamp = hex("ffd890"),
+			ambient = hex("665e70"),
+			fog = hex("231c26"),
+			floorMaterial = Enum.Material.Marble,
+			wallMaterial = Enum.Material.Marble,
+			ceiling = hex("38302c"),
+			ceilingMaterial = Enum.Material.WoodPlanks,
+			beam = hex("9a7c3c"),
+			candles = 1.6,
+		},
+	},
+} :: { Floor }
+
 Floors.byId = {} :: { [string]: Floor }
-for _, floor in Floors.list do
-	Floors.byId[floor.id] = floor
+for _, list in { Floors.list, Floors.raids } do
+	for _, floor in list do
+		Floors.byId[floor.id] = floor
+	end
 end
 
 Floors.BANDS = { "first", "middle", "middle", "middle", "summit" }

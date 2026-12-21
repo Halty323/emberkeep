@@ -27,6 +27,9 @@ Leagues.PRIZES = {
 		top10 = { cosmetic = "nameplate_gauntlet", embers = 150 },
 		top1 = { cosmetic = "nameplate_crown", embers = 250 },
 	},
+	raid = {
+		top10 = { cosmetic = "nameplate_throne", embers = 250 },
+	},
 } :: { [string]: { [string]: Prize } }
 
 Leagues.byId = {} :: { [string]: League }

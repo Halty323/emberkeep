@@ -10,6 +10,9 @@
 --   daily: today's tower, the same for everyone, at no heat.
 --   gauntlet: this week's tower with three twists, the same for everyone,
 --          at no heat. Your best climb counts (Shared/Gauntlet).
+--   raid, raid_heroic, raid_mythic: the Hollow Crown (Shared/Raids), three
+--          floors for two to four climbers. Each floor, a wing, pays and
+--          saves on its own.
 --   yard:  the Training Yard, one room of dummies for trying a build. It
 --          pays nothing and counts for nothing; leave by the gate.
 --
@@ -21,6 +24,7 @@
 -- free retry.
 
 local Gauntlet = require(script.Parent.Gauntlet)
+local Raids = require(script.Parent.Raids)
 local Twists = require(script.Parent.Twists)
 
 local Climbs = {}
@@ -39,6 +43,8 @@ export type Mode = {
 	level: number?, -- the account level that opens it
 	practice: boolean?, -- the yard: no rewards, quests, saves or results
 	queue: number?, -- seconds a pad waits for more players
+	raid: string?, -- the raid difficulty (Raids.byId)
+	minParty: number?, -- the fewest climbers it takes
 }
 
 Climbs.MODES = {
@@ -105,6 +111,23 @@ Climbs.MODES = {
 	},
 } :: { [string]: Mode }
 
+for _, d in Raids.list do
+	Climbs.MODES[d.mode] = {
+		id = d.mode,
+		name = if d.id == "normal" then Raids.NAME else `{Raids.NAME} · {d.name}`,
+		floors = Raids.WINGS,
+		completeXp = 120, -- for each wing
+		countsAsWin = false,
+		heat = false, -- its heat is fixed, not chosen
+		resumable = false,
+		color = d.color,
+		line = d.line,
+		level = d.level,
+		raid = d.id,
+		minParty = Raids.MIN_PARTY,
+	}
+end
+
 function Climbs.mode(id: string?): Mode
 	return Climbs.MODES[id or ""] or Climbs.MODES.climb
 end
@@ -121,7 +144,8 @@ Climbs.GENTLE_CROWD = 0.7
 -- A party climbs gently only if every member is still new, never at heat
 -- and never on a tower with a leaderboard.
 function Climbs.gentle(runs: { number }, mode: string, heat: number): boolean
-	if Climbs.mode(mode).seeded or heat > 0 or #runs == 0 then
+	local m = Climbs.mode(mode)
+	if m.seeded or m.raid or heat > 0 or #runs == 0 then
 		return false
 	end
 	for _, n in runs do

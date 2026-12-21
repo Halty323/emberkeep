@@ -17,8 +17,9 @@
 --
 -- Where it comes from is `source`: the Ember Calendar, the Journey, the
 -- welcome-back gift, a level (every 10 levels), the Ember shop, the
--- Wandering Pedlar, the Valor shop, which takes Marks, a season's Lantern
--- Pass, a holiday's shop, or the top of a leaderboard. Free rewards that
+-- Wandering Pedlar, the Valor shop, which takes Marks (some of its shelf
+-- only from those who have cleared a raid), a season's Lantern Pass, a
+-- holiday's shop, or the top of a leaderboard. Free rewards that
 -- land on something already owned turn into Embers. Nothing random is ever
 -- sold.
 
@@ -35,7 +36,10 @@ export type Cosmetic = {
 	marks: number?, -- Marks, for the Valor shop
 	from: string?, -- the season or holiday it belongs to
 	at: string?, -- where on the Lantern Pass
+	raid: string?, -- the raid difficulty to clear before it can be bought
 }
+
+local Raids = require(script.Parent.Raids)
 
 local Cosmetics = {}
 
@@ -84,6 +88,11 @@ end
 
 local function forMarks(marks: number, c: Cosmetic): Cosmetic
 	c.marks = marks
+	return c
+end
+
+local function forRaiders(difficulty: string, c: Cosmetic): Cosmetic
+	c.raid = difficulty
 	return c
 end
 
@@ -446,6 +455,96 @@ Cosmetics.list = {
 		})
 	),
 
+	-- The raiders' shelf.
+	forRaiders(
+		"normal",
+		forMarks(
+			90,
+			item("title_crownbreaker", "Crownbreaker", "title", "epic", "valor", "It gave you an order. You declined.", {
+				color = "e8c8ff",
+			})
+		)
+	),
+	forRaiders(
+		"normal",
+		forMarks(
+			140,
+			item("trail_daydusk", "Dawn and Dusk Trail", "trail", "epic", "valor", "Morning on one side, night on the other.", {
+				a = "ffc070",
+				b = "5a48b0",
+				width = 2.2,
+				sparks = true,
+			})
+		)
+	),
+	forRaiders(
+		"normal",
+		forMarks(
+			170,
+			item("lantern_gate", "Gatekeeper's Lantern", "lantern", "epic", "valor", "Half its glass is gold and half is violet.", {
+				frame = "8a7444",
+				glass = "cdb6ef",
+				flame = "ffc070",
+				shape = "box",
+			})
+		)
+	),
+	forRaiders(
+		"normal",
+		forMarks(
+			200,
+			item("familiar_echo", "Last Chorister", "familiar", "epic", "valor", "It hums along, a little behind the tune.", {
+				body = "b8b0d8",
+				glow = "fff0c8",
+				shape = "wisp",
+			})
+		)
+	),
+	forRaiders(
+		"heroic",
+		forMarks(
+			230,
+			item("lantern_choir", "Choir Lantern", "lantern", "legendary", "valor", "Four small flames that only burn together.", {
+				frame = "3c4058",
+				glass = "a8b8ff",
+				flame = "fff4d8",
+				shape = "orb",
+			})
+		)
+	),
+	forRaiders(
+		"heroic",
+		forMarks(
+			260,
+			item("familiar_courtier", "Loyal Courtier", "familiar", "legendary", "valor", "It has decided that you are in charge now.", {
+				body = "d8d0c0",
+				glow = "ffd35a",
+				shape = "golem",
+			})
+		)
+	),
+	forRaiders(
+		"mythic",
+		forMarks(
+			300,
+			item("title_unruled", "Nobody's Subject", "title", "legendary", "valor", "For those who took the throne room apart.", {
+				color = "ff9aa8",
+			})
+		)
+	),
+	forRaiders(
+		"mythic",
+		forMarks(
+			360,
+			item("lantern_crown", "Crown Lantern", "lantern", "legendary", "valor", "What is left of the crown makes a good lamp.", {
+				frame = "ffd35a",
+				glass = "e8dcc0",
+				flame = "cdb6ef",
+				shape = "round",
+			})
+		)
+	),
+
 	-- Season 1, The Long Night: the Lantern Pass's free track.
 	fromSeason(
 		"The Long Night",
@@ -649,6 +748,11 @@ Cosmetics.list = {
 		edge = "ffd35a",
 		glow = "ff5a3a",
 	}),
+	item("nameplate_throne", "Throne Plate", "nameplate", "legendary", "raid", "Cut from the back of the empty throne.", {
+		text = "fff4e0",
+		edge = "cdb6ef",
+		glow = "7a5ac8",
+	}),
 } :: { Cosmetic }
 
 Cosmetics.byId = {} :: { [string]: Cosmetic }
@@ -677,7 +781,8 @@ function Cosmetics.howToGet(c: Cosmetic): string
 	elseif c.source == "pedlar" then
 		return `Only the Wandering Pedlar sells it, for {c.price or 0} Embers. The Pedlar comes at half past each hour.`
 	elseif c.source == "valor" then
-		return `In the Valor shop, for {c.marks or 0} Marks. Your guild's weekly contract pays Marks.`
+		local raid = Raids.byId[c.raid or ""]
+		return `In the Valor shop, for {c.marks or 0} Marks{if raid then `, once you have cleared {Raids.NAME} on {raid.name}` else ""}. Raids and your guild's weekly contract pay Marks.`
 	elseif c.source == "season" then
 		return `On the free Lantern Pass in the season of {c.from or ""}: {c.at or ""}.`
 	elseif c.source == "holiday" then
@@ -686,6 +791,9 @@ function Cosmetics.howToGet(c: Cosmetic): string
 		return "Finish a day's climb in the top tenth of your league."
 	elseif c.source == "gauntlet" then
 		return `Finish a week's Gauntlet in the top {if c.rarity == "legendary" then "hundredth" else "tenth"} of your league.`
+	end
+	if c.source == "raid" then
+		return `Clear the week's Mythic wings of {Raids.NAME} faster than nine in ten of your league.`
 	end
 	return "Coming soon."
 end
