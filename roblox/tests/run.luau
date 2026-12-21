@@ -1391,6 +1391,147 @@ test("The Training Yard: practice only, one hall of dummies", function()
 	end
 end)
 
+-- Parties ------------------------------------------------------------------------
+
+local Parties = load("Parties")
+
+test("Party codes: short, unambiguous, and read back from a Roblox invite", function()
+	local n = 0
+	local code = Parties.newCode(function(lo, hi)
+		n += 7
+		return lo + n % (hi - lo + 1)
+	end)
+	equal(#code, Parties.CODE_LENGTH, "the length")
+	equal(Parties.cleanCode(string.lower(code)), code, "case does not matter")
+	equal(Parties.cleanCode("O0I1LL"), nil, "letters that look alike are never used")
+	equal(Parties.cleanCode(nil), nil, "nothing is not a code")
+	local data = Parties.launchData(code)
+	check(#data <= 200, "fits a Roblox invite")
+	equal(Parties.fromLaunchData(data), code, "comes back out")
+	equal(Parties.fromLaunchData("something else"), nil, "other launch data is ignored")
+end)
+
+test("Parties: join, fill up, pass the lead, and never two at once", function()
+	local book = Parties.book()
+	local party = Parties.create(book, 1, "AAAAAA")
+	equal(party.leader, 1, "who starts it leads it")
+	for id = 2, 4 do
+		check(Parties.join(book, id, "AAAAAA") ~= nil, "joins")
+	end
+	local none, why = Parties.join(book, 5, "AAAAAA")
+	check(none == nil and why ~= nil, "four at most")
+	local gone, whyGone = Parties.join(book, 5, "ZZZZZZ")
+	check(gone == nil and whyGone ~= nil, "a party that is gone says so")
+	Parties.leave(book, 1)
+	equal(party.leader, 2, "the lead passes to who joined next")
+	equal(Parties.of(book, 1), nil, "and the leaver is free")
+	Parties.create(book, 9, "BBBBBB")
+	Parties.join(book, 3, "BBBBBB")
+	equal(#party.members, 2, "joining another party leaves the first")
+	equal(Parties.of(book, 3).code, "BBBBBB", "and belongs to the new one")
+	Parties.leave(book, 2)
+	Parties.leave(book, 4)
+	equal(book.parties.AAAAAA, nil, "an empty party is forgotten")
+end)
+
+test("Parties: returning climbers find the same party again", function()
+	local book = Parties.book()
+	local party = Parties.arrive(book, 1, "AAAAAA")
+	equal(party.leader, 1, "the first one back opens it")
+	equal(Parties.arrive(book, 2, "AAAAAA"), party, "the next one joins it")
+	equal(#party.members, 2, "together again")
+end)
+
+test("Parties: only the leader removes, and a removed player needs a new invite", function()
+	local book = Parties.book()
+	local party = Parties.create(book, 1, "AAAAAA")
+	Parties.join(book, 2, "AAAAAA")
+	Parties.join(book, 3, "AAAAAA")
+	check(not Parties.remove(book, 2, 3), "a member cannot")
+	check(not Parties.remove(book, 1, 1), "nor the leader themselves")
+	check(Parties.remove(book, 1, 3), "the leader can")
+	equal(Parties.join(book, 3, "AAAAAA"), nil, "the old code no longer lets them in")
+	Parties.invited(party, 3)
+	check(Parties.join(book, 3, "AAAAAA") ~= nil, "a new invite does")
+	check(not Parties.promote(book, 2, 3), "a member cannot hand the lead on")
+	check(Parties.promote(book, 1, 3) and party.leader == 3, "the leader can")
+end)
+
+test("The ready check: everyone, in time, or not at all", function()
+	local book = Parties.book()
+	local party = Parties.create(book, 1, "AAAAAA")
+	Parties.join(book, 2, "AAAAAA")
+	check(not Parties.allReady(party), "no check, not ready")
+	Parties.startCheck(party, 100)
+	check(party.ready[1], "whoever starts it is ready")
+	check(not Parties.allReady(party), "the other is not yet")
+	check(not Parties.expired(party, 100 + Parties.READY_SECONDS - 1), "there is time")
+	check(Parties.expired(party, 100 + Parties.READY_SECONDS), "but not forever")
+	Parties.setReady(party, 2, true)
+	check(Parties.allReady(party), "all ready")
+	Parties.join(book, 3, "AAAAAA")
+	check(party.deadline == nil and not Parties.allReady(party), "a newcomer calls the check off")
+	Parties.startCheck(party, 200)
+	Parties.setMode(book, 1, "quick")
+	check(party.deadline == nil, "so does a change of climb")
+	check(not Parties.setMode(book, 2, "climb") and party.mode == "quick", "which only the leader makes")
+	check(not Parties.setMode(book, 1, "nonsense"), "and only to a real climb")
+end)
+
+test("A party's heat: the leader's choice, never past the least of them", function()
+	equal(Parties.heat("climb", 5, { 8, 3, 6 }), 3, "the lowest unlocked caps it")
+	equal(Parties.heat("climb", 2, { 8, 3 }), 2, "the leader's own choice")
+	equal(Parties.heat("quick", 5, { 8, 8 }), 0, "a Quick Climb has none")
+	check(Parties.blocked("daily", { 9, 1 }) ~= nil, "the daily climb opens at level 3 for each")
+	equal(Parties.blocked("daily", { 9, 3 }), nil, "and then for all")
+	equal(Parties.blocked("climb", { 1, 1 }), nil, "a climb is open to anyone")
+end)
+
+test("Friend and Mentor bonuses", function()
+	equal(Parties.friendBonus(0), 0, "alone")
+	equal(Parties.friendBonus(2), 0.2, "a tenth each")
+	equal(Parties.friendBonus(5), 0.3, "three tenths at most")
+	check(Parties.mentor(40, { 10 }) and Parties.mentor(10, { 40 }), "thirty levels apart pays both")
+	check(not Parties.mentor(40, { 11, 45 }), "closer does not")
+	local base = { won = false, floorsCleared = 0, roomsCleared = 10, kills = 40, bossKilled = false, reactions = 0, crossReactions = 0 }
+	base.relights, base.newDiscoveries, base.seconds = 0, 0, 60
+	local alone = Progression.reward(table.clone(base))
+	local with = table.clone(base)
+	with.friends = 1
+	with.mentor = true
+	local both = Progression.reward(with)
+	equal(both.xp, math.floor(alone.xp * 1.3 + 0.5), "a tenth and two tenths")
+	local sum = 0
+	for _, line in both.lines do
+		sum += line.xp
+	end
+	equal(sum, both.xp, "and the lines add up")
+end)
+
+test("Asking to join a climb: room, a floor left, and the party's word", function()
+	local climb = { mode = "climb", floor = 2, last = 5, count = 2 }
+	check(Parties.canAsk(climb), "a climb with room")
+	local function with(key, value)
+		local c = table.clone(climb)
+		c[key] = value
+		return Parties.canAsk(c)
+	end
+	check(not with("count", 4), "a full one is closed")
+	check(not with("floor", 5), "so is the last floor")
+	check(not with("mode", "daily"), "and the daily climb")
+	check(not with("mode", "yard"), "and the Training Yard")
+	equal(Parties.vote(1, 0, 1, false), true, "alone, a yes is enough")
+	equal(Parties.vote(1, 0, 2, false), nil, "of two, one yes waits for the other")
+	equal(Parties.vote(1, 0, 2, true), true, "until the time is up")
+	equal(Parties.vote(1, 1, 2, false), false, "a split party says no")
+	equal(Parties.vote(2, 0, 3, false), true, "two of three is enough")
+	equal(Parties.vote(0, 0, 3, true), false, "silence is a no")
+	local Climbs = load("Climbs")
+	check(Climbs.countsFrom(3, 5) and not Climbs.countsFrom(4, 5), "a win counts from the middle floor or lower")
+	equal(Climbs.catchUp(1), 0, "nothing to catch up on at the start")
+	equal(Climbs.catchUp(3), 4, "two relics for each floor missed")
+end)
+
 -- Report -------------------------------------------------------------------------
 
 print(`{passed} passed, {failed} failed`)

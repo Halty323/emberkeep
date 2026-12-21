@@ -4,6 +4,7 @@
 --   crosshair is on, for the whole party, for five seconds.
 --   Quick chat: T, gamepad d-pad left, or the CHAT ring on touch opens a row
 --   of lines; 1 to 8 (or a tap) says one over your head and in the feed.
+--   The feed also shows the relics and bargains your teammates take.
 
 local ContextActionService = game:GetService("ContextActionService")
 local Debris = game:GetService("Debris")
@@ -121,7 +122,7 @@ end
 
 local function addFeed(name: string, text: string, color: Color3)
 	feedOrder += 1
-	local line = Ui.text(feed, `<b>{name}:</b> {text}`, 16, color, {
+	local line = Ui.text(feed, `<b>{name}</b> {text}`, 16, color, {
 		RichText = true,
 		LayoutOrder = feedOrder,
 		TextStrokeTransparency = 0.4,
@@ -188,7 +189,7 @@ local function showSay(message)
 	if not phrase then
 		return
 	end
-	addFeed(message.name, phrase.text, phrase.color)
+	addFeed(`{message.name}:`, phrase.text, phrase.color)
 	local speaker = Players:GetPlayerByUserId(message.from)
 	local head = speaker and speaker.Character and speaker.Character:FindFirstChild("Head")
 	if head then
@@ -268,6 +269,9 @@ function CalloutsClient.start()
 			showPing(message)
 		elseif message.op == "say" then
 			showSay(message)
+		elseif message.op == "feed" then
+			-- What a teammate took, or agreed to with Death.
+			addFeed(message.name, message.text, message.color or C.text)
 		end
 	end)
 	local function bind(name: string, fn: () -> (), ...: Enum.KeyCode)

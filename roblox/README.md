@@ -20,6 +20,7 @@ What is in so far:
 - **The 8 held items,** found in chests: Pocket Hearth, Gale Bell, Ember Flask, Winter Globe, Copper Kettle, Moth Jar, Miner's Lantern and Bell Jar.
 - **Death's bargain.** Take a dark relic, a dark-forged spellbook or a precious relic, and pay with a curse or face one of five trials.
 - **Results.** A results screen shows XP, Embers, level-ups and unlocks.
+- **Parties and friends.** Party up from anywhere in the Hearth, invite Roblox friends, join a friend's climb on its next floor, or find company on the Quick Join board.
 - **Third-person camera.** It sits over your shoulder, and **V** switches to first person.
 
 ## Playtest on Fedora (Vinegar)
@@ -217,6 +218,31 @@ publishing.
   the shelf gives three relics to try as often as you like; the gate takes
   you back. Nothing there pays, saves or counts for quests.
 
+### Parties and friends
+
+Start a local server with two players (Test > Clients and Servers). Test
+players have no friends list, so `Config.STUDIO_FRIENDS` counts them all as
+friends.
+
+- **Party up.** The strip at the top centre opens the Friends screen. Invite
+  the other player: a card with Y and N (or a tap) should appear for them, and
+  the strip should show you both.
+- **Ready check.** The leader picks the climb and heat and presses Start. The
+  other player's card asks if they are ready; the climb starts when everyone is,
+  with nobody on a pad. "Wait" calls it off and says who asked.
+- **Joining a climb.** Let one player start alone. The other opens Friends,
+  finds them under "In this Hearth" and presses Ask to join. After a yes, they
+  should arrive when the climber takes the next stair, with two relics for each
+  floor missed.
+- **The feed.** In a climb together, a relic or a bargain one player takes
+  shows on the left of the other's screen.
+- **Results.** Climbing with a friend adds a line of +10% XP each (30% at most),
+  and a party that spans 30 levels a Mentor line of +20%.
+
+These need the published game and a friend: invites between servers, the Friends
+tab, Quick Join, Roblox invites, Roblox parties, and coming back to the same
+Hearth. `tests/servers.luau` checks how they work between servers.
+
 ## Publishing (real teleports)
 
 Teleports only work in a published game. You can publish with **File > Publish
@@ -268,6 +294,7 @@ These still need Creator Hub or Studio, because the API does not set them:
 - the maturity and compliance questionnaire, which is required before going public
 - the server size (Places > Configure Place). Parties are 1 to 4, and the lobby can hold more.
 - privacy (private, friends or public)
+- **private servers** (Private Hearths): turn them on and set a price to let players own one. Climbs started there return there, and its parties stay off the Quick Join board
 - *(optional)* **Enable Studio Access to API Services**, so that you can test saving in Studio
 
 Live servers can use DataStores and reserved-server teleports with no extra setting.
@@ -296,11 +323,14 @@ roblox/
     Tree                 the Ember Tree: 361 nodes, gates, Oaths, caps, paths, build codes
     Mastery, Journey     spellbook, floor, boss and journal masteries; first-session steps
     Climbs               climb modes (Climb, Quick Climb, Daily, Training Yard), the gentle start, saved climbs
+    Parties              party rules: codes, the leader, ready checks, bonuses, joining a climb
     Goals, Callouts      the results' Next goal card; ping kinds and quick chat lines
     Foes, Net            every foe's numbers, remote events
   src/server/            ServerScriptService.Server
     Main                 decides lobby or climb server
     Lobby, Teleport      queue pads, reserved servers
+    Social, Prompts      parties, invites and friends' places; questions answered with one tap
+    Links, Friends       what servers tell each other (MemoryStore, MessagingService); who is friends
     Hearth, Happenings   the courtyard and its stations; the Ember Shower and the Pedlar
     Satchel, Looks       wearing, outfits, buying, level gifts; lanterns, nameplates, trails on characters
     Profiles             DataStore save with session locking
@@ -310,21 +340,25 @@ roblox/
                          Residue (what lies on the floor), Hazards (pools, vents, blades),
                          Powers (relic powers), RelicPowers (the newer relics' powers),
                          TreePowers (the tree's named powers),
-                         Actives (held items, bombs), Altar (Death), Yard (the Training Yard)
+                         Actives (held items, bombs), Altar (Death), Yard (the Training Yard),
+                         Guests (friends joining a climb in progress)
     Run/Kinds/           how each foe behaves: Classic, Theme, Bosses, Yard (dummies)
   src/client/            StarterPlayerScripts.Client
     CameraController     over-the-shoulder camera, first-person toggle
     Controls, Hud, Menus, SpellFx, Pickups, Sounds, Ui
     MapView, Markers     the floor map, foe markers
-    Callouts             pings and quick chat in a climb
+    Callouts             pings and quick chat in a climb, and the feed of what teammates take
+    PartyHud             the party strip and the cards that ask you something
+    SocialState          your party, friends' places and open parties, as the server last said
     Wearables            everyone's familiars, drawn and moved on each client
     Happenings, YardHud  the Ember Shower's embers; the Training Yard's damage meter
     MenuBar, MetaState   the Hearth's menu bar and the quests-and-calendar state it reads
     Settings             saved settings, read by the camera, effects and sounds
     Panels/              Panel (the shared frame) and one screen each: Climb, Tree,
-                         Satchel, Quests, Events, Shop, More (Journal and Settings);
+                         Satchel, Quests, Events, Shop, Friends, More (Journal, Settings, Friends);
                          Swatch draws a cosmetic's picture
   tests/run.luau         unit tests for src/shared, run with Lune
+  tests/servers.luau     several pretend servers at once: parties, invites, joining climbs
 ```
 
 The server owns all of combat. It simulates projectiles and hits, and clients
@@ -337,6 +371,7 @@ Godot co-op mode.
 stylua --check src tests     # formatting
 selene src                   # lint
 lune run tests/run.luau      # unit tests: seeds, floors, books, relics, reactions, rewards
+lune run tests/servers.luau  # parties and friends across several servers
 rojo build -o Emberkeep.rbxl
 ```
 

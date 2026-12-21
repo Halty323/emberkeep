@@ -205,8 +205,10 @@ function Altar.seal(run, climber, key: string, index: number, price: string)
 	climber.summary.bargains = (climber.summary.bargains or 0) + 1
 	if price == "curse" then
 		Altar.addCurse(climber, offer.curse)
+		run.Director.feed(run, climber, `took Death's curse: {Death.curseName(offer.curse)}`, Color3.fromHex("cdb6ef"))
 		tell(climber, `{taken} · {Death.curseName(offer.curse)}`, `{Death.curseText(offer.curse)} For the rest of the climb.`)
 	else
+		run.Director.feed(run, climber, `faces a trial: {Death.trialName(offer.trial)}`, Color3.fromHex("cdb6ef"))
 		Altar.begin(run, climber, offer.trial, offer.curse, pending.room)
 	end
 end
