@@ -10,6 +10,7 @@ local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Format = require(Shared.Format)
 local Goals = require(Shared.Goals)
 local Net = require(Shared.Net)
+local Raids = require(Shared.Raids)
 local Relics = require(Shared.Relics)
 
 local Sounds = require(script.Parent.Sounds)
@@ -22,6 +23,9 @@ local chooseEvent = Net.event("Choose")
 
 local gui: ScreenGui
 local current: Frame? = nil
+-- A raider who left early reads the results after their raid has ended for
+-- them, so the end does not close those.
+local staysOpen = false
 
 function Menus.isOpen(): boolean
 	return current ~= nil
@@ -32,6 +36,7 @@ local function close()
 		current:Destroy()
 		current = nil
 	end
+	staysOpen = false
 end
 
 local function overlay(title: string): (Frame, Frame)
@@ -60,12 +65,12 @@ local function overlay(title: string): (Frame, Frame)
 	return shade, panel
 end
 
-local function card(parent: Instance, option, order: number, onPick: () -> ())
+local function card(parent: Instance, option, order: number, onPick: () -> (), narrow: boolean?)
 	local b = Instance.new("TextButton")
 	b.Text = ""
 	b.AutoButtonColor = true
 	b.BackgroundColor3 = Color3.fromHex("2a1f18")
-	b.Size = UDim2.fromOffset(200, 250)
+	b.Size = if narrow then UDim2.fromOffset(158, 290) else UDim2.fromOffset(200, 250)
 	b.LayoutOrder = order
 	Ui.corner(b, 12)
 	Ui.stroke(b, option.color or Ui.colors.panelEdge, 2)
@@ -81,9 +86,30 @@ local function card(parent: Instance, option, order: number, onPick: () -> ())
 		local kind = if option.kind ~= "projectile" then string.upper(option.kind) else string.upper(option.pattern)
 		Ui.text(b, `{kind} · {string.upper(option.element)}`, 13, Ui.colors.muted, { LayoutOrder = 2 })
 	end
-	local body = Ui.text(b, option.description, 16, Ui.colors.text, { TextWrapped = true, Size = UDim2.new(1, 0, 0, 120), LayoutOrder = 3 })
+	local body = Ui.text(
+		b,
+		option.description,
+		if narrow then 15 else 16,
+		Ui.colors.text,
+		{ TextWrapped = true, Size = UDim2.new(1, 0, 0, if narrow then 170 elseif option.held then 100 else 120), LayoutOrder = 3 }
+	)
 	body.Font = Ui.bodyFont
 	body.TextYAlignment = Enum.TextYAlignment.Top
+	-- In a raid: who has this book already, and whether it can still be taken.
+	if option.held then
+		Ui.text(
+			b,
+			`{option.held} {if string.find(option.held, ", ", 1, true) then "carry" else "carries"} it`,
+			14,
+			if option.full then Ui.colors.danger else Ui.colors.ward,
+			{ LayoutOrder = 5, TextTruncate = Enum.TextTruncate.AtEnd }
+		)
+	end
+	if option.full then
+		b.AutoButtonColor = false
+		b.BackgroundTransparency = 0.5
+		body.TextColor3 = Ui.colors.muted
+	end
 	if option.damage then
 		Ui.text(
 			b,
@@ -94,6 +120,9 @@ local function card(parent: Instance, option, order: number, onPick: () -> ())
 		)
 	end
 	b.Activated:Connect(function()
+		if option.full then
+			return
+		end
 		Sounds.play("click", 0.5, 1)
 		onPick()
 	end)
@@ -158,21 +187,29 @@ function Menus.offer(message)
 		return
 	end
 	local _, panel = overlay(message.title or "Choose")
-	local row = Ui.frame(panel, { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 250), LayoutOrder = 2 })
+	local many = #message.options > 4
+	local row = Ui.frame(panel, { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, if many then 290 else 250), LayoutOrder = 2 })
 	Ui.list(row, Enum.FillDirection.Horizontal, 12, Enum.HorizontalAlignment.Center)
 	for i, option in message.options do
 		card(row, option, i, function()
 			chooseEvent:FireServer({ kind = message.kind, key = message.key, index = i })
 			close()
-		end)
+		end, many)
 	end
-	if message.kind == "relic" then
+	-- The gate of a raid waits for every draft, so a draft is not put off.
+	local draft = string.sub(tostring(message.key), 1, 6) == "draft:"
+	if message.kind == "relic" and not draft then
 		local later = Ui.button(panel, "Decide later", Color3.fromHex("3a2a1e"), { LayoutOrder = 3 })
 		later.Activated:Connect(close)
 	else
 		local hint = Ui.text(
 			panel,
-			"Every seed writes four books. Which one fits your hands?",
+			message.line
+				or (
+					if draft
+						then "Everyone drafts their own. The gate opens when all are done."
+						else "Every seed writes four books. Which one fits your hands?"
+				),
 			16,
 			Ui.colors.muted,
 			{ TextXAlignment = Enum.TextXAlignment.Center, LayoutOrder = 3 }
@@ -303,21 +340,33 @@ end
 
 function Menus.results(message)
 	local quick = message.mode == "quick"
-	local title = if message.won and quick
-		then "Quick Climb complete"
+	local raid = Raids.ofMode(message.mode)
+	local wings = message.wings or {}
+	local title = if raid
+			and message.won
+			and not message.left
+		then "The crown is broken"
+		elseif raid then `{#wings} wing{if #wings == 1 then "" else "s"} cleared`
+		elseif message.won and quick then "Quick Climb complete"
 		elseif message.won then "You reached the light"
 		else "Your light went out"
 	local _, panel = overlay(title)
+	staysOpen = message.left == true
 	if message.won then
 		Sounds.play("victory", 0.6, 1)
 	end
 	local minutes = math.floor(message.seconds / 60)
 	local seconds = message.seconds % 60
 	local sub = `{message.floor} · {minutes}:{string.format("%02d", seconds)}`
-	if message.lastFloor then
+	if raid then
+		sub = `{message.modeName or Raids.NAME} · {minutes}:{string.format("%02d", seconds)}`
+		if #wings > 0 then
+			sub ..= ` · {table.concat(wings, ", ")}`
+		end
+	elseif message.lastFloor then
 		sub ..= ` · floor {message.floorNumber} of {message.lastFloor}`
 	end
-	if not message.won and message.cause then
+	if not message.won and message.cause and not raid then
 		sub ..= ` · felled by {message.cause}`
 	end
 	local subtitle = Ui.text(panel, sub, 18, Ui.colors.muted, { TextXAlignment = Enum.TextXAlignment.Center, LayoutOrder = 2 })
@@ -365,7 +414,7 @@ function Menus.results(message)
 
 	-- What happened, and what you climbed with.
 	local recap = column(columns, 2)
-	columnHead(recap, "This climb", 1)
+	columnHead(recap, if raid then "This raid" else "This climb", 1)
 	local r = message.recap or {}
 	statRow(recap, "Biggest hit", tostring(r.bestHit or 0), 2)
 	statRow(recap, "Longest reaction chain", if (r.bestChain or 0) > 0 then `×{r.bestChain}` else "none", 3)
@@ -420,7 +469,10 @@ function Menus.results(message)
 	local buttons = Ui.frame(panel, { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 48), LayoutOrder = 7 })
 	Ui.list(buttons, Enum.FillDirection.Horizontal, 16, Enum.HorizontalAlignment.Center)
 	local back = Ui.button(buttons, "Back to the Hearth", Color3.fromHex("3a2a1e"))
-	local again = Ui.button(buttons, if quick then "Quick Climb again" else "Climb again", nil)
+	local again = Ui.button(buttons, if raid then "Raid again" elseif quick then "Quick Climb again" else "Climb again", nil)
+	if message.left then
+		again:Destroy() -- the others are still in there
+	end
 	local auto = Ui.text(panel, "", 14, Ui.colors.muted, { TextXAlignment = Enum.TextXAlignment.Center, LayoutOrder = 8 })
 	local deadline = os.clock() + (message.autoReturn or 60)
 	task.spawn(function()
@@ -433,6 +485,9 @@ function Menus.results(message)
 		chooseEvent:FireServer({ kind = "results", key = "lobby" })
 		close()
 	end)
+	if message.left then
+		return
+	end
 	again.Activated:Connect(function()
 		chooseEvent:FireServer({ kind = "results", key = "again" })
 		again.Text = "Waiting for the party..."
@@ -446,7 +501,7 @@ function Menus.start()
 	Net.event("Results").OnClientEvent:Connect(Menus.results)
 	-- A menu left open when the climb ends or you leave it closes itself.
 	player:GetAttributeChangedSignal("InRun"):Connect(function()
-		if player:GetAttribute("InRun") ~= true then
+		if player:GetAttribute("InRun") ~= true and not staysOpen then
 			close()
 		end
 	end)

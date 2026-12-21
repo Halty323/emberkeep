@@ -29,12 +29,14 @@ local Net = require(Shared.Net)
 local Friends = require(script.Parent.Friends)
 local Links = require(script.Parent.Links)
 local Prompts = require(script.Parent.Prompts)
+local Teleport = require(script.Parent.Teleport)
 
 local GuildHall = {}
 
 GuildHall.FLUSH_SECONDS = 2 -- climbs that end together are saved together
 GuildHall.RETRY_SECONDS = 2
 GuildHall.REFRESH_SECONDS = 60
+GuildHall.NIGHT_SECONDS = 15
 GuildHall.ASK_GAP = 0.2 -- seconds between two of a player's asks of one kind
 GuildHall.BOARD_SECONDS = 120
 GuildHall.BOARD_ROWS = 15
@@ -319,6 +321,7 @@ local function viewOf(g: Guilds.Guild, player: Player, paidWeek: number): { [str
 		rank = rank,
 		members = members,
 		requests = requests,
+		raidAt = if g.raidAt and os.time() < g.raidAt + Guilds.RAID_OPEN then g.raidAt else nil,
 		contract = if c
 			then {
 				text = Guilds.contractText(c),
@@ -1054,6 +1057,115 @@ function ops.emblem(player, message)
 	end)
 end
 
+-- Raid nights: one hour, told to every member who is playing, and an
+-- officer who gathers the guild in their Hearth.
+
+function ops.raid(player, message)
+	local at = message.at
+	if at ~= nil and type(at) ~= "number" then
+		return
+	end
+	manage(player, function(g, now)
+		return Guilds.setRaid(g, player.UserId, at, now)
+	end)
+end
+
+local gatheredAt: { [string]: number } = {}
+
+function ops.gather(player)
+	local g = cache[player:GetAttribute("GuildId") or ""]
+	local rank = g and Guilds.rankOf(g, player.UserId)
+	if not g or (rank ~= "leader" and rank ~= "officer") or Teleport.isRunServer() then
+		return
+	end
+	local notice = Guilds.raidNotice(g.raidAt, os.time())
+	if notice ~= "soon" and notice ~= "now" then
+		tell(player, "It is not raid night yet", "You can gather the guild from ten minutes before.", BAD)
+		return
+	end
+	if os.clock() - (gatheredAt[g.id] or -math.huge) < 60 then
+		tell(player, "Give them a moment", "The guild was called just now.")
+		return
+	end
+	gatheredAt[g.id] = os.clock()
+	local here = Teleport.here()
+	local call = { guild = g.id, vip = here.vip, name = player.DisplayName }
+	for id, m in g.members do
+		local userId = tonumber(id) :: number
+		local member = Players:GetPlayerByUserId(userId)
+		if member and member ~= player then
+			tell(member, `{player.DisplayName} gathers the guild`, "Raid night. Meet at the Raid Portal.", WARM, "banner")
+		elseif not member and os.time() - m.s < 7 * 86400 then
+			task.spawn(function()
+				local presence = Links.presenceOf(userId)
+				if presence and presence.job ~= game.JobId then
+					local letter = table.clone(call) :: any
+					letter.to = userId
+					Links.send(presence.job, "guildgather", letter)
+				end
+			end)
+		end
+	end
+	tell(player, "The guild is called", "Everyone who is playing hears it.", GOOD)
+end
+
+Links.on("guildgather", function(message)
+	local player = type(message.to) == "number" and Players:GetPlayerByUserId(message.to)
+	if not player or player:GetAttribute("GuildId") ~= message.guild then
+		return
+	end
+	if Teleport.isRunServer() then
+		tell(player, `{message.name} gathers the guild`, "Raid night. Join them in the Hearth after this climb.", WARM, "banner")
+		return
+	end
+	Prompts.ask(player, {
+		key = "gather:",
+		title = `{message.name} gathers the guild`,
+		line = "Raid night. Go to their Hearth?",
+		yes = "Go",
+		no = "Not now",
+		seconds = 45,
+	}, function(answer)
+		if answer and not player:GetAttribute("Launching") then
+			Teleport.toHearth(player, message.job, message.vip or "", { kind = "visit", open = false })
+		end
+	end)
+end)
+
+local NIGHT = {
+	hour = { title = "Raid night within the hour", line = "Your guild raids in %d minutes." },
+	soon = { title = "Raid night is about to begin", line = "Gather in the Hearth, by the Raid Portal." },
+	now = { title = "It is raid night", line = "Your guild raids now. The Raid Portal is in the Hearth." },
+}
+local heard: { [Player]: string } = {}
+
+-- Tells members here about their guild's raid night, once for each stage.
+function GuildHall.nights()
+	for _, player in Players:GetPlayers() do
+		local g = cache[player:GetAttribute("GuildId") or ""]
+		local notice = g and Guilds.raidNotice(g.raidAt, os.time())
+		if g and g.raidAt and notice then
+			local key = `{g.raidAt}:{notice}`
+			if heard[player] ~= key then
+				heard[player] = key
+				local left = math.max(1, math.ceil((g.raidAt - os.time()) / 60))
+				local words = (NIGHT :: any)[notice]
+				tell(player, words.title, if notice == "hour" then string.format(words.line, left) else words.line, WARM, "banner")
+			end
+		end
+	end
+end
+
+-- When this player's guild raids next, if it does. Yields.
+function GuildHall.nightOf(player: Player): number?
+	local data = deps.get(player, 10)
+	if not data or data.guild == "" then
+		return nil
+	end
+	local g = cache[data.guild] or fetch(data.guild)
+	return if g then g.raidAt else nil
+end
+
 -- Looking only; everything else runs one at a time for each player.
 local LOOKS = { state = true, list = true, board = true, find = true }
 
@@ -1159,6 +1271,13 @@ function GuildHall.start(with: Deps)
 	Players.PlayerRemoving:Connect(function(player)
 		lastAsk[player] = nil
 		working[player] = nil
+		heard[player] = nil
+	end)
+	task.spawn(function()
+		while true do
+			task.wait(GuildHall.NIGHT_SECONDS)
+			GuildHall.nights()
+		end
 	end)
 	task.spawn(function()
 		while true do

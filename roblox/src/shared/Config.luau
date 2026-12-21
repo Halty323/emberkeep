@@ -20,6 +20,8 @@ Config.MAX_PARTY = 4
 Config.QUEUE_SECONDS = 15
 Config.PARTY_FOE_COUNT = 0.35 -- +35% foes per extra player
 Config.PARTY_FOE_HEALTH = 0.3 -- +30% foe health per extra player
+Config.RAID_BOSS_HEALTH = 2 -- a raid boss's health for each climber
+Config.RAID_FOE_HEALTH = 1.5 -- and how much sturdier its other foes are
 Config.REKINDLE_SECONDS = 3
 Config.REKINDLE_RANGE = 9
 
@@ -81,16 +83,22 @@ Config.STUDIO_CLOCK = "shower"
 -- bonus. Published servers always ask Roblox.
 Config.STUDIO_FRIENDS = true
 
+-- Studio testing: lets one player start a raid, whose doors otherwise take
+-- two. What needs a second pair of hands is easier with nobody there.
+-- Published servers always ask for two.
+Config.STUDIO_SOLO_RAID = true
+
 -- Studio testing: what the calendar is told, as if the owner had typed it
 -- after /live. "" follows the real date. "holiday thaw" or "kindling on"
 -- lets either be tried on any day.
 Config.STUDIO_LIVE = ""
 
--- Roblox notifications (README, "Reminders"): the ids of the two
+-- Roblox notifications (README, "Reminders"): the ids of the
 -- notification strings made in Creator Hub. Empty sends nothing.
 Config.NOTIFICATIONS = {
 	daily = "", -- "Your daily climb is ready. A new tower waits."
 	streak = "", -- "Your {days}-day streak ends tonight. Come and keep it lit."
+	raid = "", -- "Your guild's raid begins in an hour." May stay empty on its own.
 }
 
 return Config

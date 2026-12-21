@@ -724,7 +724,7 @@ function Spells.react(run, foe, reaction, climber, holder, arriving: string?, st
 	local now = os.clock()
 	local Foes = run.Foes
 	foe.reactionWait = now + (if foe.boss then Config.BOSS_REACTION_COOLDOWN else Config.REACTION_COOLDOWN)
-	local blow = math.max(strikeDamage or 10 * climber.stats.damage, 6 + 3 * run.floorNumber) * run.rules.reaction
+	local blow = math.max(strikeDamage or 10 * climber.stats.damage, 6 + 3 * run.depth) * run.rules.reaction
 	local at = Foes.center(foe)
 	local cross = holder ~= nil and holder ~= climber
 	table.insert(run.hitQueue, { p = at + Vector3.new(0, 3, 0), r = reaction.name .. (if cross then "!" else ""), c = reaction.color })
@@ -740,6 +740,9 @@ function Spells.react(run, foe, reaction, climber, holder, arriving: string?, st
 	if cross then
 		climber.summary.crossReactions += 1
 		holder.summary.crossReactions += 1
+	end
+	if foe.spec.onReaction then
+		foe.spec.onReaction(run, foe, climber, cross)
 	end
 	local function hit(target, amount: number)
 		Foes.damage(run, target, amount, { owner = climber, cause = "reaction", dir = (Foes.center(target) - at).Unit })

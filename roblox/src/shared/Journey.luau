@@ -31,7 +31,7 @@ Journey.STEPS = {
 		hint = "The red pad, from level 10. Events shows this week's twists.",
 		ready = true,
 	},
-	{ id = "level20", text = "Reach level 20", hint = "Every climb pays XP, win or lose.", ready = true },
+	{ id = "level20", text = "Reach level 20", hint = "Every climb pays XP, win or lose. Raids open then.", ready = true },
 } :: { Step }
 
 Journey.byId = {} :: { [string]: Step }

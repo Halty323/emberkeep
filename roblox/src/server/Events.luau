@@ -22,10 +22,10 @@ function Events.start()
 end
 
 -- Once profiles load. `hearth` is false on a climb server, where nothing
--- should interrupt.
-function Events.follow(access: Boards.Access, hearth: boolean)
+-- should interrupt. `nightOf` says when a player's guild raids next.
+function Events.follow(access: Boards.Access, hearth: boolean, nightOf: (Player) -> number?)
 	CommunityGoal.start(access)
-	Reminders.start(access)
+	Reminders.start(access, nightOf)
 	if not hearth then
 		return
 	end

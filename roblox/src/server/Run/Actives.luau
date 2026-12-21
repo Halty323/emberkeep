@@ -210,7 +210,7 @@ function handlers.companions(run, climber, def, root)
 			owner = climber,
 			slot = slot,
 			part = body,
-			position = body.Position,
+			position = body.CFrame.Position,
 			damage = def.params.damage,
 			untilAt = os.clock() + def.params.duration,
 			bite = 0,

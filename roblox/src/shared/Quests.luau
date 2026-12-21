@@ -21,10 +21,11 @@ export type Def = {
 	xp: number,
 	minHeat: number?, -- only rolled for climbers who have this heat unlocked
 	social: boolean?, -- needs another player
+	minLevel: number?, -- only rolled from this account level
 }
 
 -- What a roll may depend on.
-export type Context = { heatUnlocked: number }
+export type Context = { heatUnlocked: number, level: number? }
 
 local Quests = {}
 
@@ -106,6 +107,16 @@ Quests.WEEKLY = {
 		xp = WEEKLY_XP,
 		social = true,
 	},
+	{
+		id = "w_raid",
+		text = "Clear %d raid wings",
+		stat = "raidWings",
+		need = { 2, 3 },
+		embers = 200,
+		xp = WEEKLY_XP,
+		social = true,
+		minLevel = 20, -- Raids.LEVEL
+	},
 } :: { Def }
 
 Quests.byId = {} :: { [string]: Def }
@@ -121,6 +132,9 @@ local function allowed(def: Def, ctx: Context, taken: { [string]: boolean }): bo
 		return false
 	end
 	if def.minHeat and ctx.heatUnlocked < def.minHeat then
+		return false
+	end
+	if def.minLevel and (ctx.level or 1) < def.minLevel then
 		return false
 	end
 	return true

@@ -8,11 +8,14 @@
 --   with company, a ready check runs first.
 --   A friend's climb can be joined on its next floor if its party agrees
 --   (the climb's side is Run/Guests).
+--   A party too small for a raid, or a player alone, can look for a group
+--   (RaidFinder).
 --
 -- Every ask is checked here; a client only says what it wants.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local SocialService = game:GetService("SocialService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -21,10 +24,12 @@ local Config = require(Shared.Config)
 local Heat = require(Shared.Heat)
 local Net = require(Shared.Net)
 local Parties = require(Shared.Parties)
+local Raids = require(Shared.Raids)
 
 local Friends = require(script.Parent.Friends)
 local Links = require(script.Parent.Links)
 local Prompts = require(script.Parent.Prompts)
+local RaidFinder = require(script.Parent.RaidFinder)
 local Teleport = require(script.Parent.Teleport)
 
 local Social = {}
@@ -42,7 +47,9 @@ local listed: { [string]: boolean } = {} -- parties on the Quick Join board
 local quiet: { [string]: number } = {} -- "from>to": no more invites until then
 local waiting = {} -- [player] = { friend, job, state = "asking" | "waiting" }
 
-local launcher: ((players: { Player }, mode: string, heat: number) -> boolean)? = nil
+type Launch = (players: { Player }, mode: string, heat: number, found: RaidFinder.Found?) -> boolean
+local launcher: Launch? = nil
+local raidWing: ((players: { Player }, difficulty: string) -> number)? = nil
 local studioGuest: ((Player) -> ())? = nil
 
 local function tell(player: Player, title: string, line: string?, color: Color3?)
@@ -93,7 +100,7 @@ local function blockedFor(party: Parties.Party): string?
 		end
 		table.insert(levels, levelOf(player))
 	end
-	return Parties.blocked(party.mode, levels)
+	return Parties.blocked(party.mode, levels, Config.STUDIO_SOLO_RAID and RunService:IsStudio())
 end
 
 local function climbLine(mode: string, heat: number): string
@@ -184,6 +191,70 @@ local function list(party: Parties.Party)
 	})
 end
 
+-- Looking for a raid group -------------------------------------------------------
+
+-- Shows a party whether the Raid Finder looks for it.
+local function sendFinder(player: Player, looking: RaidFinder.Looking?)
+	event:FireClient(player, {
+		op = "finder",
+		difficulty = looking and looking.difficulty,
+		since = looking and looking.since,
+		waiting = looking and looking.waiting,
+	})
+end
+
+local function showFinder(code: string)
+	local party = book.parties[code]
+	for _, player in if party then playersOf(party) else {} do
+		sendFinder(player, RaidFinder.of(code))
+	end
+end
+
+local function stopLooking(party: Parties.Party)
+	if RaidFinder.of(party.code) then
+		RaidFinder.stop(party.code)
+		showFinder(party.code)
+	end
+end
+
+-- Why the Raid Finder can't take this party to a difficulty, or nil.
+local function cantSeek(party: Parties.Party, difficulty: Raids.Difficulty): string?
+	local levels = {}
+	for _, player in playersOf(party) do
+		if player:GetAttribute("InRun") or player:GetAttribute("Launching") then
+			return `{player.DisplayName} is on the way into a climb.`
+		end
+		table.insert(levels, levelOf(player))
+	end
+	return Parties.blocked(difficulty.mode, levels, true)
+end
+
+local function seek(party: Parties.Party, difficulty: Raids.Difficulty)
+	local players = playersOf(party)
+	-- Records may still be loading; whoever is here afterwards counts.
+	local need = if raidWing then raidWing(players, difficulty.id) else 1
+	if book.parties[party.code] ~= party or #party.members == 0 or #party.members >= Config.MAX_PARTY or launching[party.code] then
+		return
+	end
+	RaidFinder.seek(party.code, difficulty.id, table.clone(party.members), need)
+	showFinder(party.code)
+end
+
+-- The party changed while it was looking: it looks on as it now is, or
+-- stops.
+local function lookAgain(party: Parties.Party)
+	local looking = RaidFinder.of(party.code)
+	if not looking then
+		return
+	end
+	local difficulty = Raids.byId[looking.difficulty]
+	if #party.members == 0 or #party.members >= Config.MAX_PARTY or cantSeek(party, difficulty) then
+		stopLooking(party)
+	else
+		task.spawn(seek, party, difficulty)
+	end
+end
+
 local function readyKey(party: Parties.Party): string
 	return `ready:{party.code}`
 end
@@ -191,6 +262,7 @@ end
 -- After any change to a party: everyone in it sees it, and the board and
 -- the climb tickets follow.
 local function changed(party: Parties.Party)
+	lookAgain(party)
 	if #party.members == 0 then
 		unlist(party.code)
 		if not launching[party.code] then
@@ -229,6 +301,7 @@ local function leave(player: Player)
 	player:SetAttribute("PartySize", nil)
 	if player.Parent then
 		event:FireClient(player, { op = "party" })
+		sendFinder(player, nil)
 	end
 	if party then
 		Prompts.clear(player, readyKey(party))
@@ -388,8 +461,9 @@ end)
 
 -- Starting a climb -----------------------------------------------------------------------
 
-local function launch(party: Parties.Party)
-	local why = blockedFor(party)
+-- `found`: the raid group the party goes with.
+local function launch(party: Parties.Party, found: RaidFinder.Found?)
+	local why = if found then nil else blockedFor(party)
 	Parties.endCheck(party)
 	if why or launching[party.code] or not launcher then
 		changed(party)
@@ -405,10 +479,11 @@ local function launch(party: Parties.Party)
 	end
 	changed(party) -- every ticket carries the code before the party leaves
 	launching[party.code] = true
+	stopLooking(party)
 	unlist(party.code)
 	-- Whoever comes back first opens the party again and says where.
 	Links.setHome(party.code, nil)
-	local ok = launcher(players, party.mode, heat)
+	local ok = launcher(players, party.mode, heat, found)
 	-- Still here a while later: the teleport failed, or this is Studio.
 	task.delay(if ok then 15 else 0, function()
 		launching[party.code] = nil
@@ -501,7 +576,8 @@ local function sendFriends(player: Player, ids: { any })
 			if where then
 				local ok, why = true, nil
 				if where.where == "climb" then
-					ok, why = Parties.canAsk({ mode = where.mode, floor = where.floor, last = where.last, count = where.count })
+					ok, why =
+						Parties.canAsk({ mode = where.mode, floor = where.floor, last = where.last, count = where.count }, levelOf(player))
 				end
 				table.insert(rows, {
 					id = id,
@@ -574,7 +650,7 @@ local function askToJoin(player: Player, id: number)
 		tell(player, "They are not climbing any more", "Refresh the list to see where they are.")
 		return
 	end
-	local ok, why = Parties.canAsk({ mode = where.mode, floor = where.floor, last = where.last, count = where.count })
+	local ok, why = Parties.canAsk({ mode = where.mode, floor = where.floor, last = where.last, count = where.count }, levelOf(player))
 	if not ok then
 		tell(player, "You can't join this climb", why, BAD)
 		return
@@ -833,6 +909,7 @@ local ops: { [string]: (Player, any) -> () } = {
 				gone:SetAttribute("PartySize", nil)
 				Prompts.clear(gone, readyKey(party))
 				event:FireClient(gone, { op = "party" })
+				sendFinder(gone, nil)
 				tell(gone, "You left the party", "Its leader wanted a different party this time.")
 			end
 			changed(party)
@@ -871,6 +948,32 @@ local ops: { [string]: (Player, any) -> () } = {
 			changed(party)
 		end
 	end,
+	seek = function(player, message)
+		local difficulty = Raids.byId[tostring(message.difficulty)]
+		if not difficulty then
+			return
+		end
+		local party = partyFor(player)
+		if party.leader ~= player.UserId then
+			tell(player, "Only the party's leader looks for a group", "")
+		elseif #party.members >= Config.MAX_PARTY then
+			tell(player, "Your party is full", "Four is a whole raid. Start it from the party.")
+		else
+			local why = cantSeek(party, difficulty)
+			if why then
+				tell(player, "Not yet", why, BAD)
+			else
+				Parties.endCheck(party)
+				seek(party, difficulty)
+			end
+		end
+	end,
+	unseek = function(player)
+		local party = Parties.of(book, player.UserId)
+		if party and party.leader == player.UserId then
+			stopLooking(party)
+		end
+	end,
 	friends = function(player, message)
 		if type(message.ids) ~= "table" or os.clock() - (lastList[player] or 0) < 5 then
 			return
@@ -904,9 +1007,29 @@ local ops: { [string]: (Player, any) -> () } = {
 	end,
 }
 
-function Social.start(launchClimb: (players: { Player }, mode: string, heat: number) -> boolean, addGuest: ((Player) -> ())?)
+-- `addGuest` brings a friend into a climb in this same server (Studio);
+-- `wingFor` says which wing of a raid these players still need.
+function Social.start(launchClimb: Launch, addGuest: ((Player) -> ())?, wingFor: ((players: { Player }, difficulty: string) -> number)?)
 	launcher = launchClimb
 	studioGuest = addGuest
+	raidWing = wingFor
+	RaidFinder.start(function(code, difficulty, group)
+		local party = book.parties[code]
+		if not party or launching[code] then
+			return
+		end
+		party.mode = Raids.byId[difficulty].mode
+		for _, player in playersOf(party) do
+			sendFinder(player, nil)
+			notify:FireClient(player, {
+				title = "Your raid group is ready",
+				line = `{#group.members} climbers, on the way to {Raids.NAME}.`,
+				color = Raids.byId[difficulty].color,
+				kind = "banner",
+			})
+		end
+		launch(party, group)
+	end, showFinder)
 	ReplicatedStorage:WaitForChild("RunState"):SetAttribute("PrivateHearth", Teleport.isPrivateHearth())
 	event.OnServerEvent:Connect(function(player, message)
 		if type(message) ~= "table" then
@@ -927,7 +1050,7 @@ function Social.start(launchClimb: (players: { Player }, mode: string, heat: num
 	end)
 	local function added(player: Player)
 		-- A party shows levels and heat, so it follows them.
-		for _, name in { "Level", "HeatChoice", "HeatUnlocked", "InRun" } do
+		for _, name in { "Level", "HeatChoice", "HeatUnlocked", "InRun", "Launching" } do
 			player:GetAttributeChangedSignal(name):Connect(function()
 				local party = Parties.of(book, player.UserId)
 				if party then

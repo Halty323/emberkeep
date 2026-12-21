@@ -26,6 +26,7 @@ local Login = require(Shared.Login)
 local Net = require(Shared.Net)
 local Progression = require(Shared.Progression)
 local Quests = require(Shared.Quests)
+local Raids = require(Shared.Raids)
 local Reactions = require(Shared.Reactions)
 local Relics = require(Shared.Relics)
 local Season = require(Shared.Season)
@@ -65,6 +66,7 @@ export type Climb = {
 	pattern: string?,
 	floorRooms: { [string]: number },
 	bossesBeaten: { string },
+	raid: { difficulty: string, wing: number, seconds: number, party: number }?, -- the wing just cleared
 }
 
 local GOLD = Color3.fromHex("f1cc8a")
@@ -84,7 +86,7 @@ local function levelOf(data: Progression.Profile): number
 end
 
 local function context(data: Progression.Profile): Quests.Context
-	return { heatUnlocked = data.heatUnlocked }
+	return { heatUnlocked = data.heatUnlocked, level = levelOf(data) }
 end
 
 -- Banners wait until the player has looked around, then come one by one
@@ -266,6 +268,7 @@ function Retention.state(data: Progression.Profile, now: number): { [string]: an
 		season = data.season,
 		holiday = data.holiday,
 		community = data.community,
+		raid = Raids.clean(data.raid, Daily.weekOf(today)),
 		owned = owned,
 	}
 	for k, v in Growth.state(data) do
@@ -306,6 +309,15 @@ function Retention.goal(data: Progression.Profile, now: number): Goals.Goal
 		end
 	end
 	local step = Journey.next(data.journey)
+	local raid = nil
+	if level >= Raids.LEVEL then
+		local record = Raids.clean(data.raid, Daily.weekOf(today))
+		local wings = 0
+		for wing = 1, Raids.WINGS do
+			wings += if Raids.did(record, "normal", wing) then 0 else 1
+		end
+		raid = { wings = wings, marks = Raids.marksLeft(record, "normal") }
+	end
 	return Goals.next({
 		boxReady = data.calendarDay ~= today,
 		freePoints = math.max(0, Growth.points(data) - Tree.spent(Growth.treeSet(data))),
@@ -315,6 +327,7 @@ function Retention.goal(data: Progression.Profile, now: number): Goals.Goal
 		quests = quests,
 		journey = if step then { text = step.text, hint = step.hint } else nil,
 		tiers = Season.waiting(data.season),
+		raid = raid,
 	})
 end
 
@@ -440,6 +453,8 @@ end
 function Retention.board(which: string, league: string, now: number): { Boards.Row }
 	if which == "gauntlet" then
 		return Boards.top(Boards.gauntlet(Calendar.gauntlet(now).week, league), Daily.scoreText)
+	elseif which == "raid" then
+		return Boards.top(Boards.raid(Calendar.raid(now).week, league), Raids.scoreText)
 	elseif which == "heat" then
 		return Boards.top(Boards.heat(Calendar.season(now).number), Leagues.heatText)
 	end
@@ -609,6 +624,30 @@ function Retention.afterClimb(player: Player, data: Progression.Profile, climb: 
 			Growth.journey(player, data, "gauntlet")
 		end
 	end
+	-- A raid's wing.
+	local raid = climb.raid
+	if raid then
+		local week = Calendar.raid(now)
+		data.raid = Raids.clean(data.raid, week.week)
+		local def = Raids.byId[raid.difficulty]
+		local clear = Raids.finishWing(data.raid, raid.difficulty, raid.wing, raid.seconds)
+		if clear.marks > 0 then
+			data.marks += clear.marks
+			table.insert(lines, `Wing {raid.wing} on {def.name}, this week's first clear: +{clear.marks} Marks`)
+		end
+		if clear.fresh then
+			Season.addLight(data.season, Raids.WING_LIGHT)
+		end
+		for _, id in clear.firsts do
+			table.insert(lines, `{Raids.NAME} cleared on {Raids.byId[id].name}: +{Raids.TREE_POINTS} Ember Tree points`)
+		end
+		-- A raid that ran past Monday's change of week had last week's books
+		-- and affix: its time belongs to neither board.
+		if clear.total and raid.party >= Raids.MIN_PARTY and climb.seed == week.seed then
+			table.insert(lines, `Your best {def.name} time this week: {Raids.clock(clear.total)}`)
+			Boards.enter(player, data, "raid", Boards.raid(week.week, league.id), Raids.score(clear.total), week.ends + grace)
+		end
+	end
 	-- The season's highest heat.
 	if climb.won and climb.mode == "climb" and climb.fromStart and heat > 0 then
 		task.spawn(Boards.post, Boards.heat(Calendar.season(now).number), player.UserId, Leagues.heatScore(heat, climb.seconds))
@@ -693,6 +732,7 @@ function Retention.afterClimb(player: Player, data: Progression.Profile, climb: 
 			trialsWon = numbers.trialsWon or 0,
 			reactionsKnown = count(data.reactions),
 			relicsKnown = count(data.discovered),
+			raids = data.raid.firsts,
 			reactionsTotal = #Reactions.ORDER,
 			relicsTotal = #Relics.list,
 		})

@@ -87,6 +87,13 @@ local Foes = {
 	dummy = kind(400, 0, 0.55, "c9a96a", { contact = false, coins = 0, shape = "tall", height = 2.4, noElite = true }),
 	dummy_walker = kind(400, 1.1, 0.5, "b89a5a", { contact = false, coins = 0, shape = "tall", height = 2.2, noElite = true }),
 	dummy_marked = kind(400, 0, 0.55, "a8b8c8", { contact = false, coins = 0, shape = "tall", height = 2.4, noElite = true }),
+	-- The Hollow Crown (Shared/Raids): each wing's small foe has its boss's
+	-- trick. A pair that must be worn down together; a singer that only
+	-- light can hurt; a courtier whose ward only two climbers' elements break.
+	dawnling = kind(110, 1.5, 0.5, "f0c070", { coins = 0.6, noElite = true, shape = "tall", height = 1.9 }),
+	duskling = kind(110, 1.4, 0.5, "8a7ad0", { coins = 0.6, noElite = true, shape = "tall", height = 1.9 }),
+	chorister = kind(100, 1.1, 0.45, "b8b0d8", { coins = 0.5, noElite = true, shape = "tall", height = 2.1, ghost = true }),
+	courtier = kind(110, 1.35, 0.5, "d8d0c0", { coins = 0.7, noElite = true, shape = "tall", height = 2.2 }),
 	-- Summoned by bosses
 	effigy = kind(34, 2.4, 0.38, "e8d8b8", { contact = false, coins = 0, shape = "tall", noElite = true }),
 	bulb = kind(70, 0, 0.55, "9bc46a", { coins = 0, noElite = true }),
@@ -99,6 +106,11 @@ local Foes = {
 	kilnmother = kind(320, 0, 1.3, "6a4a3a", { coins = 0, boss = true, shape = "block", height = 3.2 }),
 	hourkeeper = kind(300, 0, 1.1, "c9a860", { coins = 0, boss = true, shape = "tall", height = 2.6 }),
 	last_light = kind(300, 2.2, 0.8, "4a3a6e", { coins = 0, boss = true, height = 2.2 }),
+	-- The raid's bosses: a whole party's work (healthFor counts the party)
+	dawn = kind(560, 1.5, 0.95, "f0b060", { coins = 0, boss = true, shape = "block", height = 2.8 }),
+	dusk = kind(560, 1.1, 0.85, "7a68c8", { coins = 0, boss = true, shape = "tall", height = 3.0 }),
+	choir = kind(900, 0, 1.2, "a8a0d0", { coins = 0, boss = true, shape = "tall", height = 3.4, contact = false }),
+	hollow_crown = kind(1100, 1.0, 1.0, "e8dcc0", { coins = 0, boss = true, shape = "tall", height = 3.2 }),
 } :: { [string]: FoeKind }
 
 -- The five kinds every floor shares; a floor's own foes are what make it.

@@ -23,6 +23,7 @@ SocialState.names = {} -- [userId] = display name, for friends online
 SocialState.elsewhere = 0 -- friends online, but not in Emberkeep
 SocialState.board = nil -- open parties, once asked for
 SocialState.waiting = nil -- { friend, state } while a friend's climb decides
+SocialState.finder = nil -- { difficulty, since, waiting } while the Raid Finder looks for you
 SocialState.changed = changed.Event
 SocialState.prompted = prompted.Event -- (op, prompt or key)
 
@@ -117,6 +118,10 @@ function SocialState.start()
 			return
 		elseif op == "party" then
 			SocialState.party = message.party
+		elseif op == "finder" then
+			SocialState.finder = if message.difficulty
+				then { difficulty = message.difficulty, since = message.since, waiting = message.waiting or 1 }
+				else nil
 		elseif op == "friends" then
 			SocialState.friends = message.rows
 		elseif op == "board" then

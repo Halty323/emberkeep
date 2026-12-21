@@ -14,6 +14,7 @@ local Heat = require(script.Parent.Heat)
 local Holidays = require(script.Parent.Holidays)
 local Mastery = require(script.Parent.Mastery)
 local Parties = require(script.Parent.Parties)
+local Raids = require(script.Parent.Raids)
 local Relics = require(script.Parent.Relics)
 local Season = require(script.Parent.Season)
 local Wardrobe = require(script.Parent.Wardrobe)
@@ -96,6 +97,8 @@ export type Profile = {
 	community: Community.Share,
 	standings: { Standing },
 	reminder: { id: string, day: number },
+	-- Raids: this week's wings, and the difficulties ever cleared.
+	raid: Raids.Record,
 }
 
 -- A leaderboard this player is on that has not closed yet, or has closed
@@ -114,17 +117,18 @@ export type RunSummary = {
 	newDiscoveries: number,
 	seconds: number,
 	heat: number?,
-	mode: string?, -- climb, quick or daily
+	mode: string?, -- Climbs.MODES
 	friends: number?, -- Roblox friends in the party
 	mentor: boolean?, -- the party spans 30 or more levels from this climber
 	guildmate: boolean?, -- someone from the same guild was in the party
+	wing: string?, -- the raid wing this pays for
 }
 
 export type Reward = { xp: number, embers: number, lines: { { label: string, xp: number, embers: number? } } }
 
 local Progression = {}
 
-Progression.PROFILE_VERSION = 7
+Progression.PROFILE_VERSION = 8
 Progression.MAX_LEVEL = 100 -- levels past this are Rekindled levels
 Progression.REKINDLED_XP = 25000
 Progression.BUILD_SLOTS = 3
@@ -192,6 +196,7 @@ function Progression.newProfile(now: number): Profile
 		community = Community.clean(nil),
 		standings = {},
 		reminder = { id = "", day = 0 },
+		raid = Raids.clean(nil, Daily.weekOf(Daily.dayOf(now))),
 	}
 end
 
@@ -230,6 +235,7 @@ function Progression.migrate(data: any, now: number): Profile
 	data.equipped = Wardrobe.cleanEquipped(data.equipped)
 	data.outfits = Wardrobe.cleanOutfits(data.outfits)
 	data.gauntlet = Gauntlet.clean(data.gauntlet, Daily.weekOf(Daily.dayOf(now)))
+	data.raid = Raids.clean(data.raid, Daily.weekOf(Daily.dayOf(now)))
 	data.season = Season.clean(data.season, Calendar.season(now).number)
 	data.holiday = Holidays.clean(data.holiday, "")
 	data.community = Community.clean(data.community)
@@ -328,8 +334,9 @@ Progression.GATES = {
 	{ level = 8, text = "saved builds and build codes" },
 	{ level = 10, text = "founding a guild (joining one is open to all) and the Weekly Gauntlet" },
 	{ level = 15, text = "the Roots' second ring and the Kinship band" },
-	{ level = 40, text = "the Roots' third ring" },
-	{ level = 60, text = "the Oaths" },
+	{ level = 20, text = "raids: the Hollow Crown, for two to four climbers" },
+	{ level = 40, text = "the Roots' third ring and Heroic raids" },
+	{ level = 60, text = "the Oaths and Mythic raids" },
 }
 Progression.BUILDS_LEVEL = 8
 
@@ -379,7 +386,11 @@ function Progression.reward(summary: RunSummary): Reward
 	end
 	if summary.won then
 		local mode = Climbs.mode(summary.mode)
-		add(if mode.id == "climb" then "Climb completed" else `{mode.name} completed`, mode.completeXp)
+		if summary.wing then
+			add(`{summary.wing} cleared`, mode.completeXp)
+		else
+			add(if mode.id == "climb" then "Climb completed" else `{mode.name} completed`, mode.completeXp)
+		end
 	end
 	local xp = 0
 	for _, line in lines do
@@ -388,7 +399,9 @@ function Progression.reward(summary: RunSummary): Reward
 	local heat = summary.heat or 0
 	if heat > 0 then
 		local bonus = math.floor(xp * (Heat.rewardScale(heat) - 1) + 0.5)
-		add(`Heat {heat}`, bonus)
+		-- A raid's heat goes by its difficulty's name.
+		local raid = Raids.ofMode(summary.mode)
+		add(if raid then raid.name else `Heat {heat}`, bonus)
 		xp += bonus
 	end
 	-- Climbing together: both are shares of the climb itself, so they add

@@ -4,6 +4,7 @@
 --   Weekend Kindling   Friday 18:00 to Monday 00:00: more XP, double tokens
 --   the Weekly Twist   changes every Monday (Twists.WEEKLY)
 --   the Gauntlet       a seed and three twists, Monday to Sunday
+--   the raid           its three books and Mythic's affix, Monday to Sunday
 --   seasons            eight weeks each, one after another (Season)
 --   holidays           on their dates every year (Holidays)
 --
@@ -14,6 +15,7 @@
 local Daily = require(script.Parent.Daily)
 local Gauntlet = require(script.Parent.Gauntlet)
 local Holidays = require(script.Parent.Holidays)
+local Raids = require(script.Parent.Raids)
 local Rng = require(script.Parent.Rng)
 local Season = require(script.Parent.Season)
 local Twists = require(script.Parent.Twists)
@@ -78,13 +80,13 @@ end
 
 -- The Weekly Twist -----------------------------------------------------------------
 
--- One round of every twist, in an order of its own.
-local function round(block: number): { string }
-	return Rng.derive("weekly-twist", block):shuffle(table.clone(Twists.WEEKLY))
-end
-
-local function twistOf(week: number): string
-	local n = #Twists.WEEKLY
+-- The one of `list` whose turn a week is: they come in rounds, each in an
+-- order of its own.
+local function inTurn(label: string, list: { string }, week: number): string
+	local n = #list
+	local function round(block: number): { string }
+		return Rng.derive(label, block):shuffle(table.clone(list))
+	end
 	local block, at = week // n, week % n + 1
 	local order = round(block)
 	-- Never the same two weeks running, where two rounds meet.
@@ -103,7 +105,7 @@ function Calendar.weeklyTwist(now: number, live: any?): string?
 	elseif l.twist and l.twist ~= "" and Twists.byId[l.twist] then
 		return l.twist
 	end
-	return twistOf((weekAt(now)))
+	return inTurn("weekly-twist", Twists.WEEKLY, (weekAt(now)))
 end
 
 -- The twists a normal climb starting now carries: the week's, and the
@@ -129,6 +131,11 @@ function Calendar.launch(mode: string, now: number, gentle: boolean, live: any?)
 	elseif mode == "gauntlet" then
 		local g = Calendar.gauntlet(now)
 		return { seed = g.seed, twists = g.twists }
+	end
+	local raid = Raids.ofMode(mode)
+	if raid then
+		local week = Calendar.raid(now)
+		return { seed = week.seed, twists = if raid.affix then { week.affix } else {} }
 	elseif mode == "yard" or gentle then
 		return { seed = nil, twists = {} }
 	end
@@ -177,6 +184,21 @@ function Calendar.openGauntlet(seed: number, now: number): GauntletWeek?
 		end
 	end
 	return nil
+end
+
+-- The raid ------------------------------------------------------------------------------
+
+export type RaidWeek = { week: number, seed: number, affix: string, starts: number, ends: number }
+
+function Calendar.raid(now: number): RaidWeek
+	local week, monday = weekAt(now)
+	return {
+		week = week,
+		seed = Raids.seedOf(week),
+		affix = inTurn("raid-affix", Twists.RAID, week),
+		starts = monday,
+		ends = monday + WEEK,
+	}
 end
 
 -- Seasons -----------------------------------------------------------------------------

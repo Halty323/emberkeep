@@ -222,6 +222,19 @@ Twists.GAUNTLET = {
 	"cold_wind",
 }
 
+-- Mythic raids take one a week (Calendar.raid), on top of heat 10's rules.
+Twists.RAID = {
+	"full_house",
+	"fever",
+	"old_stone",
+	"paper_hearts",
+	"hall_of_champions",
+	"swift_embers",
+	"wardens_roused",
+	"frozen_halls",
+	"cold_wind",
+}
+
 Twists.byId = {} :: { [string]: Twist }
 for _, t in list do
 	assert(not Twists.byId[t.id], `two twists share the id {t.id}`)

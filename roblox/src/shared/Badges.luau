@@ -20,6 +20,7 @@ export type Climb = {
 	relicsKnown: number, -- discovered, ever
 	reactionsTotal: number,
 	relicsTotal: number,
+	raids: { [string]: boolean }?, -- raid difficulties cleared, ever
 }
 
 local Badges = {}
@@ -43,6 +44,9 @@ Badges.list = {
 	badge("reactions", "What Meets, and What It Makes", "Set off all twelve reactions.", 0),
 	badge("relics_40", "Collector", "Discover 40 relics.", 0),
 	badge("relics_all", "The Things We Carry", "Discover every relic.", 0),
+	badge("raid_normal", "The Crown Is Broken", "Clear all three wings of the Hollow Crown in one week.", 0),
+	badge("raid_heroic", "Unruled", "Clear all three wings of the Hollow Crown on Heroic in one week.", 0),
+	badge("raid_mythic", "Nobody's Subjects", "Clear all three wings of the Hollow Crown on Mythic in one week.", 0),
 }
 
 Badges.byKey = {} :: { [string]: Badge }
@@ -71,6 +75,9 @@ function Badges.earned(c: Climb): { string }
 	give("reactions", c.reactionsKnown >= c.reactionsTotal)
 	give("relics_40", c.relicsKnown >= 40)
 	give("relics_all", c.relicsKnown >= c.relicsTotal)
+	for _, id in { "normal", "heroic", "mythic" } do
+		give(`raid_{id}`, c.raids ~= nil and c.raids[id] == true)
+	end
 	return out
 end
 

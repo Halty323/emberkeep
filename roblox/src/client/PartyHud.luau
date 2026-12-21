@@ -26,6 +26,7 @@ local gui: ScreenGui
 local strip: Frame
 local cards: Frame
 local openParty: () -> () = function() end
+local openRaid: () -> () = function() end
 local blocked: () -> boolean = function()
 	return false
 end
@@ -50,6 +51,14 @@ local function small(text: string, order: number, color: Color3, fn: () -> ()): 
 		fn()
 	end)
 	return b
+end
+
+-- The Raid Finder is looking: how many wait, and a way to its screen.
+local function looking()
+	local finder = SocialState.finder
+	if finder then
+		small(`Raid Finder · {finder.waiting} waiting`, 9, Color3.fromHex("4a3e5a"), openRaid)
+	end
 end
 
 local function drawStrip()
@@ -84,12 +93,13 @@ local function drawStrip()
 				SocialState.ask("cancel")
 			end)
 		end
-	elseif SocialState.leads() and not party.blocked then
+	elseif SocialState.leads() and not party.blocked and not SocialState.finder then
 		local name = Climbs.mode(party.mode).name
 		small(if party.heat > 0 then `Start {name} · heat {party.heat}` else `Start {name}`, 10, Color3.fromHex("7a5a2e"), function()
 			SocialState.ask("start")
 		end)
 	end
+	looking()
 	small(if #party.members < Config.MAX_PARTY then "Invite" else "Party", 11, Color3.fromHex("3a4a3a"), openParty)
 end
 
@@ -171,8 +181,9 @@ local function key(yes: boolean)
 	end
 end
 
-function PartyHud.start(open: () -> ())
+function PartyHud.start(open: () -> (), raid: () -> ())
 	openParty = open
+	openRaid = raid
 	gui = Ui.screen("EmberkeepParty", 3)
 	gui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
 	local top = math.max(0, GuiService:GetGuiInset().Y)
@@ -203,7 +214,7 @@ function PartyHud.start(open: () -> ())
 	Ui.list(cards, Enum.FillDirection.Vertical, 8)
 
 	SocialState.changed:Connect(function(op)
-		if op == "party" then
+		if op == "party" or op == "finder" then
 			drawStrip()
 		end
 	end)

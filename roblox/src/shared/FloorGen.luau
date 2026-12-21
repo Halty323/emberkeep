@@ -24,7 +24,17 @@ export type Room = {
 	seed: number,
 	variant: string?, -- a secret room's: cache or gallery
 	chest: Chest?,
+	-- A raid's rooms (Shared/RaidWings) say more. Places are studs from the
+	-- middle of the room.
+	foes: { Lesson }?, -- its own fight, in place of the floor's roster
+	lanterns: { { x: number, z: number, lit: boolean } }?,
+	pillars: { { x: number, z: number } }?,
+	hint: { string }?, -- a title and a line as its fight begins
+	verse: number?, -- how many lanterns must burn together
+	divided: boolean?, -- a low wall across the middle, with two gaps
+	tiles: number?, -- a floor of this many tiles a side, which can fall
 }
+export type Lesson = { kind: string, count: number, each: number } -- `each` more for every climber past two
 export type FloorPlan = {
 	seed: number,
 	number: number,
@@ -515,6 +525,40 @@ function FloorGen.yard(seed: number): FloorPlan
 	local yard = placeRoom(plan, hall, shape, { x = 1, z = 0 })
 	yard.type = "yard"
 	addPortal(plan, { x = 0, z = 0 }, { x = 1, z = 0 })
+	local depth = FloorGen.distances(plan)
+	for id, room in plan.rooms do
+		room.depth = depth[id] or 0
+	end
+	return plan
+end
+
+export type RoomSpec = {
+	cells: { { number } },
+	type: string,
+	more: { [string]: any }?, -- anything else the room says
+}
+
+-- A floor laid out by hand: its rooms, then its doorways as { cell x, cell
+-- z, and the step through the door }. The first room holds cell 0,0.
+function FloorGen.compose(seed: number, number: number, floorId: string, rooms: { RoomSpec }, doors: { { number } }): FloorPlan
+	local plan = newPlan(seed, number)
+	plan.floorId = floorId
+	local shapes = { "hearth_1x1", "hall_2x1", "bend_l3", "great_2x2" }
+	for _, spec in rooms do
+		local cells = {}
+		for _, c in spec.cells do
+			table.insert(cells, { x = c[1], z = c[2] })
+		end
+		local shape = if #cells == 2 and cells[1].x == cells[2].x then "hall_1x2" else shapes[#cells]
+		local room = placeRoom(plan, Floors.roomById[shape], cells, { x = 0, z = 0 })
+		room.type = spec.type
+		for k, v in spec.more or {} do
+			(room :: any)[k] = v
+		end
+	end
+	for _, d in doors do
+		assert(addPortal(plan, { x = d[1], z = d[2] }, { x = d[3], z = d[4] }), `no doorway fits at {d[1]},{d[2]}`)
+	end
 	local depth = FloorGen.distances(plan)
 	for id, room in plan.rooms do
 		room.depth = depth[id] or 0

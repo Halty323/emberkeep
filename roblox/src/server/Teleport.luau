@@ -34,7 +34,7 @@ export type RunTicket = {
 	resume: boolean, -- picking up a saved solo climb
 	floor: number, -- the floor it starts on
 	server: string, -- the reserved server's id, for friends who join later
-	home: Home?,
+	home: Home?, -- where this player goes afterwards
 	codes: { [string]: string }, -- party codes by user id
 }
 
@@ -47,6 +47,8 @@ export type Options = {
 	resume: boolean?,
 	floor: number?,
 	home: Home?, -- a climb passes on the Hearth it came from
+	server: string?, -- a raid group's server, which other Hearths go to as well
+	party: { number }?, -- everyone on their way there, when that is more than these players
 }
 
 -- Why a player came to this server, when it was not to start a climb:
@@ -59,9 +61,18 @@ export type Arrival = { kind: string, code: string?, open: boolean, friend: numb
 -- The party each player here belongs to, carried along on every teleport.
 -- Kept off the player's attributes: the code lets people in.
 local codes: { [Player]: string } = {}
+-- On a climb server: the Hearth each player came from. The Raid Finder's
+-- groups come from several.
+local homes: { [Player]: Home } = {}
 
 function Teleport.setCode(player: Player, code: string?)
 	codes[player] = code
+end
+
+-- Keeps what a climber's ticket says about the way back.
+function Teleport.keep(player: Player, ticket: RunTicket)
+	codes[player] = ticket.codes[tostring(player.UserId)]
+	homes[player] = ticket.home
 end
 
 function Teleport.codeOf(player: Player): string?
@@ -92,20 +103,22 @@ end
 function Teleport.toNewRun(players: { Player }, seed: number, opts: Options): boolean
 	local party = {}
 	local carried = {}
+	local back = {}
 	for _, player in players do
 		table.insert(party, player.UserId)
 		carried[tostring(player.UserId)] = codes[player]
+		back[tostring(player.UserId)] = homes[player]
 	end
 	local ok, err = pcall(function()
 		-- A new id makes a new reserved server; using it again reaches the
 		-- same one, which is how a friend joins a climb in progress.
-		local server = HttpService:GenerateGUID(false)
+		local server = opts.server or HttpService:GenerateGUID(false)
 		-- The bundled type definitions miss these documented properties.
 		local options: any = Instance.new("TeleportOptions")
 		options.ReservedServerId = server
 		options:SetTeleportData({
 			seed = seed,
-			party = party,
+			party = opts.party or party,
 			kind = "climb",
 			heat = opts.heat,
 			daily = opts.daily,
@@ -116,8 +129,9 @@ function Teleport.toNewRun(players: { Player }, seed: number, opts: Options): bo
 			floor = opts.floor or 1,
 			server = server,
 			home = opts.home or Teleport.here(),
+			homes = back,
 			codes = carried,
-		} :: RunTicket)
+		})
 		TeleportService:TeleportAsync(game.PlaceId, players, options)
 	end)
 	if not ok then
@@ -177,27 +191,31 @@ local function goHome(players: { Player }, code: string?, home: Home?)
 	end
 end
 
--- Back to the Hearth the climb left from. A party goes where its first
--- returning member is, so it finds itself together again.
+-- Back to the Hearth each left from (`home`, when they do not know). A
+-- party goes where its first returning member is, so it finds itself
+-- together again.
 function Teleport.toLobby(players: { Player }, home: Home?)
-	local groups: { [string]: { Player } } = {}
+	type Group = { players: { Player }, code: string, home: Home? }
+	local groups: { [string]: Group } = {}
 	for _, player in players do
 		if player.Parent then
 			local code = codes[player] or ""
-			groups[code] = groups[code] or {}
-			table.insert(groups[code], player)
+			local from = homes[player] or home
+			local key = if code ~= "" then code elseif from then `{from.job}/{from.vip}` else ""
+			groups[key] = groups[key] or { players = {}, code = code, home = from }
+			table.insert(groups[key].players, player)
 		end
 	end
-	for code, group in groups do
+	for _, group in groups do
 		task.spawn(function()
-			local where = home
+			local code, where = group.code, group.home
 			if code ~= "" then
 				local found = Links.homeOf(code)
 				if found then
 					where = { job = found.job, vip = found.vip }
 				end
 			end
-			goHome(group, if code ~= "" then code else nil, where)
+			goHome(group.players, if code ~= "" then code else nil, where)
 		end)
 	end
 end
@@ -268,6 +286,13 @@ function Teleport.arrivalOf(player: Player): Arrival?
 	}
 end
 
+local function cleanHome(raw: any): Home?
+	if type(raw) ~= "table" or type(raw.job) ~= "string" then
+		return nil
+	end
+	return { job = raw.job, vip = if type(raw.vip) == "string" then raw.vip else "" }
+end
+
 -- The ticket a player arrived with, if it is one of ours.
 function Teleport.ticketOf(player: Player): RunTicket?
 	local ticket = dataOf(player)
@@ -288,10 +313,8 @@ function Teleport.ticketOf(player: Player): RunTicket?
 			carried[tostring(id)] = Parties.cleanCode(code)
 		end
 	end
-	local home: Home? = nil
-	if type(ticket.home) == "table" and type(ticket.home.job) == "string" then
-		home = { job = ticket.home.job, vip = if type(ticket.home.vip) == "string" then ticket.home.vip else "" }
-	end
+	local own = if type(ticket.homes) == "table" then ticket.homes[tostring(player.UserId)] else nil
+	local home = cleanHome(own) or cleanHome(ticket.home)
 	local heat = if type(ticket.heat) == "number" then math.clamp(math.floor(ticket.heat), 0, Heat.MAX) else 0
 	local mode = if type(ticket.mode) == "string" then ticket.mode else (if ticket.daily == true then "daily" else "climb")
 	local floor = if type(ticket.floor) == "number" and ticket.floor == ticket.floor then math.clamp(math.floor(ticket.floor), 1, 5) else 1
@@ -329,6 +352,7 @@ end)
 
 Players.PlayerRemoving:Connect(function(player)
 	codes[player] = nil
+	homes[player] = nil
 	goingHome[player] = nil
 end)
 

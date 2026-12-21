@@ -23,7 +23,7 @@ return function(Foes, Spells, Party, WorldBuilder)
 			if foe.timer <= 0 then
 				local origin = Foes.center(foe) + c.dir * (foe.radius + 0.6)
 				local aim = (c.to + Vector3.new(0, 2.5, 0) - origin).Unit
-				Spells.hostileFan(run, origin, aim, if run.floorNumber > 1 then 3 else 1, 0.32)
+				Spells.hostileFan(run, origin, aim, if run.depth > 1 then 3 else 1, 0.32)
 				Spells.makeNoise(run, origin, 0.5)
 				foe.timer = 2.2
 			end
@@ -50,7 +50,7 @@ return function(Foes, Spells, Party, WorldBuilder)
 			if foe.timer <= 0 then
 				charge(run, foe, c.dir, 0.7, 0.75 * S * 2)
 				-- High in the tower a charger rebounds off walls twice more.
-				foe.chargesLeft = if run.floorNumber >= 3 then 2 else 0
+				foe.chargesLeft = if run.depth >= 3 then 2 else 0
 				foe.timer = 3.6
 				return Vector3.zero
 			end
@@ -73,7 +73,7 @@ return function(Foes, Spells, Party, WorldBuilder)
 			for slot = 0, 1 do
 				local at = foe.position + Vector3.new((slot * 2 - 1) * 0.45 * S, 0, 0)
 				local wisp = Foes.spawn(run, "wisp", foe.room, at, { summoned = foe.summoned })
-				wisp.canMerge = (foe.canMerge ~= false) and run.floorNumber >= 2
+				wisp.canMerge = (foe.canMerge ~= false) and run.depth >= 2
 				table.insert(wisps, wisp)
 			end
 			wisps[1].sibling, wisps[2].sibling = wisps[2], wisps[1]
@@ -121,7 +121,7 @@ return function(Foes, Spells, Party, WorldBuilder)
 			if foe.throwing then
 				return Vector3.zero
 			end
-			if run.floorNumber >= 2 and foe.timer <= 0 and c.dist > 3.5 * S and c.dist < 10 * S then
+			if run.depth >= 2 and foe.timer <= 0 and c.dist > 3.5 * S and c.dist < 10 * S then
 				for _, other in run.foes do
 					if other.alive and other.kind == "mote" and not other.thrown and dist2(other.position, foe.position) < 3 * S then
 						foe.timer = 5.5

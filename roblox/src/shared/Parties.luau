@@ -256,13 +256,24 @@ function Parties.heat(mode: string, choice: number, unlocked: { number }): numbe
 	return math.clamp(math.floor(heat), 0, Heat.MAX)
 end
 
--- Why members of these levels cannot start this climb, or nil.
-function Parties.blocked(mode: string, levels: { number }): string?
+-- "The Daily Climb", "The Hollow Crown · Heroic".
+function Parties.modeName(mode: string): string
+	local name = Climbs.mode(mode).name
+	return if string.sub(name, 1, 4) == "The " then name else `The {name}`
+end
+
+-- Why members of these levels cannot start this climb, or nil. `alone`
+-- lets one player try a raid in Studio.
+function Parties.blocked(mode: string, levels: { number }, alone: boolean?): string?
 	local need = Climbs.requiredLevel(mode)
 	for _, level in levels do
 		if level < need then
-			return `The {Climbs.mode(mode).name} opens at level {need} for each of you.`
+			return `{Parties.modeName(mode)} opens at level {need} for each of you.`
 		end
+	end
+	local fewest = Climbs.mode(mode).minParty or 1
+	if #levels < fewest and not alone then
+		return `{Parties.modeName(mode)} takes at least {fewest} climbers. The Raid Finder can match you with more.`
 	end
 	return nil
 end
@@ -293,7 +304,9 @@ end
 
 export type ClimbInfo = { mode: string, floor: number, last: number, count: number }
 
-function Parties.canAsk(climb: ClimbInfo): (boolean, string?)
+-- Whether a player of this level may ask to join a climb on its next floor.
+function Parties.canAsk(climb: ClimbInfo, level: number?): (boolean, string?)
+	local need = Climbs.requiredLevel(climb.mode)
 	if climb.mode == "yard" then
 		return false, "They are in the Training Yard."
 	elseif Climbs.mode(climb.mode).seeded then
@@ -301,7 +314,9 @@ function Parties.canAsk(climb: ClimbInfo): (boolean, string?)
 	elseif climb.count >= Config.MAX_PARTY then
 		return false, "Their climb is full."
 	elseif climb.floor >= climb.last then
-		return false, "They are on the last floor."
+		return false, if Climbs.mode(climb.mode).raid then "They are on the last wing." else "They are on the last floor."
+	elseif level and level < need then
+		return false, `{Parties.modeName(climb.mode)} opens at level {need}.`
 	end
 	return true, nil
 end

@@ -237,6 +237,25 @@ local function relicCard(id: string)
 	}
 end
 
+-- Lays relics out for one climber to pick from, the same ones each time
+-- the same key is asked for. Returns false if there are none left to offer.
+function Loot.offer(run, climber, key: string, count: number, boost: number, title: string, prompt: ProximityPrompt?): boolean
+	-- Treasure Sense (Ember Tree): one more relic to choose from.
+	local extra = if climber.tree and climber.tree.flags.treasure_sense then 1 else 0
+	local ids = Loot.offerRelics(run, climber, key, count + extra, boost)
+	if #ids == 0 then
+		return false
+	end
+	climber.offers = climber.offers or {}
+	climber.offers[key] = { ids = ids, prompt = prompt }
+	local cards = {}
+	for _, id in ids do
+		table.insert(cards, relicCard(id))
+	end
+	offerEvent:FireClient(climber.player, { kind = "relic", key = key, options = cards, title = title })
+	return true
+end
+
 local function pedestal(run, position: Vector3, color: Color3, label: string): (Part, ProximityPrompt)
 	local stone = Instance.new("Part")
 	stone.Name = "Pedestal"
@@ -292,19 +311,7 @@ function Loot.reliquary(run, position: Vector3, count: number, boost: number, ke
 			notify:FireClient(player, { title = "You took your relic here", line = "", color = Color3.fromHex("d8c8a8"), kind = "small" })
 			return
 		end
-		-- Treasure Sense (Ember Tree): one more relic to choose from.
-		local extra = if climber.tree and climber.tree.flags.treasure_sense then 1 else 0
-		local ids = Loot.offerRelics(run, climber, offerKey, count + extra, boost)
-		if #ids == 0 then
-			return
-		end
-		climber.offers = climber.offers or {}
-		climber.offers[offerKey] = { ids = ids, prompt = prompt }
-		local cards = {}
-		for _, id in ids do
-			table.insert(cards, relicCard(id))
-		end
-		offerEvent:FireClient(player, { kind = "relic", key = offerKey, options = cards, title = "Choose a relic" })
+		Loot.offer(run, climber, offerKey, count, boost, "Choose a relic", prompt)
 	end)
 end
 
@@ -404,7 +411,7 @@ function Loot.choose(run, climber, key: string, index: number)
 	end
 	climber.takenHere[key] = true
 	climber.offers[key] = nil
-	if not run.mode.practice then
+	if offer.prompt and not run.mode.practice then
 		markTaken(offer.prompt, climber)
 	end
 	run.Director.giveRelic(run, climber, id)

@@ -304,10 +304,10 @@ end)
 
 test("Every foe a floor names exists, and has server behaviour", function()
 	local specs = ""
-	for _, name in { "Classic", "Theme", "Bosses", "Yard" } do
+	for _, name in { "Classic", "Theme", "Bosses", "Yard", "Raid" } do
 		specs ..= fs.readFile(`src/server/Run/Kinds/{name}.luau`)
 	end
-	for _, floor in Floors.list do
+	for _, floor in Floors.byId do
 		check(SharedFoes[floor.boss.kind] and SharedFoes[floor.boss.kind].boss, `{floor.id}: boss {floor.boss.kind}`)
 		check(string.find(specs, `kinds.{floor.boss.kind} =`, 1, true), `no behaviour for boss {floor.boss.kind}`)
 		for _, entry in floor.roster do
@@ -2155,6 +2155,16 @@ test("The owner's /live command", function()
 	equal(Calendar.cleanLive(nil).kindling, "auto")
 end)
 
+test("A pair of wardens is only as sturdy as the smaller half of a party", function()
+	local Raids = load("Raids")
+	equal(Raids.hands(2, false), 2, "one boss takes everyone")
+	equal(Raids.hands(3, false), 3)
+	equal(Raids.hands(2, true), 2)
+	check(Raids.hands(3, true) > 2 and Raids.hands(3, true) < 2.5, "a third climber has only one side to stand on")
+	equal(Raids.hands(4, true), 4)
+	equal(Raids.hands(1, true), 1, "a tester alone")
+end)
+
 test("Reminders: one a day, for tomorrow, and only when they mean something", function()
 	local Reminders = load("Reminders")
 	local now = utc(2027, 1, 20, 16, 30)
@@ -2167,13 +2177,19 @@ test("Reminders: one a day, for tomorrow, and only when they mean something", fu
 	local late = Reminders.plan({ level = 8, streak = 5 }, utc(2027, 1, 20, 23, 40))
 	equal(late.at, utc(2027, 1, 21, 21), "with time left to come back")
 	equal(Reminders.plan({ level = 1, streak = 1 }, now), nil, "not before the daily climb opens")
+	local night = Reminders.plan({ level = 25, streak = 5, raidAt = now + 30 * 3600 }, now)
+	equal(night.kind, "raid", "the guild's raid night comes first")
+	equal(night.at, now + 29 * 3600, "an hour before it")
+	equal(Reminders.plan({ level = 25, streak = 5, raidAt = now + 5 * 86400 }, now).kind, "streak", "there is time for others till then")
+	equal(Reminders.plan({ level = 25, streak = 5, raidAt = now + 4000 }, now).kind, "streak", "they are here, and hear it in the game")
+	equal(Reminders.plan({ level = 9, streak = 5, raidAt = now + 30 * 3600 }, now).kind, "streak", "raids are closed to them")
 end)
 
 test("Old saves get this season's record and keep everything else", function()
 	local Progression = load("Progression")
 	local old = { version = 6, xp = 5000, embers = 77, owned = { trail_moss = true }, heatUnlocked = 10 }
 	local p = Progression.migrate(old, utc(2026, 12, 22))
-	equal(p.version, 7)
+	equal(p.version, Progression.PROFILE_VERSION)
 	equal(p.embers, 77)
 	equal(p.season.light, 0)
 	equal(p.season.claimed, 0)
@@ -2300,6 +2316,499 @@ test("Board prizes: a nameplate the first time, Embers after", function()
 		end
 	end
 	equal(Leagues.PRIZES.gauntlet.top1.cosmetic, "nameplate_crown")
+end)
+
+-- Raids ------------------------------------------------------------------------------
+
+test("Raid difficulties: each its own climb, for two to four, each harder", function()
+	local Raids, Climbs, Parties = load("Raids"), load("Climbs"), load("Parties")
+	equal(#Raids.list, 3)
+	local before = { level = 0, heat = -1, marks = 0 }
+	for _, d in Raids.list do
+		check(d.level > before.level and d.heat > before.heat and d.marks > before.marks, `{d.id} is a step up`)
+		before = d
+		local mode = Climbs.MODES[d.mode]
+		check(mode, `{d.id} is a kind of climb`)
+		equal(mode.raid, d.id)
+		equal(mode.floors, Raids.WINGS, "a floor for each wing")
+		equal(Climbs.requiredLevel(d.mode), d.level)
+		equal(mode.resumable, false)
+		equal(mode.countsAsWin, false, "wins are the tower's")
+		equal(Climbs.gentle({ 0, 0 }, d.mode, 0), false, "never gentle")
+		equal(Raids.ofMode(d.mode), d)
+		check(Parties.blocked(d.mode, { d.level, d.level - 1 }) ~= nil, "everyone needs the level")
+		check(Parties.blocked(d.mode, { d.level }) ~= nil, "not alone")
+		equal(Parties.blocked(d.mode, { d.level }, true), nil, "unless testing alone in Studio")
+		equal(Parties.blocked(d.mode, { d.level, 90 }), nil)
+	end
+	equal(Raids.list[1].level, 20)
+	equal(Raids.ofMode("climb"), nil)
+	equal(Parties.blocked("climb", { 1 }), nil, "a climb may still be done alone")
+	local info = { mode = "raid", floor = 1, last = 3, count = 2 }
+	equal(Parties.canAsk(info, 20), true, "a friend may join on the next wing")
+	equal(Parties.canAsk(info, 19), false, "at the level the raid needs")
+	equal(Parties.canAsk({ mode = "climb", floor = 1, last = 5, count = 2 }, 1), true)
+end)
+
+test("The week's raid: the same for everyone, and its three books all react together", function()
+	local Raids, Calendar, Reactions = load("Raids"), load("Calendar"), load("Reactions")
+	local now = utc(2026, 12, 23, 12)
+	local week = Calendar.raid(now)
+	equal(week.starts, utc(2026, 12, 21))
+	equal(week.ends, utc(2026, 12, 28))
+	equal(Calendar.raid(now + 3 * 86400).seed, week.seed)
+	check(Calendar.raid(now + 7 * 86400).seed ~= week.seed, "a new one each Monday")
+	for w = 2900, 3000 do
+		local books = Raids.books(Raids.seedOf(w))
+		equal(#books, 3, "three to choose from")
+		for i = 1, 3 do
+			for j = i + 1, 3 do
+				check(Reactions.between(books[i].element, books[j].element), `week {w}: {books[i].element} and {books[j].element}`)
+			end
+		end
+	end
+end)
+
+test("Mythic's affix changes every week and is never a gift", function()
+	local Calendar, Twists, Heat, Raids = load("Calendar"), load("Twists"), load("Heat"), load("Raids")
+	local seen, count = {}, 0
+	local last = nil
+	local start = utc(2026, 12, 21)
+	for i = 0, 2 * #Twists.RAID - 1 do
+		local id = Calendar.raid(start + i * 7 * 86400).affix
+		check(id ~= last, "not twice running")
+		last = id
+		if not seen[id] then
+			seen[id] = true
+			count += 1
+		end
+	end
+	equal(count, #Twists.RAID, "it works through them all")
+	-- On top of heat 10 each must still change something.
+	local base = Heat.rules(Raids.byId.mythic.heat)
+	for _, id in Twists.RAID do
+		local rules = Twists.apply(base, { id })
+		local changed = #rules.layers > 0
+		for k, v in base :: any do
+			changed = changed or (type(v) == "number" and (rules :: any)[k] ~= v)
+		end
+		check(changed, `{id} does nothing at heat {Raids.byId.mythic.heat}`)
+	end
+	-- What a raid starts with.
+	local now = start + 3600
+	local mythic = Calendar.launch("raid_mythic", now, false)
+	equal(mythic.seed, Calendar.raid(now).seed)
+	equal(mythic.twists[1], Calendar.raid(now).affix)
+	equal(#mythic.twists, 1)
+	local normal = Calendar.launch("raid", now, false)
+	equal(normal.seed, mythic.seed, "one week, one raid")
+	equal(#normal.twists, 0, "no weekly twist on top")
+end)
+
+test("Raid wings: three sound floors, each with a lesson before its boss", function()
+	local Raids, RaidWings, FloorGen, Floors, Foes = load("Raids"), load("RaidWings"), load("FloorGen"), load("Floors"), load("Foes")
+	equal(#Floors.raids, Raids.WINGS)
+	for wing = 1, Raids.WINGS do
+		local plan = RaidWings.plan(wing, 1234)
+		local floor = Floors.byId[plan.floorId]
+		equal(floor, Floors.raids[wing])
+		check(Foes[floor.boss.kind] and Foes[floor.boss.kind].boss, `wing {wing} has a boss`)
+		for _, r in floor.roster do
+			check(Foes[r.kind] and not Foes[r.kind].boss, r.kind)
+		end
+		local depth = FloorGen.distances(plan)
+		local counts = {}
+		local lesson, boss, start
+		for id, room in plan.rooms do
+			check(depth[id], `wing {wing}: room {id} cannot be reached`)
+			equal(room.depth, depth[id])
+			counts[room.type] = (counts[room.type] or 0) + 1
+			if room.foes then
+				lesson = room
+				for _, f in room.foes do
+					check(Foes[f.kind], `a lesson of {f.kind}`)
+				end
+			end
+			if room.type == "boss" then
+				boss = room
+			elseif room.type == "start" then
+				start = room
+			end
+			for _, c in room.cells do
+				equal(plan.owners[FloorGen.key(c.x, c.z)], id, "a cell is one room's")
+			end
+			-- Fixed lanterns and pillars stand inside their room.
+			for _, list in { room.lanterns or {}, room.pillars or {} } do
+				for _, at in list do
+					local minX, minZ, maxX, maxZ = math.huge, math.huge, -math.huge, -math.huge
+					for _, c in room.cells do
+						minX, maxX = math.min(minX, c.x * 48), math.max(maxX, (c.x + 1) * 48)
+						minZ, maxZ = math.min(minZ, c.z * 48), math.max(maxZ, (c.z + 1) * 48)
+					end
+					check(math.abs(at.x) <= (maxX - minX) / 2 - 3 and math.abs(at.z) <= (maxZ - minZ) / 2 - 3, "inside its walls")
+				end
+			end
+		end
+		equal(counts.start, 1)
+		equal(counts.boss, 1)
+		check(counts.combat >= 4, "four fights and more")
+		check(lesson, `wing {wing} teaches its boss's trick first`)
+		check(depth[lesson.id] < depth[boss.id], "before the boss")
+		equal(#boss.portals, 1, "one way in")
+		equal(#boss.cells, 4, "a great hall")
+		equal(#start.portals, if wing == 1 then 1 else 4, "between wings: a fire, a merchant and Death")
+		equal(counts.rest or 0, if wing == 1 then 0 else 1)
+		equal(counts.dark or 0, if wing == 1 then 0 else 1)
+		equal(counts.shop or 0, if wing == 1 then 0 else 1)
+		for id, portal in plan.portals do
+			equal(plan.owners[FloorGen.key(portal.cell.x, portal.cell.z)], portal.a, id)
+			equal(plan.owners[FloorGen.key(portal.cell.x + portal.dir.x, portal.cell.z + portal.dir.z)], portal.b, id)
+		end
+	end
+	equal(#Floors.list, 8, "a climb never meets a raid's floors")
+	for seed = 1, 40 do
+		for _, theme in Floors.climb(seed).themes do
+			check(not table.find(Floors.raids, Floors.byId[theme]), "nor by chance")
+		end
+	end
+end)
+
+test("The raid week: a wing pays Marks once, and the difference on a harder one", function()
+	local Raids = load("Raids")
+	local normal, heroic, mythic = Raids.byId.normal, Raids.byId.heroic, Raids.byId.mythic
+	local r = Raids.clean(nil, 100)
+	local got = Raids.finishWing(r, "normal", 1, 500)
+	equal(got.marks, normal.marks)
+	equal(got.fresh, true)
+	equal(#got.firsts, 0)
+	equal(Raids.finishWing(r, "normal", 1, 400).marks, 0, "once a week")
+	got = Raids.finishWing(r, "heroic", 1, 600)
+	equal(got.marks, heroic.marks - normal.marks, "a harder clear pays the rest")
+	equal(got.fresh, true)
+	got = Raids.finishWing(r, "normal", 1, 300)
+	equal(got.marks, 0)
+	equal(got.fresh, false)
+	equal(Raids.finishWing(r, "mythic", 1, 300).marks, mythic.marks - heroic.marks)
+	equal(r.wings, 5, "wings cleared, ever")
+	-- A new week starts over; what was cleared for good stays.
+	r.firsts.normal = true
+	local next = Raids.clean(r, 101)
+	equal(next.firsts.normal, true)
+	equal(next.wings, 5)
+	equal(Raids.finishWing(next, "normal", 1, 500).marks, normal.marks)
+	-- And the same week is kept.
+	local same = Raids.clean(next, 101)
+	equal(Raids.finishWing(same, "normal", 1, 500).marks, 0)
+	equal(Raids.marksLeft(Raids.clean(nil, 1), "normal"), 3 * normal.marks)
+	equal(Raids.marksLeft(same, "normal"), 2 * normal.marks)
+end)
+
+test("First clears: every wing in one week, three tree points a difficulty", function()
+	local Raids = load("Raids")
+	local r = Raids.clean(nil, 100)
+	Raids.finishWing(r, "normal", 1, 500)
+	Raids.finishWing(r, "heroic", 2, 500)
+	equal(Raids.treePoints(r), 0)
+	local got = Raids.finishWing(r, "normal", 3, 500)
+	equal(table.concat(got.firsts, ","), "normal", "a harder wing counts for an easier raid")
+	equal(Raids.treePoints(r), Raids.TREE_POINTS)
+	equal(#Raids.finishWing(r, "normal", 3, 500).firsts, 0, "once")
+	-- All of mythic at once clears the ones below too.
+	local s = Raids.clean(nil, 100)
+	Raids.finishWing(s, "mythic", 1, 500)
+	Raids.finishWing(s, "mythic", 2, 500)
+	equal(table.concat(Raids.finishWing(s, "mythic", 3, 500).firsts, ","), "normal,heroic,mythic")
+	equal(Raids.treePoints(s), 3 * Raids.TREE_POINTS)
+	-- Two weeks do not add up to one clear.
+	local t = Raids.clean(nil, 100)
+	Raids.finishWing(t, "normal", 1, 500)
+	Raids.finishWing(t, "normal", 2, 500)
+	t = Raids.clean(t, 101)
+	equal(#Raids.finishWing(t, "normal", 3, 500).firsts, 0)
+	-- Whatever a store held comes back safe.
+	local odd = Raids.clean({ week = "x", done = { 1 }, paid = 3, firsts = { nonsense = true, heroic = true }, wings = -4 }, 100)
+	equal(Raids.treePoints(odd), Raids.TREE_POINTS, "only real difficulties count")
+	equal(odd.wings, 0)
+end)
+
+test("Where a party's raid begins: the first wing anyone still needs", function()
+	local Raids = load("Raids")
+	local a, b = Raids.clean(nil, 100), Raids.clean(nil, 100)
+	equal(Raids.startWing({ a, b }, "normal"), 1)
+	Raids.finishWing(a, "normal", 1, 500)
+	equal(Raids.startWing({ a, b }, "normal"), 1, "b has not cleared it")
+	Raids.finishWing(b, "heroic", 1, 500)
+	equal(Raids.startWing({ a, b }, "normal"), 2, "a heroic clear counts for normal")
+	equal(Raids.startWing({ a, b }, "heroic"), 1, "not the other way round")
+	Raids.finishWing(a, "normal", 2, 500)
+	Raids.finishWing(a, "normal", 3, 500)
+	equal(Raids.startWing({ a }, "normal"), 1, "all done: from the start again")
+	equal(Raids.startWing({ a, b }, "normal"), 2)
+	equal(Raids.startWing({}, "normal"), 1)
+end)
+
+test("The raid board: one week's best mythic wings, faster is better", function()
+	local Raids = load("Raids")
+	local r = Raids.clean(nil, 100)
+	equal(Raids.finishWing(r, "mythic", 1, 600).total, nil)
+	Raids.finishWing(r, "mythic", 2, 700)
+	equal(Raids.finishWing(r, "mythic", 3, 800).total, 2100)
+	equal(Raids.finishWing(r, "mythic", 2, 900).total, nil, "a slower wing changes nothing")
+	equal(Raids.finishWing(r, "mythic", 2, 650).total, 2050, "a faster one does")
+	check(Raids.score(2050) > Raids.score(2100), "faster is better")
+	equal(Raids.scoreText(Raids.score(2050)), "Cleared in 34:10")
+	check(Raids.score(10 ^ 7) > 0, "however long it took")
+	-- Easier wings never count for it.
+	local s = Raids.clean(nil, 100)
+	for wing = 1, 3 do
+		equal(Raids.finishWing(s, "heroic", wing, 500).total, nil)
+	end
+end)
+
+test("Starting a raid: relics for the wings already behind you", function()
+	local Raids = load("Raids")
+	equal(Raids.picks(1), 3)
+	equal(Raids.picks(2), 5)
+	equal(Raids.picks(3), 7)
+	equal(Raids.DRAFT_OFFERS, 5)
+end)
+
+test("Raid books: at most half a party carries the same one", function()
+	local Raids = load("Raids")
+	check(Raids.mayTake({}, 1, 2))
+	check(not Raids.mayTake({ 1 }, 1, 2), "two climbers, two elements")
+	check(Raids.mayTake({ 1 }, 2, 2))
+	check(Raids.mayTake({ 1 }, 1, 3))
+	check(not Raids.mayTake({ 1, 1 }, 1, 3))
+	check(not Raids.mayTake({ 1, 1 }, 1, 4))
+	check(Raids.mayTake({ 1, 1, 2 }, 2, 4))
+	check(not Raids.mayTake({}, 4, 2), "there are three")
+	check(Raids.mayTake({}, 1, 1), "alone in Studio")
+	-- Whoever is left can always take something.
+	for n = 1, 4 do
+		local taken = {}
+		for _ = 1, n do
+			local free = nil
+			for slot = 1, 3 do
+				if Raids.mayTake(taken, slot, n) then
+					free = slot
+					break
+				end
+			end
+			check(free, `party of {n}`)
+			table.insert(taken, free)
+		end
+	end
+end)
+
+test("Lanterns that must burn together: more time for fewer hands", function()
+	local Raids = load("Raids")
+	equal(Raids.window(4), 3)
+	check(Raids.window(3) > Raids.window(4) and Raids.window(2) > Raids.window(3) and Raids.window(1) > Raids.window(2))
+	-- `lit` holds when each lantern caught.
+	equal(Raids.verse({}, 4, 3, 10), "wait")
+	equal(Raids.verse({ 9, 9.5, 10 }, 4, 3, 10), "wait", "three of four")
+	equal(Raids.verse({ 7.5, 8, 9.5, 10 }, 4, 3, 10), "sung", "all within three seconds")
+	equal(Raids.verse({ 6.5, 9, 9.5 }, 4, 3, 10), "lost", "the first burned out alone")
+	equal(Raids.verse({ 6.5, 9, 9.5, 10 }, 4, 3, 10), "lost", "too far apart")
+end)
+
+test("Twins: neither may fall far behind the other", function()
+	local Raids = load("Raids")
+	equal(Raids.lagging(0.8, 0.75), nil, "within a tenth")
+	equal(Raids.lagging(0.8, 0.6), 2, "the lower one is warded")
+	equal(Raids.lagging(0.5, 0.9), 1)
+	equal(Raids.lagging(1, 0.9), nil, "exactly a tenth is allowed")
+end)
+
+test("The falling floor: ring by ring from the edge, and never the middle", function()
+	local Raids = load("Raids")
+	local n = 8
+	local rings = {}
+	for x = 1, n do
+		for z = 1, n do
+			local ring = Raids.ringOf(x, z, n)
+			rings[ring] = (rings[ring] or 0) + 1
+		end
+	end
+	equal(rings[1], 28, "the outer ring")
+	equal(rings[2], 20)
+	equal(rings[3], 12)
+	equal(rings[4], 4, "the middle")
+	equal(Raids.ringsDown(0.5), 0, "whole until the last third")
+	equal(Raids.ringsDown(0.3), 1)
+	check(Raids.ringsDown(0.01) == 2, "two rings always stay")
+	local last = 0
+	for hp = 100, 0, -1 do
+		local down = Raids.ringsDown(hp / 100)
+		check(down >= last, "a fallen ring stays fallen")
+		last = down
+	end
+end)
+
+test("The Raid Finder: four at once, fewer after a wait, first come first", function()
+	local Raids = load("Raids")
+	local function entry(id: number, size: number, at: number, need: number?, seen: number?)
+		return { id = tostring(id), size = size, need = need or 1, at = at, seen = seen or 1000, job = "a" }
+	end
+	local function show(groups: any): string
+		local out = {}
+		for _, g in groups do
+			local ids = {}
+			for _, e in g.entries do
+				table.insert(ids, e.id)
+			end
+			table.insert(out, `{table.concat(ids, "+")}@{g.wing}`)
+		end
+		return table.concat(out, " ")
+	end
+	equal(show(Raids.match({}, 1000)), "")
+	equal(show(Raids.match({ entry(1, 1, 999), entry(2, 1, 998) }, 1000)), "", "two wait for more")
+	equal(show(Raids.match({ entry(1, 1, 999), entry(2, 1, 998), entry(3, 2, 997) }, 1000)), "3+2+1@1", "four go at once")
+	equal(show(Raids.match({ entry(1, 1, 950), entry(2, 2, 998) }, 1000)), "1+2@1", "three after 45 seconds")
+	equal(show(Raids.match({ entry(1, 1, 950), entry(2, 1, 998) }, 1000)), "", "two not yet")
+	equal(show(Raids.match({ entry(1, 1, 905), entry(2, 1, 998) }, 1000)), "1+2@1", "two after 90")
+	equal(show(Raids.match({ entry(1, 1, 100) }, 1000)), "", "nobody goes alone")
+	equal(show(Raids.match({ entry(1, 1, 905), entry(2, 1, 998, 1, 900) }, 1000)), "", "someone who has gone is not counted")
+	equal(show(Raids.match({ entry(1, 2, 990), entry(2, 1, 991), entry(3, 2, 992) }, 1000)), "1+3@1", "a full group before the order")
+	-- The same wing first, others when nobody else is there.
+	local mixed = { entry(1, 2, 990, 2), entry(2, 2, 991, 1), entry(3, 2, 992, 2), entry(4, 2, 993, 1) }
+	equal(show(Raids.match(mixed, 1000)), "1+3@2 2+4@1")
+	equal(show(Raids.match({ entry(1, 2, 990, 3), entry(2, 2, 991, 1) }, 1000)), "1+2@1", "together from the earlier wing")
+	-- However they are listed, every server finds the same groups.
+	local a = { entry(5, 1, 990), entry(6, 1, 990), entry(7, 1, 990), entry(8, 1, 990), entry(9, 1, 990) }
+	local b = { a[3], a[5], a[1], a[4], a[2] }
+	equal(show(Raids.match(a, 1000)), show(Raids.match(b, 1000)))
+end)
+
+test("Raid night: a guild's hour, told when it is near", function()
+	local Guilds = load("Guilds")
+	local g = Guilds.new("g1", "Lamps", "LMP", 1, "Ann", 100)
+	g.members["2"] = { n = "Bo", r = "member", j = 0, s = 0, w = 0, t = 0 }
+	local now = 1000000
+	equal(Guilds.setRaid(g, 2, now + 7200, now), false, "officers and the leader")
+	equal(Guilds.setRaid(g, 1, now - 10, now), false, "not in the past")
+	equal(Guilds.setRaid(g, 1, now + 30 * 86400, now), false, "within the week")
+	equal(Guilds.setRaid(g, 1, now + 7200, now), true)
+	equal(g.raidAt, now + 7200)
+	equal(Guilds.raidNotice(g.raidAt, now), nil, "two hours is early")
+	equal(Guilds.raidNotice(g.raidAt, now + 3600), "hour")
+	equal(Guilds.raidNotice(g.raidAt, now + 6700), "soon")
+	equal(Guilds.raidNotice(g.raidAt, now + 7210), "now")
+	equal(Guilds.raidNotice(g.raidAt, now + 7200 + 3700), nil, "it is over")
+	equal(Guilds.clean(g).raidAt, now + 7200, "it is saved")
+	equal(Guilds.setRaid(g, 1, nil, now), true, "called off")
+	equal(g.raidAt, nil)
+	g.raidAt = "soon"
+	equal(Guilds.clean(g).raidAt, nil)
+end)
+
+test("Raids open at level 20, and the goal card remembers them", function()
+	local Progression, Goals, Raids, Badges = load("Progression"), load("Goals"), load("Raids"), load("Badges")
+	for _, d in Raids.list do
+		local found = false
+		for _, gate in Progression.GATES do
+			found = found or (gate.level == d.level and string.find(string.lower(gate.text), "raid") ~= nil)
+		end
+		check(found, `level {d.level} says what it opens`)
+		check(Badges.byKey[`raid_{d.id}`], `a badge for {d.id}`)
+	end
+	local p = Progression.newProfile(utc(2026, 12, 23))
+	check(p.raid and p.raid.wings == 0)
+	local old = Progression.migrate({ version = 7, xp = 5000 }, utc(2026, 12, 23))
+	equal(old.xp, 5000)
+	check(old.raid.week > 0, "an older save gets this week's record")
+	local facts = {
+		boxReady = false,
+		freePoints = 0,
+		level = 25,
+		xpInto = 0,
+		xpNeed = 1500,
+		quests = {},
+		journey = nil,
+		raid = { wings = 2, marks = 60 },
+	}
+	local goal = Goals.next(facts)
+	equal(goal.kind, "raid")
+	check(string.find(goal.line, "60 Marks", 1, true), goal.line)
+	facts.raid = nil
+	equal(Goals.next(facts).kind, "level")
+end)
+
+test("A wing's pay: the wing by name, and the difficulty instead of heat", function()
+	local Progression = load("Progression")
+	local base = {
+		won = true,
+		floorsCleared = 1,
+		roomsCleared = 5,
+		kills = 40,
+		bossKilled = true,
+		reactions = 0,
+		crossReactions = 0,
+		relights = 0,
+		newDiscoveries = 0,
+		seconds = 600,
+		heat = 0,
+		mode = "raid",
+		wing = "The Divided Gate",
+	}
+	local normal = Progression.reward(base)
+	local labels = {}
+	for _, l in normal.lines do
+		table.insert(labels, l.label)
+	end
+	check(table.find(labels, "The Divided Gate cleared"), table.concat(labels, ", "))
+	local hard = table.clone(base)
+	hard.heat = 5
+	hard.mode = "raid_heroic"
+	local heroic = Progression.reward(hard)
+	check(heroic.xp > normal.xp, "a harder raid pays more")
+	local said = false
+	for _, l in heroic.lines do
+		said = said or l.label == "Heroic"
+		check(not string.find(l.label, "Heat"), l.label)
+	end
+	check(said, "and says why")
+end)
+
+test("A weekly quest for raiders, only once raids are open", function()
+	local Quests = load("Quests")
+	local seen = { [19] = false, [20] = false }
+	for level in seen do
+		for week = 1, 200 do
+			for _, q in Quests.weeklyFor(7, week, { heatUnlocked = 0, level = level }) do
+				if Quests.byId[q.id].stat == "raidWings" then
+					seen[level] = true
+				end
+			end
+		end
+	end
+	equal(seen[19], false, "not before level 20")
+	equal(seen[20], true)
+end)
+
+test("Raid spoils: Marks buy them, some only after a clear, and the board has a frame", function()
+	local Cosmetics, Leagues, Wardrobe, Raids = load("Cosmetics"), load("Leagues"), load("Wardrobe"), load("Raids")
+	local gated = 0
+	local kinds = {}
+	for _, c in Cosmetics.valor() do
+		if c.raid then
+			gated += 1
+			kinds[c.slot] = true
+			check(Raids.byId[c.raid], `{c.id} asks for a real difficulty`)
+			check(string.find(Cosmetics.howToGet(c), Raids.byId[c.raid].name, 1, true), Cosmetics.howToGet(c))
+		end
+	end
+	check(gated >= 5, "a shelf for raiders")
+	check(kinds.lantern and kinds.familiar and kinds.title, "raid lanterns, familiars and a title")
+	equal(Cosmetics.byId.title_crownbreaker.raid, "normal")
+	local r = Raids.clean(nil, 1)
+	equal(Raids.mayBuy(r, Cosmetics.byId.title_crownbreaker), false)
+	r.firsts.normal = true
+	equal(Raids.mayBuy(r, Cosmetics.byId.title_crownbreaker), true)
+	equal(Raids.mayBuy(r, Cosmetics.byId.title_guildsworn), true, "the rest are open to all")
+	equal(Wardrobe.priceNow("valor", "title_crownbreaker", 0), Cosmetics.byId.title_crownbreaker.marks)
+	check(Leagues.PRIZES.raid.top10, "the top tenth")
 end)
 
 -- Report -------------------------------------------------------------------------
