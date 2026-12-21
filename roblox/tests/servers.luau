@@ -5,9 +5,9 @@
 -- Parties, invites between servers and joining a climb in progress only
 -- happen across published servers, so Studio cannot show them. This loads
 -- the real server modules (Social, Links, Teleport, Prompts, Friends,
--- Run/Guests) once per pretend server. Only Roblox's own services are
+-- GuildHall, Run/Guests) once per pretend server. Only Roblox's own services are
 -- stand-ins: teleports really move a player from one server to another,
--- and MemoryStore and MessagingService are shared between them.
+-- and DataStores, MemoryStore and MessagingService are shared between them.
 
 local fs = require("@lune/fs")
 local luau = require("@lune/luau")
@@ -25,6 +25,9 @@ local stores: { [string]: { [string]: any } } = {}
 local topics: { [string]: { (any) -> () } } = {}
 local friendships: { [string]: boolean } = {}
 local guids = 0
+local saved: { [string]: { [string]: any } } = {} -- DataStores by name
+local readDelay = 0 -- seconds between a read and its answer
+local storesDown: string? = nil -- "all", or the start of the keys that fail to write
 
 local function befriend(a: number, b: number)
 	friendships[`{a}:{b}`] = true
@@ -65,6 +68,66 @@ local function store(name: string)
 				table.insert(out, { key = key, value = value })
 			end
 			return out
+		end,
+	}
+end
+
+-- What a DataStore gives back is always a copy.
+local function copy(value: any): any
+	if type(value) ~= "table" then
+		return value
+	end
+	local out = {}
+	for k, v in value do
+		assert(type(k) == "string" or #value > 0, `a DataStore keeps string keys, not {tostring(k)}`)
+		out[k] = copy(v)
+	end
+	return out
+end
+
+local function dataStore(name: string)
+	saved[name] = saved[name] or {}
+	local data = saved[name]
+	local function reach(key, writing)
+		assert(#key <= 50, "a DataStore key is 50 bytes at most")
+		if storesDown == "all" or (writing and storesDown and string.sub(key, 1, #storesDown) == storesDown) then
+			error("502: the service is down")
+		end
+	end
+	return {
+		GetAsync = function(_, key)
+			reach(key)
+			local value = copy(data[key])
+			task.wait(readDelay)
+			return value
+		end,
+		UpdateAsync = function(_, key, fn)
+			reach(key, true)
+			task.wait()
+			local value = fn(copy(data[key]))
+			if value ~= nil then
+				data[key] = copy(value)
+			end
+			return copy(value)
+		end,
+		RemoveAsync = function(_, key)
+			reach(key)
+			data[key] = nil
+		end,
+		GetSortedAsync = function(_, ascending, limit)
+			reach("")
+			local rows = {}
+			for key, value in data do
+				table.insert(rows, { key = key, value = value })
+			end
+			table.sort(rows, function(a, b)
+				return if ascending then a.value < b.value else a.value > b.value
+			end)
+			return {
+				GetCurrentPage = function()
+					return table.move(rows, 1, math.min(limit, #rows), 1, {})
+				end,
+			}
 		end,
 	}
 end
@@ -180,6 +243,24 @@ local function newServer(job: string, privateId: string?, ownerId: number?)
 				table.insert(topics[topic], fn)
 			end,
 		},
+		DataStoreService = {
+			GetDataStore = function(_, name)
+				return dataStore(name)
+			end,
+			GetOrderedDataStore = function(_, name)
+				return dataStore(name)
+			end,
+		},
+		TextService = {
+			FilterStringAsync = function(_, text, from)
+				assert(players:GetPlayerByUserId(from), "the author must be on this server")
+				return {
+					GetNonChatStringForBroadcastAsync = function()
+						return (string.gsub(text, "[Dd]arn", "####"))
+					end,
+				}
+			end,
+		},
 		SocialService = {
 			GetPlayersByPartyId = function(_, id)
 				local out = {}
@@ -253,7 +334,7 @@ local function newServer(job: string, privateId: string?, ownerId: number?)
 	local loaded = {}
 	local serverFolder = {}
 	local runFolder = { Parent = serverFolder }
-	for _, name in { "Social", "Links", "Teleport", "Prompts", "Friends" } do
+	for _, name in { "Social", "Links", "Teleport", "Prompts", "Friends", "GuildHall" } do
 		serverFolder[name] = { path = `src/server/{name}.luau`, Parent = serverFolder }
 	end
 	runFolder.Guests = { path = "src/server/Run/Guests.luau", Parent = runFolder }
@@ -281,6 +362,9 @@ local function newServer(job: string, privateId: string?, ownerId: number?)
 						PlaceId = PLACE,
 						PrivateServerId = privateId or "",
 						PrivateServerOwnerId = ownerId or 0,
+						BindToClose = function(_, fn)
+							server.close = fn
+						end,
 						GetService = function(_, name)
 							return assert(services[name], name)
 						end,
@@ -332,8 +416,8 @@ local function newServer(job: string, privateId: string?, ownerId: number?)
 		removing.fire(player)
 	end
 	-- What a client would send.
-	function server.says(player, message)
-		event("Social").OnServerEvent.fire(player, message)
+	function server.says(player, message, remote)
+		event(remote or "Social").OnServerEvent.fire(player, message)
 		task.wait(0.03)
 	end
 	function server.find(id: number)
@@ -349,8 +433,34 @@ end
 -- A world of Hearths, and the climbs they start --------------------------------------------
 
 local function newWorld()
-	servers, reserved, stores, topics, friendships = {}, {}, {}, {}, {}
-	local world = { climbs = {} }
+	servers, reserved, stores, topics, friendships, saved, storesDown, readDelay = {}, {}, {}, {}, {}, {}, nil, 0
+	local world = { climbs = {}, profiles = {} }
+	-- The guild halls of a server, over profiles every server shares.
+	local function halls(server)
+		local hall = server.module("GuildHall")
+		hall.FLUSH_SECONDS, hall.RETRY_SECONDS, hall.ASK_GAP = 0.01, 0.001, 0
+		hall.start({
+			get = function(player)
+				return player.Parent and world.profiles[player.UserId]
+			end,
+			update = function(player, change)
+				if player.Parent then
+					change(world.profiles[player.UserId])
+				end
+			end,
+			journey = function(_, data, id)
+				data.journey[id] = true
+			end,
+		})
+		server.hall = hall
+	end
+	-- Someone who can found a guild, joining a server.
+	function world.member(server, id: number, name: string)
+		world.profiles[id] = world.profiles[id] or { guild = "", guildAsk = "", marks = 0, contractWeek = 0, embers = 3000, journey = {} }
+		local player = server.join(newPlayer(id, name, {}, { Level = 12, HeatUnlocked = 0 }))
+		task.wait(0.03)
+		return player
+	end
 	function world.hearth(job: string, privateId: string?, ownerId: number?)
 		local server = newServer(job, privateId, ownerId)
 		server.world = world
@@ -358,6 +468,7 @@ local function newWorld()
 		server.module("Social").start(function(group, mode, heat)
 			return server.module("Teleport").toNewRun(group, 7, { heat = heat, daily = mode == "daily", mode = mode })
 		end, nil)
+		halls(server)
 		if not world.public then
 			world.public = server
 		end
@@ -780,6 +891,321 @@ test("Heat and level gates hold for the whole party", function()
 	hearth.says(a, { op = "start" })
 	settle()
 	equal(#world.climbs, 0, "and does not start")
+end)
+
+-- Guilds -------------------------------------------------------------------------------------------
+
+local function guildAsk(server, player, message)
+	server.says(player, message, "Guild")
+	settle()
+end
+
+-- The last answer a client got for a Guild ask.
+local function guildGot(player, op: string): any
+	for i = #player.got, 1, -1 do
+		if player.got[i].event == "Guild" and player.got[i].message.op == op then
+			return player.got[i].message
+		end
+	end
+	return nil
+end
+
+local function guildSeen(player): any
+	local m = guildGot(player, "state")
+	return m and m.guild
+end
+
+-- The one guild record saved, straight from the store.
+local function record(): any
+	for key, value in saved.EmberkeepGuilds_v1 or {} do
+		if string.sub(key, 1, 2) == "g_" then
+			return value
+		end
+	end
+	return nil
+end
+
+local function founded(server, player, name: string?, tag: string?)
+	guildAsk(server, player, { op = "found", name = name or "Night Lamps", tag = tag or "LAMP" })
+	return player.attributes.GuildId
+end
+
+test("Founding a guild: paid for once, and its name and tag are taken everywhere", function()
+	local world = newWorld()
+	local h1, h2 = world.hearth("h1"), world.hearth("h2")
+	local ash = world.member(h1, 1, "Ash")
+	h1.says(ash, { op = "found", name = "Night Lamps", tag = "lamp" }, "Guild")
+	h1.says(ash, { op = "found", name = "Night Lamps", tag = "lamp" }, "Guild")
+	settle()
+	equal(world.profiles[1].embers, 500, "2,500 Embers, once")
+	check(world.profiles[1].guild ~= "" and world.profiles[1].guild == ash.attributes.GuildId, "Ash is in it")
+	equal(ash.attributes.GuildTag, "LAMP", "with its tag")
+	equal(guildSeen(ash).name, "Night Lamps", "and sees it")
+	check(world.profiles[1].journey.guild, "the Journey counts it")
+	local bryn = world.member(h2, 2, "Bryn")
+	founded(h2, bryn, "NIGHT LAMPS", "NEWS")
+	equal(world.profiles[2].guild, "", "the name is taken on another server, whatever its case")
+	founded(h2, bryn, "Other Lamps", "LAMP")
+	equal(world.profiles[2].guild, "", "so is the tag")
+	equal(world.profiles[2].embers, 3000, "and nothing was paid")
+	founded(h2, bryn, "Other Lamps", "NEWS")
+	check(world.profiles[2].guild ~= "", "a name turned down for its tag is free again")
+end)
+
+test("Founding needs the level, the Embers and a fit name", function()
+	local world = newWorld()
+	local h1 = world.hearth("h1")
+	local ash = world.member(h1, 1, "Ash")
+	ash.attributes.Level = 9
+	founded(h1, ash)
+	equal(world.profiles[1].guild, "", "level 9 is too low")
+	ash.attributes.Level = 10
+	world.profiles[1].embers = 2499
+	founded(h1, ash)
+	equal(world.profiles[1].guild, "", "one Ember short")
+	world.profiles[1].embers = 2500
+	founded(h1, ash, "Darn Lamps")
+	equal(world.profiles[1].guild, "", "a name the filter changes")
+	founded(h1, ash, "<b>")
+	equal(world.profiles[1].guild, "", "or no name at all")
+	equal(world.profiles[1].embers, 2500, "all of them free")
+	equal(next(saved.EmberkeepGuilds_v1 or {}), nil, "and nothing left behind")
+	founded(h1, ash)
+	equal(world.profiles[1].embers, 0, "then it works")
+end)
+
+test("A founding that cannot be saved costs nothing and frees the name", function()
+	local world = newWorld()
+	local h1 = world.hearth("h1")
+	h1.loud = false
+	local ash = world.member(h1, 1, "Ash")
+	storesDown = "g_"
+	founded(h1, ash)
+	equal(world.profiles[1].embers, 3000, "nothing paid")
+	equal(world.profiles[1].guild, "", "no guild")
+	storesDown = nil
+	founded(h1, ash)
+	check(world.profiles[1].guild ~= "", "the name is still free")
+end)
+
+test("Finding a guild by its tag and joining it from another Hearth", function()
+	local world = newWorld()
+	local h1, h2 = world.hearth("h1"), world.hearth("h2")
+	local ash = world.member(h1, 1, "Ash")
+	local id = founded(h1, ash)
+	guildAsk(h1, ash, { op = "mode", join = "open" })
+	local bryn = world.member(h2, 2, "Bryn")
+	guildAsk(h2, bryn, { op = "find", tag = "lamp" })
+	local row = guildGot(bryn, "search").row
+	equal(row.id, id, "found by tag")
+	equal(row.count, 1, "with its size")
+	guildAsk(h2, bryn, { op = "list" })
+	equal(#guildGot(bryn, "list").rows, 1, "it is on the list of guilds looking for members")
+	guildAsk(h2, bryn, { op = "join", id = id })
+	equal(world.profiles[2].guild, id, "in")
+	equal(bryn.attributes.GuildTag, "LAMP", "with the tag")
+	h1.hall.refresh()
+	settle()
+	equal(#guildSeen(ash).members, 2, "and Ash sees them after a refresh")
+	guildAsk(h2, bryn, { op = "find", tag = "ZZZ" })
+	equal(guildGot(bryn, "search").row, nil, "a tag nobody has")
+end)
+
+test("A request answered while the asker is in another Hearth", function()
+	local world = newWorld()
+	local h1, h2 = world.hearth("h1"), world.hearth("h2")
+	local ash = world.member(h1, 1, "Ash")
+	local id = founded(h1, ash)
+	local bryn = world.member(h2, 2, "Bryn")
+	guildAsk(h2, bryn, { op = "join", id = id })
+	equal(world.profiles[2].guild, "", "not in yet")
+	equal(guildGot(bryn, "state").ask.id, id, "Bryn sees the request waiting")
+	h1.hall.refresh()
+	settle()
+	equal(#guildSeen(ash).requests, 1, "Ash sees it too")
+	guildAsk(h2, bryn, { op = "decide", id = 2, yes = true })
+	equal(world.profiles[2].guild, "", "Bryn cannot answer it")
+	guildAsk(h1, ash, { op = "decide", id = 2, yes = true })
+	equal(world.profiles[2].guild, id, "Ash can, and Bryn is in at once")
+	equal(guildGot(bryn, "state").ask, nil, "with nothing left waiting")
+end)
+
+test("A request answered while the asker is away waits for them", function()
+	local world = newWorld()
+	local h1 = world.hearth("h1")
+	local ash = world.member(h1, 1, "Ash")
+	local id = founded(h1, ash)
+	local bryn = world.member(h1, 2, "Bryn")
+	guildAsk(h1, bryn, { op = "join", id = id })
+	h1.leave(bryn)
+	guildAsk(h1, ash, { op = "decide", id = 2, yes = true })
+	equal(world.profiles[2].guild, "", "their profile is not touched from here")
+	bryn = world.member(h1, 2, "Bryn")
+	settle()
+	equal(world.profiles[2].guild, id, "they are in when they come back")
+	-- And someone who joined another guild meanwhile stays in that one.
+	local cole = world.member(h1, 3, "Cole")
+	guildAsk(h1, cole, { op = "join", id = id })
+	local other = founded(h1, cole, "Lone Wick", "WICK")
+	equal(world.profiles[3].guild, other, "Cole founded their own")
+	equal(record() and saved.EmberkeepGuilds_v1[`g_{id}`].requests["3"], nil, "which takes the request back")
+end)
+
+test("Invites: to someone in this Hearth, and to a friend in another", function()
+	local world = newWorld()
+	local h1, h2 = world.hearth("h1"), world.hearth("h2")
+	local ash = world.member(h1, 1, "Ash")
+	local id = founded(h1, ash)
+	local bryn = world.member(h1, 2, "Bryn")
+	guildAsk(h1, ash, { op = "invite", id = 2 })
+	answer(h1, bryn, "guild:", true)
+	equal(world.profiles[2].guild, id, "Bryn said yes")
+	befriend(1, 3)
+	local cole = world.member(h2, 3, "Cole")
+	guildAsk(h1, ash, { op = "invite", id = 3 })
+	answer(h2, cole, "guild:", true)
+	equal(world.profiles[3].guild, id, "Cole too, from another Hearth")
+	local dara = world.member(h1, 4, "Dara")
+	guildAsk(h1, bryn, { op = "invite", id = 4 })
+	equal(promptOf(dara, "guild:"), nil, "a member's invite goes nowhere")
+end)
+
+test("Someone removed is out, wherever they are", function()
+	local world = newWorld()
+	local h1, h2 = world.hearth("h1"), world.hearth("h2")
+	local ash = world.member(h1, 1, "Ash")
+	local id = founded(h1, ash)
+	guildAsk(h1, ash, { op = "mode", join = "open" })
+	local bryn = world.member(h2, 2, "Bryn")
+	guildAsk(h2, bryn, { op = "join", id = id })
+	guildAsk(h2, bryn, { op = "remove", id = 1 })
+	equal(world.profiles[1].guild, id, "a member cannot remove the leader")
+	guildAsk(h1, ash, { op = "remove", id = 2 })
+	equal(world.profiles[2].guild, "", "Bryn is out")
+	equal(bryn.attributes.GuildTag, nil, "and wears no tag")
+	equal(guildSeen(bryn), nil, "nor sees the hall")
+end)
+
+test("A store that does not answer never costs anyone their guild", function()
+	local world = newWorld()
+	local h1 = world.hearth("h1")
+	h1.loud = false
+	local ash = world.member(h1, 1, "Ash")
+	local id = founded(h1, ash)
+	storesDown = "all"
+	h1.hall.refresh()
+	settle()
+	h1.leave(ash)
+	ash = world.member(h1, 1, "Ash")
+	settle()
+	equal(world.profiles[1].guild, id, "still in it")
+	guildAsk(h1, ash, { op = "leave" })
+	equal(world.profiles[1].guild, id, "a leave that was not saved did not happen")
+	storesDown = nil
+	h1.hall.refresh()
+	settle()
+	equal(ash.attributes.GuildTag, "LAMP", "and it shows again once the store answers")
+end)
+
+test("A slow read never undoes what happened meanwhile", function()
+	local world = newWorld()
+	local h1 = world.hearth("h1")
+	local ash = world.member(h1, 1, "Ash")
+	local id = founded(h1, ash)
+	guildAsk(h1, ash, { op = "mode", join = "open" })
+	local bryn = world.member(h1, 2, "Bryn")
+	readDelay = 0.15
+	h1.hall.refresh()
+	guildAsk(h1, bryn, { op = "join", id = id })
+	equal(#guildSeen(ash).members, 2, "Bryn joined while it was being read")
+	task.wait(0.2)
+	equal(world.profiles[2].guild, id, "and is still in")
+	guildAsk(h1, ash, { op = "state" })
+	equal(#guildSeen(ash).members, 2, "for everyone")
+end)
+
+test("The last one out closes the guild and frees its name", function()
+	local world = newWorld()
+	local h1 = world.hearth("h1")
+	local ash = world.member(h1, 1, "Ash")
+	founded(h1, ash)
+	guildAsk(h1, ash, { op = "leave" })
+	equal(world.profiles[1].guild, "", "out")
+	equal(next(saved.EmberkeepGuilds_v1), nil, "nothing left of it")
+	local bryn = world.member(h1, 2, "Bryn")
+	founded(h1, bryn)
+	check(world.profiles[2].guild ~= "", "someone else may take the name")
+end)
+
+test("Climbs on two servers both count, and the contract pays each helper once", function()
+	local world = newWorld()
+	local h1, h2 = world.hearth("h1"), world.hearth("h2")
+	local ash = world.member(h1, 1, "Ash")
+	local id = founded(h1, ash)
+	guildAsk(h1, ash, { op = "mode", join = "open" })
+	local bryn = world.member(h2, 2, "Bryn")
+	guildAsk(h2, bryn, { op = "join", id = id })
+	local cole = world.member(h2, 3, "Cole")
+	guildAsk(h2, cole, { op = "join", id = id })
+	local contract = record().contract
+	local function work(xp: number, share: number)
+		return { xp = xp, [contract.kind] = math.ceil(contract.goal * share) }
+	end
+	h1.hall.contribute(ash, work(300, 0.5))
+	h2.hall.contribute(bryn, work(200, 0.3))
+	h2.hall.contribute(bryn, work(100, 0.1))
+	settle()
+	equal(record().weekXp, 600, "every climb counted")
+	equal(record().members["2"].w, 300, "Bryn's two together")
+	equal(world.profiles[1].marks, 0, "the contract is not done")
+	h2.hall.contribute(bryn, work(50, 0.2))
+	settle()
+	equal(world.profiles[2].marks, 60, "Bryn is paid at once")
+	equal(world.profiles[3].marks, 0, "Cole did not help")
+	h1.hall.refresh()
+	settle()
+	equal(world.profiles[1].marks, 60, "Ash at the next refresh")
+	h1.hall.refresh()
+	h1.leave(ash)
+	ash = world.member(h2, 1, "Ash")
+	settle()
+	equal(world.profiles[1].marks, 60, "and never twice")
+	guildAsk(h2, ash, { op = "board" })
+	local board = guildGot(ash, "board").rows
+	equal(board[1].id, id, "the week's board has the guild")
+	equal(board[1].weekXp, 650, "with its week")
+end)
+
+test("A climb's share waits for the store, and is saved when the server closes", function()
+	local world = newWorld()
+	local h1 = world.hearth("h1")
+	h1.loud = false
+	local ash = world.member(h1, 1, "Ash")
+	founded(h1, ash)
+	storesDown = "g_"
+	h1.hall.contribute(ash, { xp = 120 })
+	settle()
+	equal(record().weekXp, 0, "not saved yet")
+	storesDown = nil
+	h1.leave(ash)
+	h1.close()
+	settle()
+	equal(record().weekXp, 120, "saved on the way out")
+end)
+
+test("The message of the day: officers write it, the filter has its say", function()
+	local world = newWorld()
+	local h1 = world.hearth("h1")
+	local ash = world.member(h1, 1, "Ash")
+	founded(h1, ash)
+	guildAsk(h1, ash, { op = "motd", text = " Climb  at eight " })
+	equal(guildSeen(ash).motd, "Climb at eight", "tidied and shown")
+	guildAsk(h1, ash, { op = "motd", text = "darn it" })
+	equal(guildSeen(ash).motd, "Climb at eight", "one the filter changes is refused")
+	guildAsk(h1, ash, { op = "emblem", emblem = { shape = "star", cloth = "moss", metal = "bone" } })
+	equal(guildSeen(ash).emblem.cloth, "ember", "a banner past the guild's level is refused")
+	guildAsk(h1, ash, { op = "emblem", emblem = { shape = "lamp", cloth = "moss", metal = "bone" } })
+	equal(ash.attributes.GuildEmblem, "lamp:moss:bone", "one within it hangs")
 end)
 
 print(`{passed} passed, {failedTests} failed`)

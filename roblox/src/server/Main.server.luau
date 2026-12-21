@@ -9,6 +9,9 @@
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 
+local Growth = require(script.Parent.Growth)
+local GuildChat = require(script.Parent.GuildChat)
+local GuildHall = require(script.Parent.GuildHall)
 local Links = require(script.Parent.Links)
 local Lobby = require(script.Parent.Lobby)
 local Looks = require(script.Parent.Looks)
@@ -21,6 +24,8 @@ Players.CharacterAutoLoads = true
 Profiles.start()
 Looks.start()
 Links.start()
+GuildHall.start({ get = Profiles.get, update = Profiles.update, journey = Growth.journey })
+GuildChat.start()
 
 if Teleport.isRunServer() then
 	RunDirector.bindRemotes(nil)

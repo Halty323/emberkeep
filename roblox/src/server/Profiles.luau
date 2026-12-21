@@ -277,12 +277,20 @@ local function onPlayerAdded(player: Player)
 			xp += Progression.xpToNext(level)
 		end
 		data.xp = math.max(data.xp, xp)
+		-- Enough to found a guild and try the shops.
+		data.embers = math.max(data.embers, 6000)
+		data.marks = math.max(data.marks, 240)
 		for _, element in Tree.ELEMENTS do
 			data.elementWins[element] = true
 		end
 	end
 	local changed = Retention.loaded(player, data, os.time())
 	changed = Satchel.levelGifts(player, data, true) or changed
+	if next(data.equipped) and not data.journey.cosmetic then
+		-- Dressed before the Journey asked for it.
+		Growth.journey(player, data, "cosmetic")
+		changed = true
+	end
 	entries[player] = { data = data, persistent = persistent, dirty = changed, released = false }
 	publish(player, data)
 end
@@ -385,7 +393,7 @@ local function onSatchel(player: Player, message: any)
 		changed = Satchel.saveOutfit(player, data, index)
 	elseif op == "outfit" then
 		changed = Satchel.wearOutfit(player, data, index)
-	elseif op == "buy" and player:GetAttribute("InRun") ~= true and (message.where == "shop" or message.where == "pedlar") then
+	elseif op == "buy" and player:GetAttribute("InRun") ~= true and type(message.where) == "string" then
 		changed = Satchel.buy(player, data, message.where, id, os.time())
 		if changed then
 			task.spawn(saveData, player, entry, false)
@@ -394,6 +402,9 @@ local function onSatchel(player: Player, message: any)
 		changed = Satchel.markSeen(data, message.ids)
 	end
 	if changed then
+		if next(data.equipped) then
+			Growth.journey(player, data, "cosmetic")
+		end
 		entry.dirty = true
 		publish(player, data)
 	end

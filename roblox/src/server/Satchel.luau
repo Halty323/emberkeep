@@ -1,6 +1,6 @@
 --!strict
--- The Satchel on the server: wearing cosmetics, outfits, the Ember shop and
--- the Pedlar, and the gifts every 10 levels. Profiles calls these with the
+-- The Satchel on the server: wearing cosmetics, outfits, the Ember shop,
+-- the Pedlar and the Valor shop, and the gifts every 10 levels. Profiles calls these with the
 -- player's profile and saves when one returns true.
 --
 -- What a player wears goes on the Player as Cos_<slot> attributes, which
@@ -48,6 +48,7 @@ function Satchel.publish(player: Player, data: Progression.Profile)
 	local title = data.equipped.title
 	local c = title and Cosmetics.byId[title]
 	player:SetAttribute("TitleColor", if c then c.look.color else nil)
+	player:SetAttribute("Marks", data.marks)
 	player:SetAttribute("Unseen", Wardrobe.unseen(data.owned, data.seen))
 end
 
@@ -63,6 +64,7 @@ function Satchel.state(data: Progression.Profile, now: number): { [string]: any 
 		table.insert(badges, key)
 	end
 	return {
+		marks = data.marks,
 		badges = badges,
 		equipped = data.equipped,
 		outfits = data.outfits,
@@ -119,11 +121,18 @@ function Satchel.wearOutfit(player: Player, data: Progression.Profile, index: nu
 	return true
 end
 
--- Buys from the Ember shop or the Pedlar, at today's (or this visit's)
--- price, and wears it at once if that slot is free.
+-- How to earn each currency, for a player who is short of it.
+local EARN = {
+	embers = "Climbs, quests and the Ember Shower all pay Embers.",
+	marks = "Your guild's weekly contract pays Marks.",
+}
+
+-- Buys from the Ember shop, the Pedlar or the Valor shop, at today's (or
+-- this visit's) price, and wears it at once if that slot is free.
 function Satchel.buy(player: Player, data: Progression.Profile, where: string, id: string, now: number): boolean
 	local c = Cosmetics.byId[id]
-	if not c then
+	local currency = (Wardrobe.CURRENCY :: any)[where]
+	if not c or not currency then
 		return false
 	end
 	if data.owned[id] then
@@ -135,11 +144,12 @@ function Satchel.buy(player: Player, data: Progression.Profile, where: string, i
 		tell(player, "Not for sale now", if where == "pedlar" then "The Pedlar has moved on." else "The shop has changed its stock.", SOFT)
 		return false
 	end
-	if data.embers < price then
-		tell(player, "Not enough Embers", `{c.name} costs {price}. Climbs, quests and the Ember Shower all pay Embers.`, SOFT)
+	local purse = data :: any
+	if purse[currency.field] < price then
+		tell(player, `Not enough {currency.name}`, `{c.name} costs {price}. {EARN[currency.field]}`, SOFT)
 		return false
 	end
-	data.embers -= price
+	purse[currency.field] -= price
 	data.owned[id] = true
 	local level = levelOf(data)
 	local worn = false
@@ -151,7 +161,7 @@ function Satchel.buy(player: Player, data: Progression.Profile, where: string, i
 	tell(
 		player,
 		`{c.name} is yours`,
-		`{Cosmetics.kindText(c)}, for {price} Embers.{if worn then " You're wearing it now." else " Wear it from the Satchel."}`,
+		`{Cosmetics.kindText(c)}, for {price} {currency.name}.{if worn then " You're wearing it now." else " Wear it from the Satchel."}`,
 		Cosmetics.RARITY_COLOR[c.rarity],
 		"banner"
 	)

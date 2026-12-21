@@ -5,6 +5,7 @@
 
 local Climbs = require(script.Parent.Climbs)
 local Cosmetics = require(script.Parent.Cosmetics)
+local Guilds = require(script.Parent.Guilds)
 local Heat = require(script.Parent.Heat)
 local Mastery = require(script.Parent.Mastery)
 local Parties = require(script.Parent.Parties)
@@ -71,6 +72,13 @@ export type Profile = {
 	journeyPaid: boolean,
 	-- A solo climb the game dropped, to pick up from the Climb screen.
 	resume: Climbs.Resume?,
+	-- The guild this player belongs to and the one they asked to join (""
+	-- for none), Marks (raids and guild contracts pay them), and the last
+	-- week a contract paid.
+	guild: string,
+	guildAsk: string,
+	marks: number,
+	contractWeek: number,
 }
 
 export type RunSummary = {
@@ -88,13 +96,14 @@ export type RunSummary = {
 	mode: string?, -- climb, quick or daily
 	friends: number?, -- Roblox friends in the party
 	mentor: boolean?, -- the party spans 30 or more levels from this climber
+	guildmate: boolean?, -- someone from the same guild was in the party
 }
 
-export type Reward = { xp: number, embers: number, lines: { { label: string, xp: number } } }
+export type Reward = { xp: number, embers: number, lines: { { label: string, xp: number, embers: number? } } }
 
 local Progression = {}
 
-Progression.PROFILE_VERSION = 5
+Progression.PROFILE_VERSION = 6
 Progression.MAX_LEVEL = 100 -- levels past this are Rekindled levels
 Progression.REKINDLED_XP = 25000
 Progression.BUILD_SLOTS = 3
@@ -150,6 +159,10 @@ function Progression.newProfile(now: number): Profile
 		elementWins = {},
 		journey = {},
 		journeyPaid = false,
+		guild = "",
+		guildAsk = "",
+		marks = 0,
+		contractWeek = 0,
 	}
 end
 
@@ -263,6 +276,7 @@ Progression.GATES = {
 	{ level = 3, text = "the daily climb and daily quests" },
 	{ level = 5, text = "heat, weekly quests and the Satchel's wardrobe" },
 	{ level = 8, text = "saved builds and build codes" },
+	{ level = 10, text = "founding a guild (joining one is open to all)" },
 	{ level = 15, text = "the Roots' second ring and the Kinship band" },
 	{ level = 40, text = "the Roots' third ring" },
 	{ level = 60, text = "the Oaths" },
@@ -344,6 +358,13 @@ function Progression.reward(summary: RunSummary): Reward
 	-- Every run pays something, even a quick fall.
 	xp = math.max(xp, 15)
 	local embers = math.floor(xp / 4 + 0.5)
+	if summary.guildmate then
+		local bonus = math.floor(embers * (1 + Guilds.EMBER_BONUS) + 0.5) - embers
+		if bonus > 0 then
+			table.insert(lines, { label = "Climbing with a guildmate", xp = 0, embers = bonus })
+			embers += bonus
+		end
+	end
 	return { xp = xp, embers = embers, lines = lines }
 end
 

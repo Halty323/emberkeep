@@ -22,7 +22,7 @@ local C = Ui.colors
 local PEDLAR = Color3.fromHex("cdb6ef")
 local player = Players.LocalPlayer
 
-local function owned(): { [string]: boolean }
+function ShopPanel.owned(): { [string]: boolean }
 	local set = {}
 	for _, id in (MetaState.state or {}).owned or {} do
 		set[id] = true
@@ -34,21 +34,24 @@ local function embers(): number
 	return (player:GetAttribute("Embers") :: number?) or 0
 end
 
-local function offerCard(grid: Frame, offer, where: string, order: number, mine: { [string]: boolean })
+-- One thing for sale. Also draws the Valor shop's, on the guild screen.
+function ShopPanel.offerCard(grid: Frame, offer, where: string, order: number, mine: { [string]: boolean })
 	local c = Cosmetics.byId[offer.id]
 	if not c then
 		return
 	end
 	local slab = Ui.frame(grid, { BackgroundTransparency = 1, LayoutOrder = order })
 	local have = mine[c.id] == true
-	local price = if offer.deal then `{offer.price} Embers (was {c.price})` else `{offer.price} Embers`
+	local currency = Wardrobe.CURRENCY[where]
+	local price = `{offer.price} {currency.name}` .. (if offer.deal then ` (was {c.price})` else "")
 	Swatch.tile(slab, c, {
 		width = 170,
 		height = 168,
 		sub = `{Cosmetics.kindText(c)}\n{c.line}`,
 	})
 	local inRun = player:GetAttribute("InRun") == true
-	local afford = embers() >= offer.price
+	local held = if currency.field == "marks" then (player:GetAttribute("Marks") :: number?) or 0 else embers()
+	local afford = held >= offer.price
 	local label = if have then "Owned" elseif inRun then "In the Hearth" else price
 	local b = Panel.button(slab, label, function()
 		SatchelPanel.ask("buy", { where = where, id = c.id })
@@ -69,9 +72,9 @@ local function buildShop(body: ScrollingFrame)
 	local card = Panel.card(body, C.warm)
 	Panel.heading(card, "Today in the Ember shop").TextColor3 = C.warm
 	local grid = Swatch.grid(card, Panel.nextOrder(card), 170, 214)
-	local mine = owned()
+	local mine = ShopPanel.owned()
 	for i, offer in s.shop or Wardrobe.shopFor(now // 86400) do
-		offerCard(grid, offer, "shop", i, mine)
+		ShopPanel.offerCard(grid, offer, "shop", i, mine)
 	end
 	Panel.para(body, "What you buy goes on at once if that slot is empty. Change it any time in the Satchel.")
 end
@@ -101,9 +104,9 @@ local function buildPedlar(body: ScrollingFrame)
 		C.text
 	)
 	local grid = Swatch.grid(card, Panel.nextOrder(card), 170, 214)
-	local mine = owned()
+	local mine = ShopPanel.owned()
 	for i, offer in s.pedlar do
-		offerCard(grid, offer, "pedlar", i, mine)
+		ShopPanel.offerCard(grid, offer, "pedlar", i, mine)
 	end
 end
 

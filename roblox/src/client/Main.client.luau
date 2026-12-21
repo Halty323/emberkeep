@@ -7,6 +7,7 @@ local ProximityPromptService = game:GetService("ProximityPromptService")
 local Callouts = require(script.Parent.Callouts)
 local CameraController = require(script.Parent.CameraController)
 local Controls = require(script.Parent.Controls)
+local GuildState = require(script.Parent.GuildState)
 local Hud = require(script.Parent.Hud)
 local MapView = require(script.Parent.MapView)
 local Markers = require(script.Parent.Markers)
@@ -24,6 +25,7 @@ local Panel = require(script.Parent.Panels.Panel)
 local ClimbPanel = require(script.Parent.Panels.ClimbPanel)
 local EventsPanel = require(script.Parent.Panels.EventsPanel)
 local FriendsPanel = require(script.Parent.Panels.FriendsPanel)
+local GuildPanel = require(script.Parent.Panels.GuildPanel)
 local MorePanel = require(script.Parent.Panels.MorePanel)
 local QuestsPanel = require(script.Parent.Panels.QuestsPanel)
 local SatchelPanel = require(script.Parent.Panels.SatchelPanel)
@@ -63,8 +65,10 @@ PartyHud.start(function()
 	FriendsPanel.open(1)
 end)
 SocialState.start()
+GuildPanel.start()
+GuildState.start()
 
--- The menu bar, in the order the plan gives (Guilds come later). Friends
+-- The menu bar, in the order the plan gives. Friends
 -- open from the party strip at the top, the Quick Join board and More.
 MenuBar.add({ key = "climb", label = "Climb", order = 10, open = ClimbPanel.open })
 MenuBar.add({
@@ -116,6 +120,16 @@ MenuBar.add({
 		local s = MetaState.state
 		return s ~= nil and s.pedlar ~= nil
 	end,
+})
+MenuBar.add({
+	key = "guild",
+	label = "Guild",
+	order = 70,
+	color = Color3.fromHex("e08a54"),
+	open = function()
+		GuildPanel.open()
+	end,
+	dot = GuildState.waiting,
 })
 MenuBar.add({
 	key = "more",
@@ -177,6 +191,9 @@ local stations = {
 	end,
 	friends = function(tab)
 		FriendsPanel.open(tab)
+	end,
+	guild = function()
+		GuildPanel.open()
 	end,
 }
 ProximityPromptService.PromptTriggered:Connect(function(prompt, who)

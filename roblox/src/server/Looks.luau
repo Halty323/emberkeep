@@ -1,7 +1,7 @@
 --!strict
 -- Puts what a player wears on their character, in the Hearth and in
--- climbs: the lantern on their back, the nameplate over their head (name
--- and title), and the dash trail, which lights up while they dash.
+-- climbs: the lantern on their back, the nameplate over their head (guild
+-- tag, name and title), and the dash trail, which lights up while they dash.
 -- Everything reads the Cos_<slot> attributes Satchel sets on the Player.
 --
 -- Familiars, finishers and spell skins are drawn by each client from the
@@ -61,11 +61,13 @@ local function showNameplate(player: Player, character: Model)
 	humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
 	local title = player:GetAttribute("Title")
 	local color = player:GetAttribute("TitleColor")
+	local tag = player:GetAttribute("GuildTag")
 	local gui = LookKit.nameplate(
 		lookOf(player, "nameplate"),
 		player.DisplayName,
 		if type(title) == "string" then title else "",
-		if type(color) == "string" then Cosmetics.color(color, Color3.fromHex("d9c9a0")) else nil
+		if type(color) == "string" then Cosmetics.color(color, Color3.fromHex("d9c9a0")) else nil,
+		if type(tag) == "string" then tag else nil
 	)
 	gui.PlayerToHideFrom = player
 	gui.Parent = head
@@ -162,7 +164,7 @@ local function watch(player: Player)
 		end
 	end
 	on({ "Cos_lantern" }, hangLantern)
-	on({ "Cos_nameplate", "Title", "TitleColor" }, showNameplate)
+	on({ "Cos_nameplate", "Title", "TitleColor", "GuildTag" }, showNameplate)
 	on({ "Cos_trail" }, fitTrail)
 	if player.Character then
 		task.spawn(dress, player)

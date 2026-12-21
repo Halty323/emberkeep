@@ -21,6 +21,7 @@ What is in so far:
 - **Death's bargain.** Take a dark relic, a dark-forged spellbook or a precious relic, and pay with a curse or face one of five trials.
 - **Results.** A results screen shows XP, Embers, level-ups and unlocks.
 - **Parties and friends.** Party up from anywhere in the Hearth, invite Roblox friends, join a friend's climb on its next floor, or find company on the Quick Join board.
+- **Guilds.** Found or join one, climb for its level and its weekly contract, and see its banner hang in the Hearth. Contracts pay Marks for the Valor shop, which sells looks only.
 - **Third-person camera.** It sits over your shoulder, and **V** switches to first person.
 
 ## Playtest on Fedora (Vinegar)
@@ -195,7 +196,7 @@ publishing.
   to other players, the trail shows when you dash, the spell skin dresses
   your spells' trails and impacts (the core keeps the element's colour), and
   the finisher plays on every foe you defeat. Save an outfit, change, and
-  wear the outfit again. The Collection lists all 49 cosmetics; tap a locked
+  wear the outfit again. The Collection lists all 56 cosmetics; tap a locked
   one to see how to get it. New things carry a red dot until you look.
 - **Level gifts.** Levels 10, 20, ... 100 each give a cosmetic (the results
   screen lists it). A profile that is already past a level gets the gift on
@@ -242,6 +243,34 @@ friends.
 These need the published game and a friend: invites between servers, the Friends
 tab, Quick Join, Roblox invites, Roblox parties, and coming back to the same
 Hearth. `tests/servers.luau` checks how they work between servers.
+
+### Guilds
+
+Set `Config.STUDIO_TEST_LEVEL` to 12 and turn API access off (or use an
+unpublished place): each test player then starts with enough Embers to found a
+guild, and guilds last until you stop the test. Use a local server with two
+players.
+
+- **Founding.** Open Guild on the bar, then Found. A name and a tag cost 2,500
+  Embers. The tag should appear before your name over your head, a banner should
+  hang in the Guild Halls on the west side within a few seconds, and the Journey
+  should count the step.
+- **Joining.** The other player opens Guild, then Find. Your guild is listed;
+  they press Ask to join. The Guild button gets a dot for you: accept them under
+  Manage. Inviting them from Manage puts a card on their screen instead.
+- **Ranks.** Under Members the leader promotes, hands over and removes. Remove,
+  Hand over and Leave ask "Sure?" first.
+- **The banner.** Under Manage, pick a shape, a cloth and a metal, and hang it.
+  Locked ones show the guild level they open at.
+- **The contract.** Finish a climb. The results should say how much XP the guild
+  gained, and Hall should show the contract move. Climbing with a guildmate adds
+  a line of +5% Embers.
+- **Chat.** `/g hello` goes to the guild's own tab in the chat window.
+- **The Valor shop.** Buy something with Marks and wear it.
+
+Guilds from other servers, "Looking for members" across servers and the week's
+board need the published game. `tests/servers.luau` checks how two servers change
+one guild. Raid boards come with raids.
 
 ## Publishing (real teleports)
 
@@ -317,7 +346,8 @@ roblox/
     Progression          profile, XP curve, titles, unlocks, run rewards
     Daily, Login         the UTC clock and daily seed; the Ember Calendar, streak and candle
     Quests, Heat, Badges daily and weekly quests, the ten heat levels, Roblox badges
-    Cosmetics, LookKit   the cosmetic catalog (49, each with its build recipe), and the
+    Guilds, GuildKit     guild rules: ranks, joining, levels, the weekly contract; drawing an emblem
+    Cosmetics, LookKit   the cosmetic catalog (56, each with its build recipe), and the
                          builder that turns a recipe into a lantern, familiar or nameplate
     Wardrobe             what can be worn, outfits, the Ember shop's day, the Pedlar, the hourly clock
     Tree                 the Ember Tree: 361 nodes, gates, Oaths, caps, paths, build codes
@@ -331,6 +361,9 @@ roblox/
     Lobby, Teleport      queue pads, reserved servers
     Social, Prompts      parties, invites and friends' places; questions answered with one tap
     Links, Friends       what servers tell each other (MemoryStore, MessagingService); who is friends
+    GuildHall            guilds: their records, founding, joining, invites, contracts, the week's board
+    GuildBanners         the banners in the Guild Halls
+    GuildChat            a chat channel for guildmates on one server
     Hearth, Happenings   the courtyard and its stations; the Ember Shower and the Pedlar
     Satchel, Looks       wearing, outfits, buying, level gifts; lanterns, nameplates, trails on characters
     Profiles             DataStore save with session locking
@@ -350,15 +383,16 @@ roblox/
     Callouts             pings and quick chat in a climb, and the feed of what teammates take
     PartyHud             the party strip and the cards that ask you something
     SocialState          your party, friends' places and open parties, as the server last said
+    GuildState           your guild and the lists of guilds, as the server last said; "/g" in chat
     Wearables            everyone's familiars, drawn and moved on each client
     Happenings, YardHud  the Ember Shower's embers; the Training Yard's damage meter
     MenuBar, MetaState   the Hearth's menu bar and the quests-and-calendar state it reads
     Settings             saved settings, read by the camera, effects and sounds
     Panels/              Panel (the shared frame) and one screen each: Climb, Tree,
-                         Satchel, Quests, Events, Shop, Friends, More (Journal, Settings, Friends);
+                         Satchel, Quests, Events, Shop, Guild, Friends, More (Journal, Settings, Friends);
                          Swatch draws a cosmetic's picture
   tests/run.luau         unit tests for src/shared, run with Lune
-  tests/servers.luau     several pretend servers at once: parties, invites, joining climbs
+  tests/servers.luau     several pretend servers at once: parties, invites, joining climbs, guilds
 ```
 
 The server owns all of combat. It simulates projectiles and hits, and clients
@@ -371,7 +405,7 @@ Godot co-op mode.
 stylua --check src tests     # formatting
 selene src                   # lint
 lune run tests/run.luau      # unit tests: seeds, floors, books, relics, reactions, rewards
-lune run tests/servers.luau  # parties and friends across several servers
+lune run tests/servers.luau  # parties, friends and guilds across several servers
 rojo build -o Emberkeep.rbxl
 ```
 
@@ -383,6 +417,5 @@ rojo build -o Emberkeep.rbxl
   subscription (plan PR 9).
 - Banners and emotes (emotes need uploaded animations), spell skins from
   spellbook masteries, and the Mirror's photo spot.
-- The Raid Portal and the Guild Halls are scenery until raids and guilds come.
-- Parties, guilds, events and raids (see the player-ready plan). Friends
-  dropping into a climb at the next floor comes with parties.
+- The Raid Portal is scenery until raids come.
+- Seasonal events, the Gauntlet and raids (see the player-ready plan).

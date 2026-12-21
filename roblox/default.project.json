@@ -71,6 +71,11 @@
         "FallenPartsDestroyHeight": -200
       }
     },
+    "TextChatService": {
+      "$properties": {
+        "ChatVersion": "TextChatService"
+      }
+    },
     "Players": {
       "$properties": {
         "CharacterAutoLoads": true
