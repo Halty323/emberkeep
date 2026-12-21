@@ -4,9 +4,11 @@
 -- and what it pays buys variety and status, never raw power (design doc).
 
 local Climbs = require(script.Parent.Climbs)
+local Cosmetics = require(script.Parent.Cosmetics)
 local Heat = require(script.Parent.Heat)
 local Mastery = require(script.Parent.Mastery)
 local Relics = require(script.Parent.Relics)
+local Wardrobe = require(script.Parent.Wardrobe)
 
 export type Profile = {
 	version: number,
@@ -52,6 +54,11 @@ export type Profile = {
 	-- Between climbs everything owned is cosmetic.
 	glimmers: number,
 	owned: { [string]: boolean },
+	-- The Satchel: what is worn in each slot, saved outfits, and which
+	-- cosmetics the player has looked at (the rest carry a dot).
+	equipped: Wardrobe.Equipped,
+	outfits: { Wardrobe.Outfit },
+	seen: { [string]: boolean },
 	-- The Ember Tree (learned node ids), saved builds, masteries, and the
 	-- elements a climb has been won with (keystones need one).
 	tree: { string },
@@ -84,7 +91,7 @@ export type Reward = { xp: number, embers: number, lines: { { label: string, xp:
 
 local Progression = {}
 
-Progression.PROFILE_VERSION = 4
+Progression.PROFILE_VERSION = 5
 Progression.MAX_LEVEL = 100 -- levels past this are Rekindled levels
 Progression.REKINDLED_XP = 25000
 Progression.BUILD_SLOTS = 3
@@ -130,6 +137,9 @@ function Progression.newProfile(now: number): Profile
 		settings = {},
 		glimmers = 0,
 		owned = {},
+		equipped = {},
+		outfits = Wardrobe.cleanOutfits(nil),
+		seen = {},
 		tree = {},
 		builds = {},
 		buildSlots = Progression.BUILD_SLOTS,
@@ -172,6 +182,8 @@ function Progression.migrate(data: any, now: number): Profile
 	data.builds = builds
 	data.mastery = Mastery.clean(data.mastery)
 	data.resume = Climbs.clean(data.resume)
+	data.equipped = Wardrobe.cleanEquipped(data.equipped)
+	data.outfits = Wardrobe.cleanOutfits(data.outfits)
 	data.version = Progression.PROFILE_VERSION
 	return data :: Profile
 end
@@ -246,7 +258,7 @@ end
 Progression.GATES = {
 	{ level = 2, text = "the Ember Tree" },
 	{ level = 3, text = "the daily climb and daily quests" },
-	{ level = 5, text = "heat and weekly quests" },
+	{ level = 5, text = "heat, weekly quests and the Satchel's wardrobe" },
 	{ level = 8, text = "saved builds and build codes" },
 	{ level = 15, text = "the Roots' second ring and the Kinship band" },
 	{ level = 40, text = "the Roots' third ring" },
@@ -264,6 +276,10 @@ function Progression.unlocksAt(level: number): { string }
 	end
 	if Progression.TITLES[level] and level > 1 then
 		table.insert(lines, `Title: {Progression.TITLES[level]}`)
+	end
+	local gift = Cosmetics.atLevel(level)
+	if gift then
+		table.insert(lines, `{Cosmetics.kindText(gift)}: {gift.name}`)
 	end
 	if level >= 2 then
 		table.insert(lines, `Level {level}: +1 Ember Tree point`)

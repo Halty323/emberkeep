@@ -283,23 +283,28 @@ function Loot.reliquary(run, position: Vector3, count: number, boost: number, ke
 		if not climber or climber.downed then
 			return
 		end
-		if climber.takenHere[key] then
+		-- The Training Yard's shelf refills: a fresh three every time.
+		local offerKey = key
+		if run.mode.practice then
+			climber.shelfUses = (climber.shelfUses or 0) + 1
+			offerKey = `{key}:{climber.shelfUses}`
+		elseif climber.takenHere[key] then
 			notify:FireClient(player, { title = "You took your relic here", line = "", color = Color3.fromHex("d8c8a8"), kind = "small" })
 			return
 		end
 		-- Treasure Sense (Ember Tree): one more relic to choose from.
 		local extra = if climber.tree and climber.tree.flags.treasure_sense then 1 else 0
-		local ids = Loot.offerRelics(run, climber, key, count + extra, boost)
+		local ids = Loot.offerRelics(run, climber, offerKey, count + extra, boost)
 		if #ids == 0 then
 			return
 		end
 		climber.offers = climber.offers or {}
-		climber.offers[key] = { ids = ids, prompt = prompt }
+		climber.offers[offerKey] = { ids = ids, prompt = prompt }
 		local cards = {}
 		for _, id in ids do
 			table.insert(cards, relicCard(id))
 		end
-		offerEvent:FireClient(player, { kind = "relic", key = key, options = cards, title = "Choose a relic" })
+		offerEvent:FireClient(player, { kind = "relic", key = offerKey, options = cards, title = "Choose a relic" })
 	end)
 end
 
@@ -399,7 +404,9 @@ function Loot.choose(run, climber, key: string, index: number)
 	end
 	climber.takenHere[key] = true
 	climber.offers[key] = nil
-	markTaken(offer.prompt, climber)
+	if not run.mode.practice then
+		markTaken(offer.prompt, climber)
+	end
 	run.Director.giveRelic(run, climber, id)
 end
 

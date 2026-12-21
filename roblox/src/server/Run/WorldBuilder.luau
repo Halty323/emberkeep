@@ -570,6 +570,7 @@ function WorldBuilder.build(plan: FloorGen.FloorPlan, origin: Vector3, parent: I
 							or room.type == "treasure"
 							or room.type == "rest"
 							or room.type == "secret"
+							or room.type == "yard"
 							or not rng:chance(deadShare)
 						)
 					table.insert(roomWorld.lanterns, buildLantern(world, geometry, centre + offset, burning, look.lamp))

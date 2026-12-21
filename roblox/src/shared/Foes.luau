@@ -83,6 +83,10 @@ local Foes = {
 	shackle_post = kind(30, 0, 0.35, "6b5a46", { contact = false, inert = true, coins = 0, shape = "tall", height = 2.6 }),
 	dropped_lantern = kind(1, 0, 0.3, "f7bb6d", { contact = false, inert = true, coins = 0 }),
 	ember = kind(1, 0, 0.25, "ff9a4a", { contact = false, inert = true, coins = 0 }),
+	-- The Training Yard: they never strike back, and stand up again.
+	dummy = kind(400, 0, 0.55, "c9a96a", { contact = false, coins = 0, shape = "tall", height = 2.4, noElite = true }),
+	dummy_walker = kind(400, 1.1, 0.5, "b89a5a", { contact = false, coins = 0, shape = "tall", height = 2.2, noElite = true }),
+	dummy_marked = kind(400, 0, 0.55, "a8b8c8", { contact = false, coins = 0, shape = "tall", height = 2.4, noElite = true }),
 	-- Summoned by bosses
 	effigy = kind(34, 2.4, 0.38, "e8d8b8", { contact = false, coins = 0, shape = "tall", noElite = true }),
 	bulb = kind(70, 0, 0.55, "9bc46a", { coins = 0, noElite = true }),

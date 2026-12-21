@@ -69,4 +69,10 @@ Config.RESULTS_SECONDS = 60
 -- and Oaths can be tried at once. 0 or 1 plays as a new player.
 Config.STUDIO_TEST_LEVEL = 0
 
+-- Studio testing: the Hearth's hourly happenings without waiting for the
+-- hour. "shower" moves the clock so the Ember Shower starts 15 seconds in;
+-- "pedlar" brings the Wandering Pedlar 15 seconds in; "real" keeps UTC.
+-- Published servers always keep UTC.
+Config.STUDIO_CLOCK = "shower"
+
 return Config

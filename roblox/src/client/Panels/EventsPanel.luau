@@ -5,6 +5,7 @@
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Daily = require(Shared.Daily)
+local Wardrobe = require(Shared.Wardrobe)
 
 local MetaState = require(script.Parent.Parent.MetaState)
 local Ui = require(script.Parent.Parent.Ui)
@@ -47,6 +48,24 @@ local function buildNow(body: ScrollingFrame)
 	if (s.dailyBest or 0) > 0 then
 		Panel.para(board, `Your best today: {Daily.scoreText(s.dailyBest)}`, C.gold)
 	end
+
+	local hour = Wardrobe.clock(now)
+	local happen = Panel.card(body, C.warm)
+	Panel.heading(happen, "In the Hearth every hour").TextColor3 = C.warm
+	Panel.para(
+		happen,
+		`<b>The Ember Shower</b>, on the hour: embers fall around the bonfire for two minutes. Each one you catch pays {Wardrobe.SHOWER_EMBERS} Embers. {if hour.shower
+			then `Falling now, for {Daily.countdown(hour.showerLeft)}.`
+			else `Next in {Daily.countdown(hour.showerNext)}.`}`,
+		C.text
+	)
+	Panel.para(
+		happen,
+		`<b>The Wandering Pedlar</b>, at half past: a cart by the Market for ten minutes, with three rare cosmetics for Embers. {if hour.pedlar
+			then `Here now, for {Daily.countdown(hour.pedlarLeft)}.`
+			else `Next in {Daily.countdown(hour.pedlarNext)}.`}`,
+		C.text
+	)
 
 	local clock = Panel.card(body)
 	Panel.heading(clock, "On the clock")

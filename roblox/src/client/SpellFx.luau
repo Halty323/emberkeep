@@ -11,6 +11,7 @@ local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local Cosmetics = require(Shared.Cosmetics)
 local Net = require(Shared.Net)
 
 local CameraController = require(script.Parent.CameraController)
@@ -71,6 +72,70 @@ local function foeBodies(): { BasePart }
 	return list
 end
 
+-- What a player wears in a slot (Cos_<slot> on their Player), as its recipe.
+local function wornLook(userId: number?, slot: string)
+	local owner = userId and Players:GetPlayerByUserId(userId)
+	local id = owner and owner:GetAttribute(`Cos_{slot}`)
+	local c = id and Cosmetics.byId[id]
+	return if c and c.slot == slot then c.look else nil
+end
+SpellFx.wornLook = wornLook
+
+-- A spell skin dresses the trail and the impact. The core keeps the
+-- element's colour, so a skinned spell still reads as fire or frost.
+local function dressShot(p: Part, trail: Trail, color: Color3, skin, r: number)
+	local accent = Cosmetics.color(skin.accent, color)
+	trail.Color = ColorSequence.new(color, accent)
+	if skin.trail == "long" then
+		trail.Lifetime *= 2.4
+		trail.WidthScale = NumberSequence.new(1.2, 0)
+	elseif skin.trail == "ribbon" then
+		trail.Lifetime *= 1.8
+		trail.WidthScale = NumberSequence.new(1.6, 0.4)
+		trail.FaceCamera = false
+	elseif skin.trail == "sparkle" or skin.trail == "smoke" then
+		local smoke = skin.trail == "smoke"
+		local motes = Instance.new("ParticleEmitter")
+		motes.Color = ColorSequence.new(accent)
+		motes.LightEmission = if smoke then 0.2 else 1
+		motes.Transparency = NumberSequence.new(if smoke then 0.5 else 0, 1)
+		motes.Size = NumberSequence.new(if smoke then r * 0.9 else r * 0.35, 0)
+		motes.Lifetime = NumberRange.new(0.25, if smoke then 0.7 else 0.45)
+		motes.Rate = if smoke then 18 else 30
+		motes.Speed = NumberRange.new(0.5, 2)
+		motes.SpreadAngle = Vector2.new(180, 180)
+		motes.LockedToPart = false
+		motes.Parent = p
+	end
+end
+
+-- Where a skinned spell lands: its impact, in the skin's accent.
+function SpellFx.impact(at: Vector3, color: Color3, skin)
+	local accent = Cosmetics.color(skin.accent, color)
+	local kind = skin.impact
+	if kind == "ring" then
+		SpellFx.ring(at - Vector3.new(0, 0.5, 0), 2.2, accent, 0.25)
+	elseif kind == "stars" then
+		SpellFx.burst(at, accent, 6, 0.35)
+		SpellFx.burst(at, Color3.new(1, 1, 1), 3, 0.2)
+	elseif kind == "flare" then
+		local flash = basePart("Flare", Vector3.one * 1.2, accent)
+		flash.Shape = Enum.PartType.Ball
+		flash.CFrame = CFrame.new(at)
+		flash.Transparency = 0.2
+		TweenService:Create(flash, TweenInfo.new(0.2), { Size = Vector3.one * 3, Transparency = 1 }):Play()
+		Debris:AddItem(flash, 0.25)
+	elseif kind == "shards" or kind == "petals" then
+		for i = 1, 5 do
+			local bit = basePart("Shard", Vector3.new(0.15, 0.15, 0.5), accent)
+			local dir = Vector3.new(math.cos(i * 1.256), 0.4, math.sin(i * 1.256)).Unit
+			bit.CFrame = CFrame.lookAt(at, at + dir)
+			TweenService:Create(bit, TweenInfo.new(0.3), { CFrame = CFrame.lookAt(at + dir * 2.5, at + dir * 4), Transparency = 1 }):Play()
+			Debris:AddItem(bit, 0.35)
+		end
+	end
+end
+
 -- A spell's heart: a shape for its form, a trail, and a little light.
 local function makeShotVisual(message, hostile: boolean)
 	local color = message.c
@@ -114,6 +179,10 @@ local function makeShotVisual(message, hostile: boolean)
 	trail.WidthScale = NumberSequence.new(1, 0)
 	trail.FaceCamera = true
 	trail.Parent = p
+	local skin = if hostile then nil else wornLook(message.o, "skin")
+	if skin then
+		dressShot(p, trail, color, skin, r)
+	end
 	local light: PointLight? = nil
 	if lights < MAX_LIGHTS then
 		lights += 1
@@ -123,7 +192,7 @@ local function makeShotVisual(message, hostile: boolean)
 		light.Brightness = 1.2
 		light.Parent = p
 	end
-	return p, light
+	return p, light, skin
 end
 
 local function removeVisual(v, burst: boolean)
@@ -136,6 +205,9 @@ local function removeVisual(v, burst: boolean)
 	end
 	if burst then
 		SpellFx.burst(v.pos, v.color, 3, 0.5)
+		if v.skin then
+			SpellFx.impact(v.pos, v.color, v.skin)
+		end
 	end
 	v.part:Destroy()
 end
@@ -145,11 +217,12 @@ local function addShots(message)
 	local mine = message.o == player.UserId
 	for _, entry in message.shots do
 		local id, pos, dir = entry[1], entry[2], entry[3]
-		local part, light = makeShotVisual(message, hostile)
+		local part, light, skin = makeShotVisual(message, hostile)
 		local v = {
 			id = id,
 			part = part,
 			light = light,
+			skin = skin,
 			pos = pos,
 			dir = dir,
 			speed = message.sp,
@@ -483,6 +556,55 @@ end
 -- The world seems to slow (the view narrows and the colour drains), then
 -- light floods back.
 local beatGrade: ColorCorrectionEffect? = nil
+-- A finisher: what a player's kills look like (their Cos_finisher).
+function SpellFx.finisher(at: Vector3, look, big: boolean)
+	local color = Cosmetics.color(look.color, Color3.fromHex("ffcf7a"))
+	local scale = if big then 2 else 1
+	local style = look.style
+	if style == "sparks" then
+		SpellFx.burst(at, color, 18 * scale, 0.35)
+	elseif style == "ash" then
+		local holder = basePart("Ash", Vector3.one * 0.2, color)
+		holder.Transparency = 1
+		holder.CFrame = CFrame.new(at)
+		local ash = Instance.new("ParticleEmitter")
+		ash.Color = ColorSequence.new(color, Color3.fromHex("ff7a2a"))
+		ash.Size = NumberSequence.new(0.3, 0.1)
+		ash.Lifetime = NumberRange.new(0.8, 1.4)
+		ash.Speed = NumberRange.new(0.5, 2)
+		ash.SpreadAngle = Vector2.new(180, 180)
+		ash.Acceleration = Vector3.new(0, -2, 0)
+		ash.Rate = 0
+		ash.Parent = holder
+		ash:Emit(24 * scale)
+		Debris:AddItem(holder, 1.6)
+	elseif style == "bloom" then
+		for i = 1, 6 * scale do
+			local a = i / (6 * scale) * math.pi * 2
+			local petal = basePart("Petal", Vector3.new(0.2, 0.7, 0.7), color)
+			petal.Shape = Enum.PartType.Cylinder
+			petal.CFrame = CFrame.new(at + Vector3.new(math.cos(a), -1, math.sin(a)) * 0.6) * CFrame.Angles(0, -a, math.rad(90))
+			TweenService:Create(petal, TweenInfo.new(0.6, Enum.EasingStyle.Quad), { Size = Vector3.new(0.2, 1.6, 1.6), Transparency = 1 })
+				:Play()
+			Debris:AddItem(petal, 0.65)
+		end
+	elseif style == "bell" then
+		SpellFx.ring(at, 5 * scale, color, 0.4)
+		task.delay(0.15, function()
+			SpellFx.ring(at, 8 * scale, color, 0.5)
+		end)
+		Sounds.play("reaction", 0.3, 1.6)
+	elseif style == "star" or style == "nova" then
+		local star = basePart("Nova", Vector3.one, color)
+		star.Shape = Enum.PartType.Ball
+		star.CFrame = CFrame.new(at)
+		TweenService:Create(star, TweenInfo.new(0.35, Enum.EasingStyle.Quad), { Size = Vector3.one * 6 * scale, Transparency = 1 }):Play()
+		Debris:AddItem(star, 0.4)
+		SpellFx.burst(at, Color3.new(1, 1, 1), 10 * scale, 0.3)
+		SpellFx.ring(at, 4 * scale, color, 0.3)
+	end
+end
+
 function SpellFx.beat(at: Vector3, color: Color3)
 	if not beatGrade then
 		local grade = Instance.new("ColorCorrectionEffect")
@@ -526,6 +648,11 @@ function SpellFx.start()
 					SpellFx.beam(seg[1], seg[2], message.c, message.w, 0.14)
 				end
 			end
+			local skin = wornLook(message.o, "skin")
+			local last = message.segs[#message.segs]
+			if skin and last then
+				SpellFx.impact(last[2], message.c, skin)
+			end
 			if message.o == player.UserId then
 				Sounds.play("ray", 0.35, 1 + math.random() * 0.1)
 			end
@@ -568,6 +695,10 @@ function SpellFx.start()
 				SpellFx.ring(fx.p, fx.r, fx.c)
 			elseif fx.t == "burst" then
 				SpellFx.burst(fx.p, fx.c, fx.n or 8)
+				local finisher = fx.k and wornLook(fx.k, "finisher")
+				if finisher then
+					SpellFx.finisher(fx.p, finisher, (fx.n or 8) >= 20)
+				end
 			elseif fx.t == "beam" then
 				SpellFx.beam(fx.a, fx.b, fx.c, 0.3, 0.2)
 			elseif fx.t == "warn" then

@@ -9,12 +9,14 @@ local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 
 local Lobby = require(script.Parent.Lobby)
+local Looks = require(script.Parent.Looks)
 local Profiles = require(script.Parent.Profiles)
 local RunDirector = require(script.Parent.Run.RunDirector) :: any
 local Teleport = require(script.Parent.Teleport)
 
 Players.CharacterAutoLoads = true
 Profiles.start()
+Looks.start()
 
 if Teleport.isRunServer() then
 	RunDirector.bindRemotes(nil)

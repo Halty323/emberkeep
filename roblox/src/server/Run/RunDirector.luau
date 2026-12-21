@@ -41,6 +41,7 @@ local Powers = require(script.Parent.Powers)
 local Residue = require(script.Parent.Residue)
 local Spells = require(script.Parent.Spells)
 local WorldBuilder = require(script.Parent.WorldBuilder)
+local Yard = require(script.Parent.Yard)
 
 local RunDirector = {}
 
@@ -186,11 +187,12 @@ local function bookCards(seed: number)
 end
 
 local function offerBooks(run, climber)
-	offerEvent:FireClient(climber.player, { kind = "book", key = "book", options = bookCards(run.seed), title = "Choose your spellbook" })
+	local seed = run.bookSeed or run.seed -- the Training Yard's lectern deals new ones
+	offerEvent:FireClient(climber.player, { kind = "book", key = "book", options = bookCards(seed), title = "Choose your spellbook" })
 	-- Nobody stays bookless: the first book after a while.
 	task.delay(40, function()
 		if active == run and run.climbers[climber.player] and not climber.book then
-			Party.setBook(climber, Forge.starters(run.seed)[1])
+			Party.setBook(climber, Forge.starters(run.bookSeed or run.seed)[1])
 			offerEvent:FireClient(climber.player, { kind = "close" })
 			RunDirector.saveClimb(run)
 		end
@@ -253,6 +255,9 @@ end
 
 -- "Waking Cellar", then "Waking Cellar · Floor 2" once the climb goes deeper.
 local function floorTitle(run): string
+	if run.mode.practice then
+		return run.mode.name
+	end
 	local name = run.world.floor.name
 	if run.mode.id == "quick" then
 		return `{name} · Quick Climb {run.floorNumber}/{run.lastFloor}`
@@ -302,7 +307,7 @@ local SUMMARY_NUMBERS = {
 -- Whether this climb saves for picking up later: a solo climb, in a mode
 -- that allows it, once its climber holds a book.
 local function savable(run): boolean
-	return run.mode.resumable and #run.climbersList == 1 and (run.maxParty or 1) == 1 and run.phase == "play"
+	return run.mode.resumable and not run.mode.practice and #run.climbersList == 1 and (run.maxParty or 1) == 1 and run.phase == "play"
 end
 
 -- Saves a solo climb at the start of its floor (Shared/Climbs).
@@ -485,12 +490,16 @@ function RunDirector.addClimber(run, player: Player)
 	if not run.resume then
 		offerBooks(run, climber)
 	end
-	notify:FireClient(
-		player,
-		{ title = floorTitle(run), line = run.world.floor.epigraph, color = Color3.fromHex("ffd9a0"), kind = "floor" }
-	)
+	notify:FireClient(player, {
+		title = floorTitle(run),
+		line = if run.mode.practice then run.mode.line else run.world.floor.epigraph,
+		color = Color3.fromHex("ffd9a0"),
+		kind = "floor",
+	})
 	announceTwist(run, player)
-	if run.heat > 0 and run.floorNumber == 1 then
+	if run.mode.practice then
+		Yard.welcome(player)
+	elseif run.heat > 0 and run.floorNumber == 1 then
 		task.delay(7, function()
 			notify:FireClient(player, {
 				title = `Heat {run.heat} · {Heat.LEVELS[run.heat].name}`,
@@ -550,7 +559,7 @@ function RunDirector.removeClimber(run, player: Player)
 	end
 	Party.clear(player)
 	refreshPartySize(run)
-	if run.phase == "play" and allDown(run) then
+	if run.phase == "play" and allDown(run) and not run.mode.practice then
 		run.phase = "ending"
 		task.delay(1, function()
 			RunDirector.finish(run, false)
@@ -808,7 +817,7 @@ local function buildFloor(run)
 		run.residue:destroy()
 		run.residue = nil
 	end
-	local plan = FloorGen.generate(run.seed, run.floorNumber)
+	local plan = if run.mode.practice then FloorGen.yard(run.seed) else FloorGen.generate(run.seed, run.floorNumber)
 	run.world = WorldBuilder.build(plan, Config.FLOOR_ORIGIN, Workspace)
 	run.floorIds = run.floorIds or {}
 	if not table.find(run.floorIds, plan.floorId) then
@@ -833,7 +842,15 @@ local function buildFloor(run)
 	Hazards.build(run)
 	for id, room in run.world.rooms do
 		local kind = room.plan.type
-		if kind == "start" or kind == "treasure" or kind == "shop" or kind == "rest" or kind == "secret" or kind == "dark" then
+		if
+			kind == "start"
+			or kind == "treasure"
+			or kind == "shop"
+			or kind == "rest"
+			or kind == "secret"
+			or kind == "dark"
+			or kind == "yard"
+		then
 			run.roomState[id] = "cleared"
 		end
 		local chest = room.plan.chest
@@ -866,6 +883,11 @@ local function buildFloor(run)
 		spawn.CFrame = CFrame.new(run.world.startPosition - Vector3.new(0, 3.4, 0))
 		spawn.Parent = Workspace
 		run.spawn = spawn
+	end
+	if run.mode.practice then
+		Yard.build(run, offerBooks, function(r, player)
+			RunDirector.leave(r, player, "lobby")
+		end)
 	end
 	runState:SetAttribute("FloorName", floorTitle(run))
 	runState:SetAttribute("FloorNumber", run.floorNumber)
@@ -924,6 +946,9 @@ end
 
 -- Quest progress toasts while the climb goes on.
 local function watchQuests(run)
+	if run.mode.practice then
+		return -- the Training Yard counts for nothing
+	end
 	task.spawn(function()
 		while run.alive and run.phase ~= "results" do
 			task.wait(2)
@@ -1325,6 +1350,9 @@ function RunDirector.start(players: { Player }, seed: number, opts)
 				tickRekindle(run, step)
 				Loot.step(run)
 			end
+			if run.yard then
+				Yard.step(run)
+			end
 		end
 		flush(run)
 	end)
@@ -1392,7 +1420,7 @@ function RunDirector.bindRemotes(onReturn: ((Player) -> ())?)
 		end
 		local kind, key, index = payload.kind, payload.key, payload.index
 		if kind == "book" and type(index) == "number" and not climber.book then
-			local books = Forge.starters(run.seed)
+			local books = Forge.starters(run.bookSeed or run.seed)
 			local book = books[math.floor(index)]
 			if book then
 				Party.setBook(climber, book)

@@ -8,6 +8,8 @@
 --          need the whole tower) and is always at no heat, but every quest
 --          that counts rooms, foes or bosses counts it.
 --   daily: today's tower, the same for everyone, at no heat.
+--   yard:  the Training Yard, one room of dummies for trying a build. It
+--          pays nothing and counts for nothing; leave by the gate.
 --
 -- A solo climb saves at the start of each floor. If the game drops (a
 -- call, a closed app, a lost connection) the player can pick it up from the
@@ -28,6 +30,8 @@ export type Mode = {
 	resumable: boolean,
 	color: Color3,
 	line: string,
+	practice: boolean?, -- the yard: no rewards, quests, saves or results
+	queue: number?, -- seconds a pad waits for more players
 }
 
 Climbs.MODES = {
@@ -63,6 +67,19 @@ Climbs.MODES = {
 		resumable = false, -- the daily board must be the same for everyone
 		color = Color3.fromHex("9fd3ff"),
 		line = "Everyone climbs the same tower today.",
+	},
+	yard = {
+		id = "yard",
+		name = "Training Yard",
+		floors = 1,
+		completeXp = 0,
+		countsAsWin = false,
+		heat = false,
+		resumable = false,
+		color = Color3.fromHex("e0c8a0"),
+		line = "Dummies and a damage meter. Try a book, your tree and a relic or two.",
+		practice = true,
+		queue = 5,
 	},
 } :: { [string]: Mode }
 

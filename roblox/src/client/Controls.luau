@@ -55,8 +55,13 @@ local function rootPart(): BasePart?
 	return c and c:FindFirstChild("HumanoidRootPart") :: BasePart?
 end
 
+-- In the Hearth a dash is just for fun (and to show off a dash trail).
+local function canStroll(): boolean
+	return player:GetAttribute("InRun") ~= true and not blocked()
+end
+
 function Controls.dash()
-	if not canAct() then
+	if not canAct() and not canStroll() then
 		return
 	end
 	local now = os.clock()

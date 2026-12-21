@@ -1,10 +1,24 @@
 --!strict
 -- The cosmetic catalog. Everything a player owns between climbs is
 -- cosmetic: power only comes from the Ember Tree and from what a climb
--- finds. This first part of the catalog holds what the Ember Calendar
--- gives; the Satchel update adds the build recipes and the rest.
+-- finds. Every cosmetic is built in code from parts, particles and beams
+-- (shared/LookKit draws them), so none needs an uploaded asset.
 --
--- Free rewards that land on something already owned turn into Embers.
+-- Each entry carries its build recipe in `look`:
+--   skin      accent, trail (long, sparkle, ribbon, smoke), impact (stars,
+--             ring, petals, shards, flare). A skin never changes a spell's
+--             core colour, which tells its element.
+--   lantern   frame, glass, flame, shape (round, box, tall, orb)
+--   familiar  body, glow, shape (wisp, moth, bird, pup, beetle, owl, golem, cat)
+--   trail     a, b (start and end colours), width, sparks
+--   finisher  color, style (sparks, ash, bloom, star, nova, bell)
+--   nameplate text, edge, glow
+--   title     color
+--
+-- Where it comes from is `source`: the Ember Calendar, the Journey, the
+-- welcome-back gift, a level (every 10 levels), the Ember shop, or the
+-- Wandering Pedlar. Free rewards that land on something already owned turn
+-- into Embers. Nothing random is ever sold.
 
 export type Cosmetic = {
 	id: string,
@@ -13,6 +27,9 @@ export type Cosmetic = {
 	rarity: string,
 	source: string,
 	line: string,
+	look: { [string]: any },
+	price: number?, -- Embers, for the shop and the Pedlar
+	level: number?, -- for level rewards
 }
 
 local Cosmetics = {}
@@ -29,6 +46,10 @@ Cosmetics.SLOTS = {
 	emote = "Emote",
 }
 
+-- The slots the wardrobe fills today, in the order it lists them.
+Cosmetics.WEARABLE = { "skin", "lantern", "familiar", "trail", "finisher", "nameplate", "title" }
+
+Cosmetics.RARITIES = { "common", "rare", "epic", "legendary" }
 Cosmetics.RARITY_COLOR = {
 	common = Color3.fromHex("c4bda7"),
 	rare = Color3.fromHex("8ec5ff"),
@@ -39,30 +60,312 @@ Cosmetics.RARITY_COLOR = {
 -- What a duplicate from a free reward turns into.
 Cosmetics.DUPLICATE_EMBERS = { common = 40, rare = 100, epic = 200, legendary = 400 }
 
-local function item(id: string, name: string, slot: string, rarity: string, source: string, line: string): Cosmetic
-	return { id = id, name = name, slot = slot, rarity = rarity, source = source, line = line }
+-- Ember prices by rarity (the shop's; the Pedlar takes a quarter off what
+-- the shop also sells).
+Cosmetics.PRICE = { common = 300, rare = 900, epic = 2400, legendary = 5000 }
+
+local function item(id: string, name: string, slot: string, rarity: string, source: string, line: string, look: { [string]: any }): Cosmetic
+	local c: Cosmetic = { id = id, name = name, slot = slot, rarity = rarity, source = source, line = line, look = look }
+	if source == "shop" or source == "pedlar" then
+		c.price = Cosmetics.PRICE[rarity]
+	end
+	return c
+end
+
+local function atLevel(level: number, c: Cosmetic): Cosmetic
+	c.level = level
+	return c
 end
 
 Cosmetics.list = {
 	-- The Ember Calendar, first cycle.
-	item("trail_cinder", "Cinder Trail", "trail", "rare", "calendar", "Your dash leaves a line of falling cinders."),
-	item("title_hearthbound", "Hearthbound", "title", "rare", "calendar", "For two weeks of coming home."),
-	item("familiar_wisp", "Ember Wisp", "familiar", "epic", "calendar", "A small flame that bobs at your shoulder."),
-	item("lantern_first", "First Flame Lantern", "lantern", "legendary", "calendar", "A brass lantern holding the first flame you kept."),
+	item("trail_cinder", "Cinder Trail", "trail", "rare", "calendar", "Your dash leaves a line of falling cinders.", {
+		a = "ffb14e",
+		b = "7a2e24",
+		width = 1.6,
+		sparks = true,
+	}),
+	item("title_hearthbound", "Hearthbound", "title", "rare", "calendar", "For two weeks of coming home.", { color = "ffcf9a" }),
+	item("familiar_wisp", "Ember Wisp", "familiar", "epic", "calendar", "A small flame that bobs at your shoulder.", {
+		body = "ff9a4a",
+		glow = "ffd27a",
+		shape = "wisp",
+	}),
+	item(
+		"lantern_first",
+		"First Flame Lantern",
+		"lantern",
+		"legendary",
+		"calendar",
+		"A brass lantern holding the first flame you kept.",
+		{ frame = "b8863b", glass = "ffe3a8", flame = "ffb14e", shape = "round" }
+	),
 	-- Later cycles rotate these into the same days.
-	item("trail_rime", "Rime Trail", "trail", "rare", "calendar", "Your dash leaves frost on the stone."),
-	item("title_faithful", "The Faithful", "title", "rare", "calendar", "For coming back, again and again."),
-	item("familiar_moth", "Wax Moth", "familiar", "epic", "calendar", "A soft white moth that circles your light."),
-	item("lantern_tide", "Tidewater Lantern", "lantern", "legendary", "calendar", "Green glass, and a flame that sways like water."),
-	item("trail_static", "Static Trail", "trail", "rare", "calendar", "Your dash crackles and sparks."),
-	item("title_unbroken", "Unbroken", "title", "rare", "calendar", "Twelve weeks, and the flame never went out."),
-	item("familiar_finch", "Glass Finch", "familiar", "epic", "calendar", "A little bird of coloured glass."),
-	item("lantern_dawn", "Dawn Lantern", "lantern", "legendary", "calendar", "It burns the colour of first light."),
+	item("trail_rime", "Rime Trail", "trail", "rare", "calendar", "Your dash leaves frost on the stone.", {
+		a = "d8f4ff",
+		b = "6fb7e0",
+		width = 1.6,
+		sparks = false,
+	}),
+	item("title_faithful", "The Faithful", "title", "rare", "calendar", "For coming back, again and again.", { color = "f1cc8a" }),
+	item("familiar_moth", "Wax Moth", "familiar", "epic", "calendar", "A soft white moth that circles your light.", {
+		body = "efe6cf",
+		glow = "fff4d6",
+		shape = "moth",
+	}),
+	item(
+		"lantern_tide",
+		"Tidewater Lantern",
+		"lantern",
+		"legendary",
+		"calendar",
+		"Green glass, and a flame that sways like water.",
+		{ frame = "3d6b66", glass = "8fd8c8", flame = "7fe0d0", shape = "tall" }
+	),
+	item("trail_static", "Static Trail", "trail", "rare", "calendar", "Your dash crackles and sparks.", {
+		a = "fff27a",
+		b = "8ec5ff",
+		width = 1.2,
+		sparks = true,
+	}),
+	item("title_unbroken", "Unbroken", "title", "rare", "calendar", "Twelve weeks, and the flame never went out.", { color = "ffd27a" }),
+	item("familiar_finch", "Glass Finch", "familiar", "epic", "calendar", "A little bird of coloured glass.", {
+		body = "9fd3ff",
+		glow = "cdb6ef",
+		shape = "bird",
+	}),
+	item(
+		"lantern_dawn",
+		"Dawn Lantern",
+		"lantern",
+		"legendary",
+		"calendar",
+		"It burns the colour of first light.",
+		{ frame = "d8b37a", glass = "ffd9c2", flame = "ff9f8a", shape = "orb" }
+	),
 	-- The Journey's reward.
-	item("lantern_journey", "Wayfarer's Lantern", "lantern", "rare", "journey", "A plain tin lantern that has seen every first step."),
-	item("title_wayfinder", "Wayfinder", "title", "rare", "journey", "For finishing the Journey."),
+	item(
+		"lantern_journey",
+		"Wayfarer's Lantern",
+		"lantern",
+		"rare",
+		"journey",
+		"A plain tin lantern that has seen every first step.",
+		{ frame = "8f8a80", glass = "f4e2b8", flame = "ffc27a", shape = "box" }
+	),
+	item("title_wayfinder", "Wayfinder", "title", "rare", "journey", "For finishing the Journey.", { color = "b7ddc0" }),
 	-- The welcome-back gift.
-	item("title_returned", "Returned", "title", "common", "welcome", "For finding the way back to the Hearth."),
+	item("title_returned", "Returned", "title", "common", "welcome", "For finding the way back to the Hearth.", { color = "e8dcc0" }),
+
+	-- Every 10 levels, something larger.
+	atLevel(
+		10,
+		item("skin_kindled", "Kindled", "skin", "rare", "level", "Your spells trail sparks and land in a flare.", {
+			accent = "ffb14e",
+			trail = "sparkle",
+			impact = "flare",
+		})
+	),
+	atLevel(
+		20,
+		item("familiar_cinderpup", "Cinder Pup", "familiar", "epic", "level", "A small hound of coals that trots at your heel.", {
+			body = "7a3a24",
+			glow = "ff8a3a",
+			shape = "pup",
+		})
+	),
+	atLevel(
+		30,
+		item(
+			"lantern_frostbound",
+			"Frostbound Lantern",
+			"lantern",
+			"epic",
+			"level",
+			"Iron cold to the touch, with a blue flame inside.",
+			{ frame = "5a6f80", glass = "cfeeff", flame = "8ec5ff", shape = "tall" }
+		)
+	),
+	atLevel(
+		40,
+		item("finisher_bell", "Bell Toll", "finisher", "epic", "level", "Foes you defeat ring out like the tower's bell.", {
+			color = "ffd27a",
+			style = "bell",
+		})
+	),
+	atLevel(
+		50,
+		item("familiar_hearthcat", "Hearth Cat", "familiar", "epic", "level", "It has slept by every fire in the keep.", {
+			body = "4a3a30",
+			glow = "ffcf6e",
+			shape = "cat",
+		})
+	),
+	atLevel(
+		60,
+		item("skin_oathfire", "Oathfire", "skin", "epic", "level", "Ribbons of red flame, and impacts that split like glass.", {
+			accent = "ff6a3a",
+			trail = "ribbon",
+			impact = "shards",
+		})
+	),
+	atLevel(
+		70,
+		item("trail_ashwalker", "Ashwalker Trail", "trail", "epic", "level", "Grey ash, and embers still glowing in it.", {
+			a = "b5aca0",
+			b = "ff7a2a",
+			width = 2,
+			sparks = true,
+		})
+	),
+	atLevel(
+		80,
+		item("familiar_towerling", "Towerling", "familiar", "legendary", "level", "A little tower of stone that walks with you.", {
+			body = "6f6a62",
+			glow = "ffb14e",
+			shape = "golem",
+		})
+	),
+	atLevel(
+		90,
+		item("nameplate_undimmed", "Undimmed", "nameplate", "legendary", "level", "A nameplate that never stops glowing.", {
+			text = "fff4d6",
+			edge = "ffcf6e",
+			glow = "ffb14e",
+		})
+	),
+	atLevel(
+		100,
+		item(
+			"lantern_rekindled",
+			"Rekindled Lantern",
+			"lantern",
+			"legendary",
+			"level",
+			"White gold, and the flame of a hundred climbs.",
+			{ frame = "f1e2b8", glass = "fffaf0", flame = "ffffff", shape = "orb" }
+		)
+	),
+
+	-- The Ember shop: six of these each day.
+	item("nameplate_brass", "Brass Plate", "nameplate", "common", "shop", "Plain brass, polished bright.", {
+		text = "ffe1b0",
+		edge = "b8863b",
+	}),
+	item("nameplate_moss", "Mossy Plate", "nameplate", "common", "shop", "Green with the cellar's moss.", {
+		text = "d7f0c8",
+		edge = "6f9a5a",
+	}),
+	item("nameplate_frost", "Rimed Plate", "nameplate", "rare", "shop", "Frost creeps along its edge.", {
+		text = "e6f7ff",
+		edge = "8ec5ff",
+		glow = "8ec5ff",
+	}),
+	item("nameplate_ember", "Ember Plate", "nameplate", "rare", "shop", "Its letters smoulder.", {
+		text = "ffd27a",
+		edge = "ff7a2a",
+		glow = "ff7a2a",
+	}),
+	item("trail_moss", "Moss Trail", "trail", "common", "shop", "A soft green smear on the stone.", {
+		a = "9bc46a",
+		b = "3a5a2e",
+		width = 1.4,
+		sparks = false,
+	}),
+	item("trail_petal", "Petal Trail", "trail", "rare", "shop", "Pink petals, scattered as you go.", {
+		a = "ffb7c8",
+		b = "cf6f8f",
+		width = 1.4,
+		sparks = true,
+	}),
+	item("trail_ink", "Ink Trail", "trail", "rare", "shop", "A stroke of the Archivist's ink.", {
+		a = "4a4870",
+		b = "0f0e1a",
+		width = 2,
+		sparks = false,
+	}),
+	item("finisher_sparks", "Spark Shower", "finisher", "common", "shop", "Foes you defeat go up in sparks.", {
+		color = "ffcf7a",
+		style = "sparks",
+	}),
+	item("finisher_ash", "Ash Fall", "finisher", "rare", "shop", "Foes you defeat fall to ash where they stood.", {
+		color = "b5aca0",
+		style = "ash",
+	}),
+	item("finisher_bloom", "Moss Bloom", "finisher", "rare", "shop", "Flowers open where your foes fall.", {
+		color = "9bc46a",
+		style = "bloom",
+	}),
+	item("skin_tallow", "Tallow", "skin", "common", "shop", "Soft candle smoke behind every spell.", {
+		accent = "f4e2b8",
+		trail = "smoke",
+		impact = "ring",
+	}),
+	item("skin_verdigris", "Verdigris", "skin", "rare", "shop", "Green copper ribbons and a ringing impact.", {
+		accent = "5fbf9f",
+		trail = "ribbon",
+		impact = "ring",
+	}),
+	item("skin_moonlit", "Moonlit", "skin", "epic", "shop", "Long silver tails and a spray of stars.", {
+		accent = "dfe8ff",
+		trail = "long",
+		impact = "stars",
+	}),
+	item("lantern_tin", "Tin Lantern", "lantern", "common", "shop", "Dented, honest, and warm.", {
+		frame = "9a958c",
+		glass = "f4e2b8",
+		flame = "ffc27a",
+		shape = "box",
+	}),
+	item("lantern_copper", "Copper Lantern", "lantern", "rare", "shop", "Green at the seams, bright inside.", {
+		frame = "b06a3a",
+		glass = "ffd9a0",
+		flame = "ff9a4a",
+		shape = "round",
+	}),
+	item("familiar_beetle", "Lamp Beetle", "familiar", "rare", "shop", "A beetle with a glowing back.", {
+		body = "3a3226",
+		glow = "c8f07a",
+		shape = "beetle",
+	}),
+	item("title_curator", "Curator", "title", "rare", "shop", "For keeping a fine Satchel.", { color = "cdb6ef" }),
+
+	-- The Wandering Pedlar brings these, and nobody else does.
+	item("familiar_owl", "Lamp Owl", "familiar", "epic", "pedlar", "It watches the dark so you do not have to.", {
+		body = "8a7356",
+		glow = "ffe1b0",
+		shape = "owl",
+	}),
+	item(
+		"lantern_pedlar",
+		"Pedlar's Lantern",
+		"lantern",
+		"epic",
+		"pedlar",
+		"Hung with charms from a hundred towers.",
+		{ frame = "6a4a8a", glass = "e8d0ff", flame = "cdb6ef", shape = "round" }
+	),
+	item("trail_comet", "Comet Trail", "trail", "epic", "pedlar", "A blue-white tail, like a falling star.", {
+		a = "ffffff",
+		b = "6f8fff",
+		width = 2.4,
+		sparks = true,
+	}),
+	item("skin_starlit", "Starlit", "skin", "legendary", "pedlar", "Your spells carry the night sky with them.", {
+		accent = "b8c8ff",
+		trail = "sparkle",
+		impact = "stars",
+	}),
+	item("finisher_nova", "Nova", "finisher", "legendary", "pedlar", "A small star bursts where each foe you defeat stood.", {
+		color = "fff4d6",
+		style = "nova",
+	}),
+	item("nameplate_gilded", "Gilded Plate", "nameplate", "epic", "pedlar", "Gold leaf, a little worn.", {
+		text = "fff0c8",
+		edge = "ffcf6e",
+		glow = "ffcf6e",
+	}),
+	item("title_wanderer", "Wanderer", "title", "rare", "pedlar", "For buying from someone who never stays.", { color = "e0c8a0" }),
 } :: { Cosmetic }
 
 Cosmetics.byId = {} :: { [string]: Cosmetic }
@@ -74,6 +377,53 @@ end
 function Cosmetics.kindText(c: Cosmetic): string
 	local slot = Cosmetics.SLOTS[c.slot] or c.slot
 	return `{string.upper(string.sub(c.rarity, 1, 1))}{string.sub(c.rarity, 2)} {string.lower(slot)}`
+end
+
+-- Exactly how to get one, for the Collection's locked cards.
+function Cosmetics.howToGet(c: Cosmetic): string
+	if c.source == "calendar" then
+		return "A gift from the Ember Calendar. Open a box each day you play."
+	elseif c.source == "journey" then
+		return "Finish the Journey's twelve steps."
+	elseif c.source == "welcome" then
+		return "Come back to the Hearth after two weeks away."
+	elseif c.source == "level" then
+		return `Reach level {c.level or 0}.`
+	elseif c.source == "shop" then
+		return `In the Ember shop on some days, for {c.price or 0} Embers. The Pedlar sometimes has it for less.`
+	elseif c.source == "pedlar" then
+		return `Only the Wandering Pedlar sells it, for {c.price or 0} Embers. The Pedlar comes at half past each hour.`
+	end
+	return "Coming soon."
+end
+
+-- The level rewards up to and including a level.
+function Cosmetics.levelRewards(level: number): { Cosmetic }
+	local out = {}
+	for _, c in Cosmetics.list do
+		if c.source == "level" and (c.level or math.huge) <= level then
+			table.insert(out, c)
+		end
+	end
+	return out
+end
+
+-- The level reward given at exactly this level, if any.
+function Cosmetics.atLevel(level: number): Cosmetic?
+	for _, c in Cosmetics.list do
+		if c.source == "level" and c.level == level then
+			return c
+		end
+	end
+	return nil
+end
+
+function Cosmetics.color(hex: string?, fallback: Color3): Color3
+	if type(hex) ~= "string" then
+		return fallback
+	end
+	local ok, color = pcall(Color3.fromHex, hex)
+	return if ok then color else fallback
 end
 
 return Cosmetics
