@@ -3,13 +3,19 @@
 -- currency), and what each level unlocks. Every run pays out, win or lose,
 -- and what it pays buys variety and status, never raw power (design doc).
 
+local Calendar = require(script.Parent.Calendar)
 local Climbs = require(script.Parent.Climbs)
+local Community = require(script.Parent.Community)
 local Cosmetics = require(script.Parent.Cosmetics)
+local Daily = require(script.Parent.Daily)
+local Gauntlet = require(script.Parent.Gauntlet)
 local Guilds = require(script.Parent.Guilds)
 local Heat = require(script.Parent.Heat)
+local Holidays = require(script.Parent.Holidays)
 local Mastery = require(script.Parent.Mastery)
 local Parties = require(script.Parent.Parties)
 local Relics = require(script.Parent.Relics)
+local Season = require(script.Parent.Season)
 local Wardrobe = require(script.Parent.Wardrobe)
 
 export type Profile = {
@@ -79,7 +85,22 @@ export type Profile = {
 	guildAsk: string,
 	marks: number,
 	contractWeek: number,
+	-- Events: the day the one scored daily climb was spent, this week's
+	-- Gauntlet, the season's Lantern Pass, the holiday's tokens and quests,
+	-- this player's part in the week's community goal, boards still to
+	-- close, and the notification waiting for tomorrow.
+	dailyScored: number,
+	gauntlet: Gauntlet.Record,
+	season: Season.Record,
+	holiday: Holidays.Record,
+	community: Community.Share,
+	standings: { Standing },
+	reminder: { id: string, day: number },
 }
+
+-- A leaderboard this player is on that has not closed yet, or has closed
+-- since they were last here (server/Boards pays its nameplates).
+export type Standing = { board: string, kind: string, score: number, closes: number }
 
 export type RunSummary = {
 	won: boolean,
@@ -103,12 +124,13 @@ export type Reward = { xp: number, embers: number, lines: { { label: string, xp:
 
 local Progression = {}
 
-Progression.PROFILE_VERSION = 6
+Progression.PROFILE_VERSION = 7
 Progression.MAX_LEVEL = 100 -- levels past this are Rekindled levels
 Progression.REKINDLED_XP = 25000
 Progression.BUILD_SLOTS = 3
 Progression.MAX_BUILD_SLOTS = 5
 Progression.BUILD_SLOT_EMBERS = 2000
+Progression.STANDINGS = 12 -- boards a profile remembers at most
 
 function Progression.newProfile(now: number): Profile
 	return {
@@ -163,6 +185,13 @@ function Progression.newProfile(now: number): Profile
 		guildAsk = "",
 		marks = 0,
 		contractWeek = 0,
+		dailyScored = 0,
+		gauntlet = Gauntlet.clean(nil, 0),
+		season = Season.clean(nil, Calendar.season(now).number),
+		holiday = Holidays.clean(nil, ""),
+		community = Community.clean(nil),
+		standings = {},
+		reminder = { id = "", day = 0 },
 	}
 end
 
@@ -200,6 +229,27 @@ function Progression.migrate(data: any, now: number): Profile
 	data.resume = Climbs.clean(data.resume)
 	data.equipped = Wardrobe.cleanEquipped(data.equipped)
 	data.outfits = Wardrobe.cleanOutfits(data.outfits)
+	data.gauntlet = Gauntlet.clean(data.gauntlet, Daily.weekOf(Daily.dayOf(now)))
+	data.season = Season.clean(data.season, Calendar.season(now).number)
+	data.holiday = Holidays.clean(data.holiday, "")
+	data.community = Community.clean(data.community)
+	local standings = {}
+	for _, s in data.standings do
+		if
+			type(s) == "table"
+			and type(s.board) == "string"
+			and type(s.kind) == "string"
+			and type(s.score) == "number"
+			and type(s.closes) == "number"
+			and #standings < Progression.STANDINGS
+		then
+			table.insert(standings, s)
+		end
+	end
+	data.standings = standings
+	if type(data.reminder.id) ~= "string" or type(data.reminder.day) ~= "number" then
+		data.reminder = { id = "", day = 0 }
+	end
 	data.version = Progression.PROFILE_VERSION
 	return data :: Profile
 end
@@ -276,7 +326,7 @@ Progression.GATES = {
 	{ level = 3, text = "the daily climb and daily quests" },
 	{ level = 5, text = "heat, weekly quests and the Satchel's wardrobe" },
 	{ level = 8, text = "saved builds and build codes" },
-	{ level = 10, text = "founding a guild (joining one is open to all)" },
+	{ level = 10, text = "founding a guild (joining one is open to all) and the Weekly Gauntlet" },
 	{ level = 15, text = "the Roots' second ring and the Kinship band" },
 	{ level = 40, text = "the Roots' third ring" },
 	{ level = 60, text = "the Oaths" },
@@ -329,7 +379,7 @@ function Progression.reward(summary: RunSummary): Reward
 	end
 	if summary.won then
 		local mode = Climbs.mode(summary.mode)
-		add(if mode.id == "quick" then "Quick Climb completed" else "Climb completed", mode.completeXp)
+		add(if mode.id == "climb" then "Climb completed" else `{mode.name} completed`, mode.completeXp)
 	end
 	local xp = 0
 	for _, line in lines do

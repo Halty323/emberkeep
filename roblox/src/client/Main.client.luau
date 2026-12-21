@@ -52,6 +52,7 @@ Hud.start()
 Markers.start()
 MapView.start()
 MetaState.start()
+EventsPanel.start()
 Callouts.start()
 MorePanel.start()
 Wearables.start()
@@ -107,7 +108,18 @@ MenuBar.add({
 		return MetaState.waiting().quests == true
 	end,
 })
-MenuBar.add({ key = "events", label = "Events", order = 50, color = Color3.fromHex("9fd3ff"), open = EventsPanel.open })
+MenuBar.add({
+	key = "events",
+	label = "Events",
+	order = 50,
+	color = Color3.fromHex("9fd3ff"),
+	open = function()
+		EventsPanel.open()
+	end,
+	dot = function()
+		return MetaState.waiting().events == true
+	end,
+})
 MenuBar.add({
 	key = "shop",
 	label = "Shop",
@@ -153,8 +165,11 @@ SocialState.changed:Connect(function(op)
 end)
 
 -- Open screens redraw when what they show changes.
-MetaState.changed:Connect(function()
+MetaState.changed:Connect(function(op)
 	local key = Panel.current()
+	if op ~= "state" and key ~= "events" and not (op == "live" and key == "climb") then
+		return -- boards, the community goal and the calendar show on Events
+	end
 	if key == "quests" or key == "events" or key == "climb" or key == "tree" or key == "satchel" or key == "shop" then
 		Panel.refresh()
 	end
@@ -186,8 +201,8 @@ local stations = {
 	quests = function(tab)
 		QuestsPanel.open(tab)
 	end,
-	events = function()
-		EventsPanel.open()
+	events = function(tab)
+		EventsPanel.open(tab)
 	end,
 	friends = function(tab)
 		FriendsPanel.open(tab)

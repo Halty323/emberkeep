@@ -8,6 +8,8 @@
 --          need the whole tower) and is always at no heat, but every quest
 --          that counts rooms, foes or bosses counts it.
 --   daily: today's tower, the same for everyone, at no heat.
+--   gauntlet: this week's tower with three twists, the same for everyone,
+--          at no heat. Your best climb counts (Shared/Gauntlet).
 --   yard:  the Training Yard, one room of dummies for trying a build. It
 --          pays nothing and counts for nothing; leave by the gate.
 --
@@ -17,6 +19,9 @@
 -- book, relics, hearts and pockets as they were when it began. Each floor
 -- can be picked up once, so quitting a fight that is going badly is not a
 -- free retry.
+
+local Gauntlet = require(script.Parent.Gauntlet)
+local Twists = require(script.Parent.Twists)
 
 local Climbs = {}
 
@@ -30,6 +35,8 @@ export type Mode = {
 	resumable: boolean,
 	color: Color3,
 	line: string,
+	seeded: boolean?, -- one tower for everyone, with a leaderboard
+	level: number?, -- the account level that opens it
 	practice: boolean?, -- the yard: no rewards, quests, saves or results
 	queue: number?, -- seconds a pad waits for more players
 }
@@ -67,6 +74,21 @@ Climbs.MODES = {
 		resumable = false, -- the daily board must be the same for everyone
 		color = Color3.fromHex("9fd3ff"),
 		line = "Everyone climbs the same tower today.",
+		seeded = true,
+		level = 3, -- Quests.DAILY_LEVEL
+	},
+	gauntlet = {
+		id = "gauntlet",
+		name = "Weekly Gauntlet",
+		floors = 5,
+		completeXp = 160,
+		countsAsWin = true,
+		heat = false,
+		resumable = false,
+		color = Gauntlet.COLOR,
+		line = "One tower and three twists, the same for everyone until Sunday. Your best counts.",
+		seeded = true,
+		level = Gauntlet.LEVEL,
 	},
 	yard = {
 		id = "yard",
@@ -87,14 +109,19 @@ function Climbs.mode(id: string?): Mode
 	return Climbs.MODES[id or ""] or Climbs.MODES.climb
 end
 
+-- The account level that opens a kind of climb.
+function Climbs.requiredLevel(id: string): number
+	return Climbs.mode(id).level or 1
+end
+
 -- The gentle start: a player's first climbs have fewer foes per room.
 Climbs.GENTLE_CLIMBS = 3
 Climbs.GENTLE_CROWD = 0.7
 
 -- A party climbs gently only if every member is still new, never at heat
--- and never on the daily tower.
+-- and never on a tower with a leaderboard.
 function Climbs.gentle(runs: { number }, mode: string, heat: number): boolean
-	if mode == "daily" or heat > 0 or #runs == 0 then
+	if Climbs.mode(mode).seeded or heat > 0 or #runs == 0 then
 		return false
 	end
 	for _, n in runs do
@@ -132,6 +159,7 @@ export type Resume = {
 	at: number, -- when it was saved (os.time)
 	retried: number, -- the floor already picked up once, or 0
 	gentle: boolean,
+	twists: { string }, -- the climb's twists, which hold to the end
 	seconds: number, -- time already climbed
 	book: number, -- which of the seed's starter books
 	relics: { string },
@@ -201,6 +229,7 @@ function Climbs.clean(record: any): Resume?
 		return nil
 	end
 	record.gentle = record.gentle == true
+	record.twists = Twists.clean(record.twists)
 	record.active = if type(record.active) == "string" then record.active else ""
 	record.relics = strings(record.relics, 200)
 	record.discoveries = strings(record.discoveries, 200)

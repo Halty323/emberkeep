@@ -9,13 +9,14 @@ local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local Calendar = require(Shared.Calendar)
 local Climbs = require(Shared.Climbs)
 local Config = require(Shared.Config)
 local Net = require(Shared.Net)
 
 local Daily = require(Shared.Daily)
 local Heat = require(Shared.Heat)
-local Quests = require(Shared.Quests)
+local Leagues = require(Shared.Leagues)
 local GuildBanners = require(script.Parent.GuildBanners)
 local Happenings = require(script.Parent.Happenings)
 local Hearth = require(script.Parent.Hearth)
@@ -30,8 +31,7 @@ export type LaunchOptions = Teleport.Options
 
 type Pad = {
 	index: number,
-	mode: string, -- climb, quick or daily
-	daily: boolean,
+	mode: string, -- Shared/Climbs.MODES
 	part: BasePart,
 	label: TextLabel,
 	members: { Player },
@@ -61,7 +61,6 @@ local function hearthLighting()
 end
 
 local function buildPad(model: Model, index: number, at: Vector3, mode: string): Pad
-	local daily = mode == "daily"
 	local base =
 		cylinder(model, "QueuePad", PAD_RADIUS * 2, 0.6, at + Vector3.new(0, 0.3, 0), Color3.fromHex("3a2a1e"), Enum.Material.Slate)
 	local glow = Climbs.mode(mode).color
@@ -105,7 +104,7 @@ local function buildPad(model: Model, index: number, at: Vector3, mode: string):
 	label.Text = "CLIMB\n0/4"
 	label.Parent = board
 	board.Parent = arch
-	return { index = index, mode = mode, daily = daily, part = base, label = label, members = {}, countdown = nil, launching = false }
+	return { index = index, mode = mode, part = base, label = label, members = {}, countdown = nil, launching = false }
 end
 
 local function onPad(pad: Pad, player: Player): boolean
@@ -166,8 +165,6 @@ end
 -- Starts a climb for these players: a pad's, or a party's from anywhere in
 -- the Hearth. Returns false if it could not start.
 function Lobby.launch(players: { Player }, mode: string, heat: number): boolean
-	local daily = mode == "daily"
-	local seed = if daily then Daily.seedOf(Daily.dayOf(os.time())) else Random.new():NextInteger(1, 2147483646)
 	local runs = {}
 	for _, player in players do
 		leavePads(player)
@@ -179,7 +176,11 @@ function Lobby.launch(players: { Player }, mode: string, heat: number): boolean
 		table.insert(runs, (player:GetAttribute("Runs") :: number?) or 0)
 	end
 	local gentle = Climbs.gentle(runs, mode, heat)
-	local ok = if onLaunch then onLaunch(players, seed, { heat = heat, daily = daily, mode = mode, gentle = gentle }) else false
+	local start = Calendar.launch(mode, os.time(), gentle)
+	local seed = start.seed or Random.new():NextInteger(1, 2147483646)
+	local ok = if onLaunch
+		then onLaunch(players, seed, { heat = heat, daily = mode == "daily", mode = mode, gentle = gentle, twists = start.twists })
+		else false
 	if not ok then
 		for _, player in players do
 			player:SetAttribute("Launching", nil)
@@ -235,13 +236,14 @@ local function tick(dt: number)
 			then
 				local elsewhere = player:GetAttribute("Pad")
 				local level = (player:GetAttribute("Level") :: number?) or 1
-				if pad.daily and level < Quests.DAILY_LEVEL then
+				local need = Climbs.requiredLevel(pad.mode)
+				if level < need then
 					if not player:GetAttribute("PadFullWarned") then
 						player:SetAttribute("PadFullWarned", true)
 						notify:FireClient(player, {
-							title = "The daily climb opens at level 3",
+							title = `The {Climbs.mode(pad.mode).name} opens at level {need}`,
 							line = "Climb from the other pads first. Every climb pays XP, win or lose.",
-							color = Color3.fromHex("9fd3ff"),
+							color = Climbs.mode(pad.mode).color,
 							kind = "small",
 						})
 						task.delay(5, function()
@@ -339,6 +341,7 @@ function resume(player: Player)
 			daily = false,
 			mode = saved.mode,
 			gentle = saved.gentle,
+			twists = saved.twists,
 			resume = true,
 			floor = saved.floor,
 		})
@@ -374,7 +377,9 @@ function Lobby.returnPlayer(player: Player)
 	end)
 end
 
--- Today's daily climb board, on the obelisk in the Hall of Records.
+-- The obelisk in the Hall of Records turns between three boards: the daily
+-- climb's and the Gauntlet's, league by league, and the season's heat.
+local BOARD_SECONDS = 12
 local function buildBoard(board: BasePart)
 	local gui = Instance.new("SurfaceGui")
 	gui.Face = Enum.NormalId.Front
@@ -389,21 +394,47 @@ local function buildBoard(board: BasePart)
 	text.TextSize = 18
 	text.TextWrapped = true
 	text.TextYAlignment = Enum.TextYAlignment.Top
-	text.Text = "TODAY'S CLIMB"
+	text.Text = "HALL OF RECORDS"
 	text.Parent = gui
+	local pages: { { which: string, league: Leagues.League? } } = {}
+	for _, which in { "daily", "gauntlet" } do
+		for _, league in Leagues.list do
+			table.insert(pages, { which = which, league = league })
+		end
+	end
+	table.insert(pages, { which = "heat" })
+	local function draw(page): boolean
+		local now = os.time()
+		local rows = Retention.board(page.which, if page.league then page.league.id else "", now)
+		if #rows == 0 and page.league and page.league.from > 1 then
+			return false -- an empty upper league: turn past it
+		end
+		local lines = {}
+		if page.which == "daily" then
+			lines = { "TODAY'S CLIMB", string.upper(Daily.label(Daily.dayOf(now))) }
+		elseif page.which == "gauntlet" then
+			lines = { "THE WEEKLY GAUNTLET", `ends in {Daily.countdown(Daily.untilNextWeek(now))}` }
+		else
+			lines = { "HIGHEST HEAT", string.upper(Calendar.season(now).def.name) }
+		end
+		table.insert(lines, if page.league then `{page.league.name}, {page.league.line}` else "Every league together")
+		table.insert(lines, "")
+		for i, row in rows do
+			table.insert(lines, `{i}. {row.name}  ·  {row.score}`)
+		end
+		if #rows == 0 then
+			table.insert(lines, "Nobody yet. Be the first.")
+		end
+		text.Text = table.concat(lines, "\n")
+		return true
+	end
 	task.spawn(function()
 		while board.Parent do
-			local day = Daily.dayOf(os.time())
-			local rows = Retention.board(Daily.seedOf(day))
-			local lines = { "TODAY'S CLIMB", string.upper(Daily.label(day)), "Everyone climbs the same tower today.", "" }
-			for i, row in rows do
-				table.insert(lines, `{i}. {row.name}  ·  {row.score}`)
+			for _, page in pages do
+				if draw(page) then
+					task.wait(BOARD_SECONDS)
+				end
 			end
-			if #rows == 0 then
-				table.insert(lines, "Nobody has climbed it yet. Be the first.")
-			end
-			text.Text = table.concat(lines, "\n")
-			task.wait(60)
 		end
 	end)
 end
@@ -468,7 +499,7 @@ function Lobby.start(launcher: (players: { Player }, seed: number, opts: LaunchO
 	end)
 	Net.event("Lobby").OnServerEvent:Connect(function(player, action, kind)
 		if action == "go" then
-			goToPad(player, if kind == "daily" or kind == "quick" or kind == "yard" then kind else "climb")
+			goToPad(player, if type(kind) == "string" and Climbs.MODES[kind] then kind else "climb")
 			return
 		elseif action == "resume" then
 			resume(player)

@@ -849,7 +849,7 @@ end)
 
 test("Heat: each level keeps the ones below, and pays more", function()
 	local Heat = load("Heat")
-	equal(#Heat.LEVELS, Heat.MAX, "ten heat levels")
+	equal(#Heat.LEVELS, Heat.MAX, "a name for each heat level")
 	local last = Heat.rules(0)
 	equal(last.health, 1, "no heat changes nothing")
 	for level = 1, Heat.MAX do
@@ -1736,6 +1736,570 @@ test("The Journey asks for everything the game has", function()
 	for _, id in { "cosmetic", "guild" } do
 		check(Journey.byId[id].ready, `{id} is on it`)
 	end
+end)
+
+-- Events, seasons and the Lantern Pass ---------------------------------------------
+
+local function utc(year: number, month: number, day: number, hour: number?, min: number?): number
+	-- Days since 1970 for a date (the civil calendar), so tests can name dates.
+	local y = if month <= 2 then year - 1 else year
+	local era = y // 400
+	local yoe = y - era * 400
+	local doy = (153 * (month + (if month > 2 then -3 else 9)) + 2) // 5 + day - 1
+	local doe = yoe * 365 + yoe // 4 - yoe // 100 + doy
+	return (era * 146097 + doe - 719468) * 86400 + (hour or 0) * 3600 + (min or 0) * 60
+end
+
+test("Heat goes to 15, and the last five bring new rules", function()
+	local Heat = load("Heat")
+	equal(Heat.MAX, 15)
+	equal(#Heat.LEVELS, 15)
+	local ten, fifteen = Heat.rules(10), Heat.rules(15)
+	equal(ten.dead, 0, "no more dead lanterns at 10")
+	check(Heat.rules(11).dead > 0, "11 puts lanterns out")
+	check(Heat.rules(12).health > ten.health, "12 hardens foes again")
+	check(Heat.rules(13).tempo > ten.tempo, "13 quickens them")
+	check(Heat.rules(14).kindleFade > 1, "14 cools your kindle")
+	equal(fifteen.startHearts, 2, "15 costs a whole heart")
+	check(fifteen.bossHealth > ten.bossHealth, "and hardens bosses")
+	for level = 11, 15 do
+		check(Heat.rewardScale(level) > Heat.rewardScale(level - 1), `{level} pays more`)
+	end
+	equal(#Heat.lines(15), 15)
+end)
+
+test("Twists change a climb's rules on top of heat", function()
+	local Heat, Twists = load("Heat"), load("Twists")
+	local plain = Heat.rules(0)
+	local rules = Twists.apply(Heat.rules(3), { "slow_fuse" })
+	equal(rules.burnTime, 2, "embers burn twice as long")
+	equal(rules.tempo, Heat.rules(3).tempo, "heat still holds")
+	equal(Heat.rules(0).burnTime, plain.burnTime, "the heat table is not changed")
+	local stacked = Twists.apply(Heat.rules(0), { "full_house", "fever", "thin_fires" })
+	check(stacked.encounter > 1 and stacked.tempo > 1 and stacked.restHeal == 1, "three stack")
+	local damp = Twists.apply(Heat.rules(0), { "rising_damp" })
+	equal(damp.layers[1].patch, "flooded", "pools on every floor")
+	equal(#Twists.apply(Heat.rules(0), { "nonsense" }).layers, 0, "an unknown id does nothing")
+	for _, list in { Twists.WEEKLY, Twists.GAUNTLET } do
+		check(#list >= 8, "enough to go round")
+		for _, id in list do
+			local t = Twists.byId[id]
+			check(t and #t.name > 0 and #t.line > 0, id)
+			local changed = false
+			local r = Twists.apply(Heat.rules(0), { id })
+			for key, value in Heat.rules(0) do
+				if key == "layers" then
+					changed = changed or #r.layers > 0
+				elseif r[key] ~= value then
+					changed = true
+				end
+			end
+			check(changed, `{id} changes something`)
+		end
+	end
+	equal(#Twists.clean({ "slow_fuse", 5, "nonsense", "slow_fuse" }), 1, "a ticket's list is checked")
+	equal(#Twists.clean(nil), 0)
+end)
+
+test("Weekend Kindling: Friday 18:00 to Monday 00:00 UTC", function()
+	local Calendar = load("Calendar")
+	-- 2026-12-25 is a Friday.
+	equal(Calendar.kindling(utc(2026, 12, 25, 17, 59)).on, false, "a minute early")
+	local open = Calendar.kindling(utc(2026, 12, 25, 18))
+	equal(open.on, true, "on the dot")
+	equal(open.left, 54 * 3600, "54 hours of it")
+	equal(Calendar.kindling(utc(2026, 12, 27, 23, 59)).on, true, "Sunday night")
+	local shut = Calendar.kindling(utc(2026, 12, 28))
+	equal(shut.on, false, "Monday")
+	equal(shut.nextIn, 4 * 86400 + 18 * 3600)
+	-- The owner's switch.
+	local at = utc(2026, 12, 23)
+	equal(Calendar.kindling(at, { kindling = "on", kindlingUntil = at + 3600 }).on, true)
+	equal(Calendar.kindling(at, { kindling = "on", kindlingUntil = at + 3600 }).left, 3600)
+	equal(Calendar.kindling(at + 3600, { kindling = "on", kindlingUntil = at + 3600 }).on, false, "and it runs out")
+	equal(Calendar.kindling(utc(2026, 12, 26), { kindling = "off" }).on, false, "paused")
+	equal(
+		Calendar.kindling(utc(2026, 12, 26), { kindling = "on", kindlingUntil = utc(2026, 12, 25) }).on,
+		true,
+		"an old switch leaves the weekend alone"
+	)
+end)
+
+test("The Weekly Twist changes every Monday and works through them all", function()
+	local Calendar, Twists, Daily = load("Calendar"), load("Twists"), load("Daily")
+	local monday = utc(2026, 12, 21)
+	equal(Calendar.weeklyTwist(monday), Calendar.weeklyTwist(monday + 7 * 86400 - 1), "all week")
+	local week = Daily.weekOf(Daily.dayOf(monday))
+	local n = #Twists.WEEKLY
+	local last = nil
+	for block = 0, 11 do
+		local first = (week // n + block) * n
+		local seen = {}
+		for w = first, first + n - 1 do
+			local id = Calendar.weeklyTwist(Daily.weekStart(w) * 86400)
+			check(Twists.byId[id], `{id} is a twist`)
+			check(not seen[id], "no repeats in a round")
+			check(id ~= last, "never two weeks running")
+			seen[id] = true
+			last = id
+		end
+	end
+	equal(Calendar.weeklyTwist(monday, { twist = "open_house" }), "open_house", "the owner can choose")
+	equal(Calendar.weeklyTwist(monday, { twist = "none" }), nil, "or turn it off")
+	check(Calendar.weeklyTwist(monday, { twist = "nonsense" }) ~= nil, "a bad id is ignored")
+end)
+
+test("The Gauntlet: one seed and three different twists a week", function()
+	local Calendar, Twists = load("Calendar"), load("Twists")
+	local seeds = {}
+	for i = 0, 59 do
+		local at = utc(2026, 12, 21) + i * 7 * 86400
+		local g = Calendar.gauntlet(at)
+		equal(g.seed, Calendar.gauntlet(at + 6 * 86400).seed, "the same all week")
+		check(g.seed >= 1 and g.seed < 2147483647, "a seed a ticket can carry")
+		check(not seeds[g.seed], "new each week")
+		seeds[g.seed] = true
+		equal(#g.twists, 3)
+		local groups = {}
+		for _, id in g.twists do
+			local t = Twists.byId[id]
+			check(table.find(Twists.GAUNTLET, id), id)
+			check(not groups[t.group], `{table.concat(g.twists, ", ")} do not double up`)
+			groups[t.group] = true
+		end
+		equal(g.ends - g.starts, 7 * 86400)
+	end
+end)
+
+test("The Gauntlet's chest grows with the floors reached, and only the gain is paid", function()
+	local Gauntlet = load("Gauntlet")
+	equal(Gauntlet.chest(0).embers, 0)
+	for floors = 1, 5 do
+		check(Gauntlet.chest(floors).embers > Gauntlet.chest(floors - 1).embers, `{floors} floors`)
+	end
+	local first = Gauntlet.gain(0, 2)
+	local more = Gauntlet.gain(2, 5)
+	equal(first.embers + more.embers, Gauntlet.chest(5).embers, "in two goes or one")
+	equal(first.light + more.light, Gauntlet.chest(5).light)
+	equal(Gauntlet.gain(4, 2).embers, 0, "a worse climb pays nothing more")
+	local record = Gauntlet.clean(nil, 12)
+	equal(record.week, 12)
+	record.floors, record.best = 3, 30500
+	equal(Gauntlet.clean(record, 12).floors, 3, "kept all week")
+	equal(Gauntlet.clean(record, 13).floors, 0, "fresh on Monday")
+end)
+
+test("The Gauntlet as a climb: seeded, no heat, open at level 10", function()
+	local Climbs, Gauntlet, Parties = load("Climbs"), load("Gauntlet"), load("Parties")
+	local mode = Climbs.MODES.gauntlet
+	equal(mode.floors, 5)
+	equal(mode.heat, false)
+	equal(mode.resumable, false, "one board for everyone")
+	equal(mode.seeded, true)
+	equal(Climbs.MODES.daily.seeded, true)
+	check(not Climbs.MODES.climb.seeded)
+	equal(Climbs.gentle({ 0 }, "gauntlet", 0), false, "never gentle")
+	check(Parties.blocked("gauntlet", { Gauntlet.LEVEL - 1, 40 }) ~= nil, "too low")
+	equal(Parties.blocked("gauntlet", { Gauntlet.LEVEL }), nil)
+	equal(Parties.canAsk({ mode = "gauntlet", floor = 1, last = 5, count = 1 }), false, "nobody joins midway")
+	equal(Climbs.requiredLevel("gauntlet"), Gauntlet.LEVEL)
+	equal(Climbs.requiredLevel("daily"), 3)
+	equal(Climbs.requiredLevel("climb"), 1)
+	equal(load("Journey").byId.gauntlet.ready, true, "the Journey's last step is open")
+end)
+
+test("Seasons: eight weeks each, one after another", function()
+	local Calendar = load("Calendar")
+	local s = Calendar.season(utc(2026, 12, 21))
+	equal(s.number, 1)
+	equal(s.starts, utc(2026, 12, 21))
+	equal(s.ends, utc(2027, 2, 15))
+	equal(Calendar.season(utc(2027, 2, 14, 23, 59)).number, 1, "the last minute")
+	equal(Calendar.season(utc(2027, 2, 15)).number, 2, "the next one starts at once")
+	equal(Calendar.season(utc(2026, 12, 1)).number, 1, "never before the first")
+	check(Calendar.season(utc(2027, 2, 15)).def.id ~= s.def.id, "a new theme")
+	for i = 0, 20 do
+		local at = utc(2026, 12, 21) + i * 56 * 86400
+		equal(Calendar.season(at).number, i + 1)
+		check(#Calendar.season(at).def.name > 0)
+	end
+end)
+
+test("The Lantern Pass: fifty free tiers, and something to wear along the way", function()
+	local Season, Cosmetics = load("Season"), load("Cosmetics")
+	for index, def in Season.SEASONS do
+		local worn, glimmers = 0, 0
+		for tier = 1, Season.TIERS do
+			local r = Season.reward(def, tier)
+			check(r.embers > 0 or r.glimmers > 0 or r.cosmetic, `season {index} tier {tier} holds something`)
+			glimmers += r.glimmers
+			if r.cosmetic then
+				local c = Cosmetics.byId[r.cosmetic]
+				check(c, `{r.cosmetic} exists`)
+				equal(c.source, "season", c.id)
+				check(string.find(Cosmetics.howToGet(c), def.name, 1, true), `{c.id} says which season`)
+				worn += 1
+			end
+		end
+		check(worn >= 6, "six to wear")
+		equal(glimmers, 40, "a few Glimmers, free")
+		check(Season.reward(def, Season.TIERS).cosmetic, "the last tier is worth reaching")
+		check(Cosmetics.byId[def.questReward], "and one for the season's quests")
+		check(#def.quests == 10, "ten season quests")
+	end
+	check(Season.reward(Season.SEASONS[1], 51).embers > 0, "past the end, a little more")
+end)
+
+test("The Lantern Pass: Light turns into tiers, collected once", function()
+	local Season = load("Season")
+	local def = Season.SEASONS[1]
+	local r = Season.clean(nil, 1)
+	equal(Season.tier(r), 0)
+	Season.addLight(r, 250)
+	equal(Season.tier(r), 2)
+	local waiting = Season.collect(r, def)
+	equal(#waiting, 2)
+	equal(waiting[1].tier, 1)
+	equal(#Season.collect(r, def), 0, "only once")
+	Season.addLight(r, 50)
+	equal(Season.waiting(r), 1)
+	-- A saved record comes back as it was; a damaged one is repaired.
+	local again = Season.clean({ number = 1, light = 300, claimed = 2, quests = { [def.quests[1].id] = 5, junk = 3 }, done = {} }, 1)
+	equal(again.light, 300)
+	equal(again.claimed, 2)
+	equal(again.quests.junk, nil)
+	equal(Season.clean({ number = 1, light = -5, claimed = 99 }, 1).claimed, 0, "never ahead of its Light")
+end)
+
+test("When a season ends, what was left on the pass is handed over", function()
+	local Season = load("Season")
+	local r = Season.clean(nil, 1)
+	Season.addLight(r, 520)
+	Season.collect(r, Season.SEASONS[1])
+	Season.addLight(r, 200)
+	local fresh, left = Season.roll(r, 2)
+	equal(fresh.number, 2)
+	equal(fresh.light, 0)
+	equal(#left, 2, "the two tiers never collected")
+	equal(left[1].tier, 6)
+	local same, none = Season.roll(fresh, 2)
+	equal(same, fresh, "nothing to do in the same season")
+	equal(#none, 0)
+end)
+
+test("Season quests count all season, pay Light once, and the set pays a cosmetic", function()
+	local Season, Quests = load("Season"), load("Quests")
+	local def = Season.SEASONS[1]
+	local r = Season.clean(nil, 1)
+	local before = r.light
+	local quest = def.quests[1]
+	local done = Season.advance(r, def, { [quest.stat] = quest.need - 1 })
+	equal(#done.finished, 0)
+	equal(Season.progress(r, quest), quest.need - 1)
+	done = Season.advance(r, def, { [quest.stat] = 5 })
+	check(#done.finished >= 1, "finished")
+	check(r.light >= before + Season.QUEST_LIGHT)
+	equal(done.all, false)
+	local all = {}
+	for _, q in def.quests do
+		all[q.stat] = 100000
+	end
+	done = Season.advance(r, def, all)
+	equal(done.all, true, "the set is done")
+	equal(Season.advance(r, def, all).all, false, "and pays once")
+	-- A few climbs a week finish the free track: two days' dailies and
+	-- three weeklies a week, and the season's quests.
+	local light = 8 * (2 * Quests.DAILY_COUNT * Season.DAILY_LIGHT + 3 * Season.WEEKLY_LIGHT) + 10 * Season.QUEST_LIGHT
+	check(light >= Season.TIERS * Season.TIER_LIGHT * 0.9, `{light} Light from a light season`)
+	check(light <= Season.TIERS * Season.TIER_LIGHT * 1.6, "without being over in a week")
+end)
+
+test("Holidays: on their dates every year, across New Year too", function()
+	local Calendar = load("Calendar")
+	local day = Calendar.holiday(utc(2026, 12, 21))
+	equal(day.def.id, "midwinter")
+	equal(day.run, "midwinter:2026")
+	equal(Calendar.holiday(utc(2027, 1, 3)).run, "midwinter:2026", "still last year's")
+	equal(Calendar.holiday(day.ends), nil, "over")
+	equal(Calendar.holiday(day.ends - 1).run, day.run)
+	equal(Calendar.holiday(utc(2027, 12, 30)).run, "midwinter:2027", "a rerun")
+	equal(Calendar.holiday(utc(2027, 3, 25)).def.id, "thaw")
+	equal(Calendar.holiday(utc(2027, 7, 1)), nil)
+	local nxt = Calendar.nextHoliday(utc(2027, 7, 1))
+	equal(nxt.run, "midwinter:2027")
+	equal(Calendar.nextHoliday(utc(2026, 12, 22)).def.id, "thaw", "not the one that is on")
+	equal(Calendar.holiday(utc(2026, 12, 25), { holiday = "none" }), nil, "the owner can end it")
+	local called = Calendar.holiday(utc(2027, 7, 1), { holiday = "thaw" })
+	equal(called.def.id, "thaw", "or call one early")
+	equal(called.run, "thaw:2027")
+end)
+
+test("Holidays: quests, tokens and a shop that a few evenings can empty", function()
+	local Holidays, Cosmetics, Twists = load("Holidays"), load("Cosmetics"), load("Twists")
+	for _, def in Holidays.list do
+		equal(#def.quests, 5, `{def.id} quests`)
+		check(#def.shop >= 4, `{def.id} shop`)
+		local total = 0
+		for _, offer in def.shop do
+			local c = Cosmetics.byId[offer.id]
+			check(c and c.source == "holiday", offer.id)
+			check(string.find(Cosmetics.howToGet(c), def.name, 1, true), `{c.id} says when`)
+			total += offer.tokens
+		end
+		check(Twists.byId[def.twist], `{def.id} touches the tower`)
+		local fromQuests = #def.quests * Holidays.QUEST_TOKENS
+		local win = Holidays.tokens({ rooms = 38, bosses = 5, won = true }, false)
+		local climbs = (total - fromQuests) / win
+		check(climbs >= 6 and climbs <= 20, `{def.id} takes {climbs} won climbs`)
+	end
+	equal(
+		Holidays.tokens({ rooms = 10, bosses = 1, won = false }, true),
+		2 * Holidays.tokens({ rooms = 10, bosses = 1, won = false }, false),
+		"double at Weekend Kindling"
+	)
+	local r = Holidays.clean(nil, "midwinter:2026")
+	r.tokens = 30
+	local fresh, embers = Holidays.roll(r, "thaw:2027")
+	equal(fresh.run, "thaw:2027")
+	equal(fresh.tokens, 0)
+	equal(embers, 30 * Holidays.TOKEN_EMBERS, "what was left turns into Embers")
+	local same, none = Holidays.roll(fresh, "thaw:2027")
+	equal(same, fresh)
+	equal(none, 0)
+	local _, gone = Holidays.roll(r, nil)
+	equal(gone, 30 * Holidays.TOKEN_EMBERS, "also when nothing follows")
+end)
+
+test("Leagues: by level, and frames for the top of each", function()
+	local Leagues = load("Leagues")
+	equal(Leagues.of(1).id, "wick")
+	equal(Leagues.of(29).id, "wick")
+	equal(Leagues.of(30).id, "lantern")
+	equal(Leagues.of(79).id, "lantern")
+	equal(Leagues.of(80).id, "beacon")
+	equal(Leagues.of(240).id, "beacon")
+	equal(Leagues.placesFor(0, 0.1), 0)
+	equal(Leagues.placesFor(4, 0.1), 1, "somebody always earns it")
+	equal(Leagues.placesFor(100, 0.1), 10)
+	equal(Leagues.placesFor(101, 0.1), 11)
+	-- Ties at the cutoff all make it.
+	local cut = Leagues.cutoffs({ 90, 80, 80, 70, 60, 50, 40, 30, 20, 10, 5, 4 }, 12)
+	equal(cut.top1, 90)
+	equal(cut.top10, 80, "two places in twelve")
+	equal(Leagues.earned(80, cut), "top10")
+	equal(Leagues.earned(90, cut), "top1")
+	equal(Leagues.earned(79, cut), nil)
+	equal(Leagues.earned(0, { top1 = 0, top10 = 0 }), nil, "an empty board pays nobody")
+end)
+
+test("Highest heat this season: heat first, then the faster win", function()
+	local Leagues = load("Leagues")
+	check(Leagues.heatScore(6, 3000) > Leagues.heatScore(5, 600))
+	check(Leagues.heatScore(6, 900) > Leagues.heatScore(6, 901))
+	equal(Leagues.heatText(Leagues.heatScore(6, 905)), "Heat 6 in 15:05")
+	equal(Leagues.heatScore(0, 900), 0, "heat 0 is not on the board")
+end)
+
+test("The community goal: grows with the players, never out of reach", function()
+	local Community = load("Community")
+	local seen = {}
+	for week = 2970, 2970 + 11 do
+		seen[Community.goalOf(week).stat] = true
+	end
+	local n = 0
+	for _ in seen do
+		n += 1
+	end
+	check(n >= 4, "it changes")
+	local g = Community.goalOf(2970)
+	equal(Community.need(g, 1), g.base)
+	equal(Community.nextScale(1, 2), 2.2, "a tenth more than last week")
+	equal(Community.nextScale(5, 0.5), 2.75, "easier after a quiet week")
+	equal(Community.nextScale(1, 0), 1, "never under the base")
+	equal(Community.nextScale(2, 100), 20, "never ten times over at once")
+	check(Community.need(g, 2.2) % 50 == 0, "a round number")
+	check(#Community.text(g, 12500) > 0)
+	check(string.find(Community.text(g, 12500), "12,500", 1, true), "with commas")
+end)
+
+test("The owner's /live command", function()
+	local Calendar = load("Calendar")
+	local now = utc(2027, 1, 20)
+	local live, reply = Calendar.command({}, "kindling on 48", now)
+	equal(live.kindling, "on")
+	equal(live.kindlingUntil, now + 48 * 3600)
+	check(#reply > 0)
+	live = Calendar.command(live, "twist open_house", now)
+	equal(live.twist, "open_house")
+	equal(live.kindling, "on", "one thing at a time")
+	local same, why = Calendar.command(live, "twist nonsense", now)
+	equal(same, nil, "a bad id changes nothing")
+	check(string.find(why, "open_house", 1, true), "and lists the good ones")
+	live = Calendar.command(live, "twist auto", now)
+	equal(live.twist, "")
+	live = Calendar.command(live, "holiday thaw", now)
+	equal(live.holiday, "thaw")
+	live = Calendar.command(live, "news Servers restart at six", now)
+	equal(live.news, "Servers restart at six")
+	check(live.newsUntil > now, "for a while")
+	live = Calendar.command(live, "news off", now)
+	equal(live.news, "")
+	local none, help = Calendar.command(live, "", now)
+	equal(none, nil)
+	check(string.find(help, "kindling", 1, true), "says how")
+	local cleaned = Calendar.cleanLive({ kindling = 5, twist = "nonsense", holiday = {}, news = string.rep("a", 900) })
+	equal(cleaned.kindling, "auto")
+	equal(cleaned.twist, "")
+	equal(cleaned.holiday, "")
+	check(#cleaned.news <= 200)
+	equal(Calendar.cleanLive(nil).kindling, "auto")
+end)
+
+test("Reminders: one a day, for tomorrow, and only when they mean something", function()
+	local Reminders = load("Reminders")
+	local now = utc(2027, 1, 20, 16, 30)
+	local r = Reminders.plan({ level = 8, streak = 1 }, now)
+	equal(r.kind, "daily")
+	equal(r.at, now + 86400, "at the hour they like to play")
+	local s = Reminders.plan({ level = 8, streak = 5 }, now)
+	equal(s.kind, "streak")
+	equal(s.streak, 5)
+	local late = Reminders.plan({ level = 8, streak = 5 }, utc(2027, 1, 20, 23, 40))
+	equal(late.at, utc(2027, 1, 21, 21), "with time left to come back")
+	equal(Reminders.plan({ level = 1, streak = 1 }, now), nil, "not before the daily climb opens")
+end)
+
+test("Old saves get this season's record and keep everything else", function()
+	local Progression = load("Progression")
+	local old = { version = 6, xp = 5000, embers = 77, owned = { trail_moss = true }, heatUnlocked = 10 }
+	local p = Progression.migrate(old, utc(2026, 12, 22))
+	equal(p.version, 7)
+	equal(p.embers, 77)
+	equal(p.season.light, 0)
+	equal(p.season.claimed, 0)
+	equal(p.holiday.tokens, 0)
+	equal(p.gauntlet.floors, 0)
+	equal(p.heatUnlocked, 10)
+	local broken = Progression.migrate({ season = 5, holiday = { tokens = "x" }, gauntlet = { floors = 0 / 0 } }, utc(2026, 12, 22))
+	equal(broken.season.light, 0)
+	equal(broken.holiday.tokens, 0)
+	equal(broken.gauntlet.floors, 0)
+end)
+
+test("Starting a climb: the seed and twists each kind carries", function()
+	local Calendar, Daily = load("Calendar"), load("Daily")
+	local now = utc(2027, 1, 20)
+	local g = Calendar.gauntlet(now)
+	local run = Calendar.launch("gauntlet", now, false)
+	equal(run.seed, g.seed)
+	equal(table.concat(run.twists, " "), table.concat(g.twists, " "))
+	equal(Calendar.launch("daily", now, false).seed, Daily.seedOf(Daily.dayOf(now)))
+	equal(#Calendar.launch("daily", now, false).twists, 0, "the daily tower stays as it is")
+	local climb = Calendar.launch("climb", now, false)
+	equal(climb.seed, nil, "a new tower every time")
+	equal(climb.twists[1], Calendar.weeklyTwist(now))
+	equal(#Calendar.launch("quick", now, false).twists, 1)
+	equal(#Calendar.launch("climb", now, true).twists, 0, "a new player learns the plain tower")
+	equal(#Calendar.launch("yard", now, false).twists, 0)
+	local snow = Calendar.launch("climb", utc(2026, 12, 25), false)
+	equal(snow.twists[2], "midwinter", "and the holiday's touch")
+end)
+
+test("A climb that ends just after a reset still counts for the board it began on", function()
+	local Calendar, Daily = load("Calendar"), load("Daily")
+	local midnight = utc(2027, 1, 20)
+	local day = Daily.dayOf(midnight)
+	equal(Calendar.openDay(Daily.seedOf(day), midnight), day)
+	equal(Calendar.openDay(Daily.seedOf(day - 1), midnight + 3599), day - 1, "within the hour")
+	equal(Calendar.openDay(Daily.seedOf(day - 1), midnight + 3600), nil, "not after")
+	equal(Calendar.openDay(12345, midnight), nil)
+	local monday = utc(2027, 1, 18)
+	local last, this = Calendar.gauntlet(monday - 1), Calendar.gauntlet(monday)
+	equal(Calendar.openGauntlet(this.seed, monday).week, this.week)
+	equal(Calendar.openGauntlet(last.seed, monday + 3599).week, last.week)
+	equal(Calendar.openGauntlet(last.seed, monday + 3600), nil)
+end)
+
+test("A saved climb keeps the twists it began with", function()
+	local Climbs = load("Climbs")
+	local record = {
+		seed = 5,
+		mode = "climb",
+		heat = 0,
+		floor = 2,
+		at = 0,
+		retried = 0,
+		seconds = 10,
+		book = 1,
+		hp = 4,
+		coins = 0,
+		keys = 0,
+		bombs = 0,
+		wards = 0,
+		roomsCleared = 8,
+		bossesKilled = 1,
+		twists = { "slow_fuse", "junk" },
+	}
+	local r = Climbs.clean(record)
+	equal(#r.twists, 1)
+	equal(r.twists[1], "slow_fuse")
+	record.twists = nil
+	equal(#Climbs.clean(record).twists, 0, "a save from before twists")
+end)
+
+test("The holiday shop takes its tokens, only while it is on", function()
+	local Wardrobe = load("Wardrobe")
+	local now = utc(2026, 12, 25)
+	equal(Wardrobe.priceNow("holiday", "lantern_yule", now), 450)
+	equal(Wardrobe.priceNow("holiday", "lantern_bloom", now), nil, "not the other holiday's")
+	equal(Wardrobe.priceNow("holiday", "lantern_yule", utc(2027, 2, 1)), nil)
+	equal(Wardrobe.priceNow("holiday", "trail_moss", now), nil)
+	for day = 0, 60 do
+		equal(Wardrobe.priceNow("shop", "lantern_yule", day * 86400), nil, "Embers never buy it")
+	end
+end)
+
+test("Next goal: a Lantern Pass tier waiting to be collected", function()
+	local Goals = load("Goals")
+	local base = { boxReady = false, freePoints = 0, level = 12, xpInto = 10, xpNeed = 760, quests = {}, tiers = 2 }
+	local g = Goals.next(base)
+	equal(g.kind, "season")
+	check(string.find(g.title, "2", 1, true), "how many")
+	base.freePoints = 1
+	equal(Goals.next(base).kind, "tree", "after a tree point")
+end)
+
+test("Helping with the community goal is remembered until it is settled", function()
+	local Community = load("Community")
+	local share = Community.clean(nil)
+	Community.add(share, 100, 30)
+	Community.add(share, 100, 12)
+	equal(share.amount, 42)
+	Community.add(share, 101, 5)
+	equal(share.amount, 5, "a new week")
+	equal(share.last.week, 100, "last week's waits to be settled")
+	equal(share.last.amount, 42)
+	share.paid = true
+	Community.add(share, 102, 1)
+	equal(share.last.week, 100, "a paid week does not replace it")
+	equal(Community.clean(share).last.amount, 42, "and it is saved")
+	Community.add(share, 102, 0)
+	equal(share.amount, 1)
+	local idle = Community.clean(nil)
+	Community.add(idle, 100, 0)
+	equal(idle.week, 0, "no help, no share")
+end)
+
+test("Board prizes: a nameplate the first time, Embers after", function()
+	local Leagues, Cosmetics = load("Leagues"), load("Cosmetics")
+	for kind, prizes in Leagues.PRIZES do
+		for place, prize in prizes do
+			local c = Cosmetics.byId[prize.cosmetic]
+			check(c and c.source == kind, `{kind} {place}`)
+			check(prize.embers > 0, "and something every time")
+		end
+	end
+	equal(Leagues.PRIZES.gauntlet.top1.cosmetic, "nameplate_crown")
 end)
 
 -- Report -------------------------------------------------------------------------

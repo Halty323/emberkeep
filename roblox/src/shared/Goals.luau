@@ -18,6 +18,7 @@ export type Facts = {
 	xpNeed: number,
 	quests: { QuestFact },
 	journey: { text: string, hint: string }?,
+	tiers: number?, -- Lantern Pass tiers waiting to be collected
 }
 
 export type Goal = { kind: string, title: string, line: string }
@@ -30,6 +31,7 @@ Goals.COLORS = {
 	quest = Color3.fromHex("b7ddc0"),
 	level = Color3.fromHex("f1cc8a"),
 	journey = Color3.fromHex("9fd3ff"),
+	season = Color3.fromHex("9fc8ff"),
 }
 
 -- How close a quest is to done, 0 to 1, with dailies a little ahead of
@@ -61,6 +63,14 @@ function Goals.next(f: Facts): Goal
 			kind = "tree",
 			title = if f.freePoints == 1 then "A tree point is waiting" else `{f.freePoints} tree points are waiting`,
 			line = "Spend them on the Ember Tree in the Hearth.",
+		}
+	end
+	local tiers = f.tiers or 0
+	if tiers > 0 then
+		return {
+			kind = "season",
+			title = if tiers == 1 then "A Lantern Pass reward is waiting" else `{tiers} Lantern Pass rewards are waiting`,
+			line = "Collect from Events in the Hearth.",
 		}
 	end
 	local left = f.xpNeed - f.xpInto

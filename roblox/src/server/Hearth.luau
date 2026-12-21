@@ -5,13 +5,13 @@
 -- opens the same screens from anywhere, so a phone player never has to
 -- walk. North is -Z.
 --
---   North        the Climb Gate: four pads, the gate's lectern, and the
+--   North        the Climb Gate: five pads, the gate's lectern, and the
 --                Quick Join board: open parties on every server
 --   North-east   the Raid Portal (dark until raids arrive) and the Ember
 --                Tree, with the mastery shrine at its roots
 --   East         the Training Yard: dummies, and the pad into the yard
 --   South-east   the Market: the Ember shop's stall, and where the
---                Wandering Pedlar's cart stops
+--                Wandering Pedlar's cart stops, and the Lantern Pass board
 --   South        spawn, the old hearth, the calendar chest, the notice board
 --   South-west   the Hall of Records: the daily board and the trophy case
 --   West         the Guild Halls: the banners of guilds with someone here
@@ -288,9 +288,10 @@ local function gate(model: Model): { { at: Vector3, mode: string } }
 	)
 	station(lectern, "Climb options", "Climb Gate", "climb")
 	return {
-		{ at = Vector3.new(-33, 0, -48), mode = "climb" },
-		{ at = Vector3.new(-11, 0, -54), mode = "climb" },
-		{ at = Vector3.new(11, 0, -54), mode = "quick" },
+		{ at = Vector3.new(-47, 0, -44), mode = "gauntlet" },
+		{ at = Vector3.new(-27, 0, -46), mode = "climb" },
+		{ at = Vector3.new(-7, 0, -55), mode = "climb" },
+		{ at = Vector3.new(13, 0, -55), mode = "quick" },
 		{ at = Vector3.new(33, 0, -48), mode = "daily" },
 	}
 end
@@ -479,6 +480,25 @@ local function market(model: Model): CFrame
 	sign(counter, "THE EMBER SHOP", "New stock every day", Color3.fromHex("ffb14e"), 9)
 	station(counter, "Browse", "Ember Shop", "shop", 1)
 	light(awning, WARM, 18, 1)
+	-- The Lantern Pass board, between the stall and the bonfire.
+	local passLook = facing(Vector3.new(24, 0, 38), Vector3.zero)
+	local pass = part(model, "PassBoard", Vector3.new(6, 6, 0.6), passLook * CFrame.new(0, 4.5, 0), DARK_WOOD, Enum.Material.Wood)
+	for _, x in { -2.8, 2.8 } do
+		part(model, "PassPost", Vector3.new(0.6, 8, 0.6), passLook * CFrame.new(x, 4, 0.4), DARK_WOOD, Enum.Material.Wood)
+	end
+	for i = 1, 5 do
+		local lit = ball(
+			model,
+			"PassLantern",
+			0.8,
+			(pass.CFrame * CFrame.new(-3.2 + i * 1.05, -1.6 + i * 0.6, -0.5)).Position,
+			if i <= 3 then WARM else Color3.fromHex("5a5048"),
+			if i <= 3 then Enum.Material.Neon else Enum.Material.Glass
+		)
+		lit.CanCollide = false
+	end
+	sign(pass, "THE LANTERN PASS", "Fifty free rewards a season", Color3.fromHex("9fc8ff"), 5)
+	station(pass, "Look", "Lantern Pass", "events", 2)
 	-- The Pedlar parks a little nearer the bonfire.
 	return facing(Vector3.new(48, 0, 36), Vector3.zero)
 end

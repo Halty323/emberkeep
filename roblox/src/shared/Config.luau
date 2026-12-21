@@ -81,4 +81,16 @@ Config.STUDIO_CLOCK = "shower"
 -- bonus. Published servers always ask Roblox.
 Config.STUDIO_FRIENDS = true
 
+-- Studio testing: what the calendar is told, as if the owner had typed it
+-- after /live. "" follows the real date. "holiday thaw" or "kindling on"
+-- lets either be tried on any day.
+Config.STUDIO_LIVE = ""
+
+-- Roblox notifications (README, "Reminders"): the ids of the two
+-- notification strings made in Creator Hub. Empty sends nothing.
+Config.NOTIFICATIONS = {
+	daily = "", -- "Your daily climb is ready. A new tower waits."
+	streak = "", -- "Your {days}-day streak ends tonight. Come and keep it lit."
+}
+
 return Config

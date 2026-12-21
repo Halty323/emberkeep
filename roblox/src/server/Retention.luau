@@ -1,8 +1,8 @@
 --!strict
 -- What brings players back, on the server: the Ember Calendar and login
 -- streak, First Light and the welcome-back boost, daily and weekly quests,
--- the daily climb's leaderboard, heat unlocks, the journal's records,
--- badges, and saved settings.
+-- the daily climb and the Gauntlet, the Lantern Pass, holidays, heat
+-- unlocks, the journal's records, badges, and saved settings.
 --
 -- Profiles calls `loaded` when a profile arrives, `boost` and
 -- `afterClimb` inside a climb's payout, and the Meta actions (claim a box,
@@ -10,24 +10,30 @@
 -- calls it marks the profile dirty.
 
 local BadgeService = game:GetService("BadgeService")
-local DataStoreService = game:GetService("DataStoreService")
-local Players = game:GetService("Players")
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Badges = require(Shared.Badges)
+local Calendar = require(Shared.Calendar)
 local Climbs = require(Shared.Climbs)
 local Cosmetics = require(Shared.Cosmetics)
 local Daily = require(Shared.Daily)
+local Gauntlet = require(Shared.Gauntlet)
 local Goals = require(Shared.Goals)
 local Heat = require(Shared.Heat)
+local Holidays = require(Shared.Holidays)
+local Leagues = require(Shared.Leagues)
 local Login = require(Shared.Login)
 local Net = require(Shared.Net)
 local Progression = require(Shared.Progression)
 local Quests = require(Shared.Quests)
 local Reactions = require(Shared.Reactions)
 local Relics = require(Shared.Relics)
+local Season = require(Shared.Season)
 
+local Boards = require(script.Parent.Boards)
+local CommunityGoal = require(script.Parent.CommunityGoal)
 local Growth = require(script.Parent.Growth)
+local LiveOps = require(script.Parent.LiveOps)
 local Satchel = require(script.Parent.Satchel)
 local Journey = require(Shared.Journey)
 local Tree = require(Shared.Tree)
@@ -46,6 +52,9 @@ export type Climb = {
 	seconds: number,
 	heat: number,
 	daily: boolean,
+	mode: string,
+	fromStart: boolean, -- there from the first floor: only those climbs are scored
+	scoring: boolean, -- this climb already spent the day's scored attempt
 	seed: number,
 	partySize: number,
 	numbers: { [string]: number }, -- what the quests count
@@ -121,11 +130,84 @@ local function give(data: Progression.Profile, id: string): string?
 	return def.name
 end
 
+-- What Lantern Pass tiers held, put on the profile. Returns it in words.
+local function take(data: Progression.Profile, rewards: { Season.Reward }): string
+	local embers, glimmers = 0, 0
+	local parts = {}
+	for _, r in rewards do
+		embers += r.embers
+		glimmers += r.glimmers
+		if r.cosmetic then
+			local before = data.embers
+			local name = give(data, r.cosmetic)
+			if name then
+				table.insert(parts, name)
+			else
+				-- Already owned: `give` paid Embers, which the line counts.
+				embers += data.embers - before
+				data.embers = before
+			end
+		end
+	end
+	data.embers += embers
+	data.glimmers += glimmers
+	if glimmers > 0 then
+		table.insert(parts, `{glimmers} Glimmers`)
+	end
+	if embers > 0 then
+		table.insert(parts, `{embers} Embers`)
+	end
+	return table.concat(parts, ", ")
+end
+
+-- A new season or holiday: what the last one still held is handed over.
+-- Returns true if anything changed.
+local function refreshEvents(player: Player, data: Progression.Profile, now: number): boolean
+	local changed = false
+	local season = Calendar.season(now)
+	if data.season.number ~= season.number then
+		local old = Season.defOf(data.season.number)
+		local record, left = Season.roll(data.season, season.number)
+		data.season = record
+		changed = true
+		if #left > 0 then
+			local got = take(data, left)
+			tell(player, 9, `{old.name} has ended`, `Left on your Lantern Pass: {got}.`, old.color)
+		end
+	end
+	-- A holiday closes only when the calendar is sure it has: not while the
+	-- owner has it on hold, nor before the server has read the owner's record.
+	if LiveOps.ready(0) and Calendar.live.holiday ~= "none" then
+		local holiday = Calendar.holiday(now)
+		local old = Holidays.defOf(data.holiday.run)
+		local record, embers = Holidays.roll(data.holiday, if holiday then holiday.run else nil)
+		if record ~= data.holiday then
+			data.holiday = record
+			data.embers += embers
+			changed = true
+			if old and embers > 0 then
+				tell(
+					player,
+					9,
+					`{old.name} is over`,
+					`Your last {old.tokens} turned into {embers} Embers. It comes back next year.`,
+					old.color
+				)
+			end
+			if holiday then
+				tell(player, 14, holiday.def.name, `{holiday.def.line} See Events for its quests and shop.`, holiday.def.color)
+			end
+		end
+	end
+	return changed
+end
+
 -- On every profile load: the streak pays once a day, the calendar has a
 -- new box, quests roll over. Returns true if the profile changed.
 function Retention.loaded(player: Player, data: Progression.Profile, now: number): boolean
 	local today = Daily.dayOf(now)
 	local changed = refreshQuests(player, data, now)
+	changed = refreshEvents(player, data, now) or changed
 	local login = Login.onLogin(data :: any, today)
 	if login then
 		changed = true
@@ -179,6 +261,11 @@ function Retention.state(data: Progression.Profile, now: number): { [string]: an
 		glimmers = data.glimmers,
 		heatUnlocked = data.heatUnlocked,
 		dailyBest = if data.dailyDay == today then data.dailyBest else 0,
+		dailyScored = data.dailyScored == today,
+		gauntlet = Gauntlet.clean(table.clone(data.gauntlet) :: any, Daily.weekOf(today)),
+		season = data.season,
+		holiday = data.holiday,
+		community = data.community,
 		owned = owned,
 	}
 	for k, v in Growth.state(data) do
@@ -227,6 +314,7 @@ function Retention.goal(data: Progression.Profile, now: number): Goals.Goal
 		xpNeed = need,
 		quests = quests,
 		journey = if step then { text = step.text, hint = step.hint } else nil,
+		tiers = Season.waiting(data.season),
 	})
 end
 
@@ -239,6 +327,7 @@ function Retention.publish(player: Player, data: Progression.Profile)
 	end
 	player:SetAttribute("Streak", data.streak)
 	player:SetAttribute("Glimmers", data.glimmers)
+	player:SetAttribute("Tokens", data.holiday.tokens)
 	for key, value in data.settings do
 		player:SetAttribute(`Set_{key}`, value)
 	end
@@ -279,6 +368,24 @@ function Retention.claimBox(player: Player, data: Progression.Profile, now: numb
 	return { op = "claimed", number = box.number, embers = embers, glimmers = glimmers, cosmetic = cosmetic }
 end
 
+-- Collects every Lantern Pass tier reached. Returns true if any were.
+function Retention.collectPass(player: Player, data: Progression.Profile): boolean
+	local def = Season.defOf(data.season.number)
+	local rewards = Season.collect(data.season, def)
+	if #rewards == 0 then
+		return false
+	end
+	local got = take(data, rewards)
+	local last = rewards[#rewards].tier
+	notify:FireClient(player, {
+		title = if #rewards == 1 then `Lantern Pass, tier {last}` else `Lantern Pass, tiers {rewards[1].tier} to {last}`,
+		line = `{got}.`,
+		color = def.color,
+		kind = "banner",
+	})
+	return true
+end
+
 -- Swaps one unfinished quest. The first reroll each day is free; later
 -- ones cost Embers. Returns true if it happened.
 function Retention.reroll(player: Player, data: Progression.Profile, weekly: boolean, index: number, now: number): boolean
@@ -315,7 +422,7 @@ local function award(player: Player, data: Progression.Profile, key: string)
 	task.spawn(function()
 		local ok, err = pcall(function()
 			if not BadgeService:UserHasBadgeAsync(player.UserId, def.id) then
-				BadgeService:AwardBadge(player.UserId, def.id)
+				BadgeService:AwardBadgeAsync(player.UserId, def.id)
 			end
 		end)
 		if ok then
@@ -326,74 +433,29 @@ local function award(player: Player, data: Progression.Profile, key: string)
 	end)
 end
 
--- Daily leaderboard ------------------------------------------------------------
+-- Leaderboards -----------------------------------------------------------------
 
-local function boardFor(seed: number): OrderedDataStore?
-	local ok, store = pcall(function()
-		return DataStoreService:GetOrderedDataStore(`EmberkeepDaily_{seed}`)
-	end)
-	return if ok then store else nil
+-- A board for the Events screen and the Hearth's wall: the daily climb's,
+-- the Gauntlet's, or the season's highest heat. Yields.
+function Retention.board(which: string, league: string, now: number): { Boards.Row }
+	if which == "gauntlet" then
+		return Boards.top(Boards.gauntlet(Calendar.gauntlet(now).week, league), Daily.scoreText)
+	elseif which == "heat" then
+		return Boards.top(Boards.heat(Calendar.season(now).number), Leagues.heatText)
+	end
+	return Boards.top(Boards.daily(Daily.seedOf(Daily.dayOf(now)), league), Daily.scoreText)
 end
 
-function Retention.postDaily(player: Player, seed: number, score: number)
-	task.spawn(function()
-		local board = boardFor(seed)
-		if not board then
-			return
-		end
-		pcall(function()
-			board:UpdateAsync(tostring(player.UserId), function(old: any)
-				if type(old) == "number" and old >= score then
-					return nil
-				end
-				return score
-			end)
-		end)
-	end)
-end
-
--- The top of a day's board: { { userId, score } }, best first.
-function Retention.topDaily(seed: number, limit: number): { { userId: number, score: number } }
-	local board = boardFor(seed)
-	local out = {}
-	if not board then
-		return out
+-- The day's one scored climb is spent on reaching the second floor, so
+-- leaving a climb that is going badly does not buy another try. Returns true
+-- if this climb is the one that counts.
+function Retention.spendDaily(data: Progression.Profile, seed: number, now: number): boolean
+	local day = Calendar.openDay(seed, now)
+	if not day or data.dailyScored == day then
+		return false
 	end
-	local ok, pages = pcall(function()
-		return board:GetSortedAsync(false, limit)
-	end)
-	if ok and pages then
-		for _, entry in (pages :: any):GetCurrentPage() do
-			local id = tonumber(entry.key)
-			if id then
-				table.insert(out, { userId = id, score = entry.value })
-			end
-		end
-	end
-	return out
-end
-
--- The board with names, cached for a minute so the Hearth's wall board and
--- every player's Events panel share one read.
-local names: { [number]: string } = {}
-local cache: { seed: number, at: number, rows: { { name: string, score: string } } }? = nil
-
-function Retention.board(seed: number): { { name: string, score: string } }
-	if cache and cache.seed == seed and os.clock() - cache.at < 60 then
-		return cache.rows
-	end
-	local rows = {}
-	for _, entry in Retention.topDaily(seed, 10) do
-		if not names[entry.userId] then
-			local ok, name = pcall(function()
-				return Players:GetNameFromUserIdAsync(entry.userId)
-			end)
-			names[entry.userId] = if ok then name else "A climber"
-		end
-		table.insert(rows, { name = names[entry.userId], score = Daily.scoreText(entry.score) })
-	end
-	cache = { seed = seed, at = os.clock(), rows = rows }
-	return rows
+	data.dailyScored = day
+	return true
 end
 
 -- During a climb -----------------------------------------------------------------
@@ -450,8 +512,15 @@ function Retention.boost(data: Progression.Profile, reward: Progression.Reward, 
 	local boosted = data.boostUntil >= today
 	local scale = Login.xpScale(firstLight, boosted)
 	data.firstLightDay = today
+	local climbed = reward.xp
+	if Calendar.kindling(now).on then
+		-- Added beside First Light, not multiplied by it.
+		local extra = math.floor(climbed * Calendar.KINDLING_XP + 0.5)
+		table.insert(reward.lines, { label = "Weekend Kindling", xp = extra })
+		reward.xp += extra
+	end
 	if scale > 1 then
-		local extra = math.floor(reward.xp * (scale - 1) + 0.5)
+		local extra = math.floor(climbed * (scale - 1) + 0.5)
 		table.insert(
 			reward.lines,
 			{ label = if firstLight then "First Light: today's first climb" else "Welcome back: double XP", xp = extra }
@@ -464,8 +533,8 @@ end
 -- profile beyond XP and Embers. Returns lines for the results screen.
 function Retention.afterClimb(player: Player, data: Progression.Profile, climb: Climb, now: number): { string }
 	local lines = {}
-	local today = Daily.dayOf(now)
 	refreshQuests(player, data, now)
+	refreshEvents(player, data, now)
 	-- The journal.
 	for id in climb.reactionsSeen do
 		data.reactions[id] = true
@@ -479,7 +548,7 @@ function Retention.afterClimb(player: Player, data: Progression.Profile, climb: 
 	-- Kindling. The climb's heat came with the teleport, so it only counts
 	-- up to what this climber has unlocked.
 	local heat = math.min(climb.heat, data.heatUnlocked)
-	if climb.won and not climb.daily and levelOf(data) >= Heat.LEVEL then
+	if climb.won and climb.mode == "climb" and levelOf(data) >= Heat.LEVEL then
 		data.heatBest = math.max(data.heatBest, heat)
 		if heat == data.heatUnlocked and data.heatUnlocked < Heat.MAX then
 			data.heatUnlocked += 1
@@ -487,31 +556,69 @@ function Retention.afterClimb(player: Player, data: Progression.Profile, climb: 
 			table.insert(lines, `Heat {data.heatUnlocked} unlocked: {level.name}. {level.line}`)
 		end
 	end
-	-- The daily climb.
 	local numbers = table.clone(climb.numbers)
 	numbers.wins = if climb.won then 1 else 0
 	numbers.heatWins2 = if climb.won and heat >= 2 then 1 else 0
 	numbers.partyClimbs = if climb.partySize > 1 then 1 else 0
-	if climb.daily and climb.seed == Daily.seedOf(today) then
+	local light = data.season.light
+	local score = Daily.score(climb.won, climb.floorsCleared, climb.roomsCleared, climb.kills, climb.seconds)
+	local league = Leagues.of(levelOf(data))
+	local grace = Calendar.GRACE + 300 -- and a little for the last scores to be written
+	-- The daily climb: the first of the day is the one on the board.
+	local day = if climb.daily and climb.fromStart then Calendar.openDay(climb.seed, now) else nil
+	if day and data.dailyDay <= day then
 		numbers.dailyRuns = 1
-		local score = Daily.score(climb.won, climb.floorsCleared, climb.roomsCleared, climb.kills, climb.seconds)
-		if data.dailyDay ~= today then
-			data.dailyDay = today
+		if data.dailyDay ~= day then
+			data.dailyDay = day
 			data.dailyBest = 0
 			data.dailyRuns = 0
 			numbers.dailyDays = 1
 		end
-		if score > data.dailyBest then
-			data.dailyBest = score
-			table.insert(lines, `New daily best: {Daily.scoreText(score)}`)
-		end
 		data.dailyRuns += 1
-		Retention.postDaily(player, climb.seed, score)
+		if climb.scoring or Retention.spendDaily(data, climb.seed, now) then
+			data.dailyBest = score
+			table.insert(lines, `On today's {league.name} board: {Daily.scoreText(score)}`)
+			Boards.enter(player, data, "daily", Boards.daily(climb.seed, league.id), score, (day + 1) * 86400 + grace)
+		else
+			table.insert(lines, `A practice climb: {Daily.scoreText(score)}. Today's first climb is the one on the board.`)
+		end
 	end
+	-- The Gauntlet: the best climb of the week.
+	local gauntlet = if climb.mode == "gauntlet" and climb.fromStart then Calendar.openGauntlet(climb.seed, now) else nil
+	if gauntlet and data.gauntlet.week <= gauntlet.week then
+		data.gauntlet = Gauntlet.clean(data.gauntlet, gauntlet.week)
+		local record = data.gauntlet
+		numbers.gauntletFloors = climb.floorsCleared
+		record.runs += 1
+		if score > record.best then
+			record.best = score
+			table.insert(lines, `Your best Gauntlet this week: {Daily.scoreText(score)}`)
+			Boards.enter(player, data, "gauntlet", Boards.gauntlet(gauntlet.week, league.id), score, gauntlet.ends + grace)
+		end
+		local gain = Gauntlet.gain(record.floors, climb.floorsCleared)
+		if gain.embers > 0 then
+			record.floors = climb.floorsCleared
+			data.embers += gain.embers
+			Season.addLight(data.season, gain.light)
+			table.insert(
+				lines,
+				`Gauntlet chest, {record.floors} floor{if record.floors == 1 then "" else "s"}: +{gain.embers} Embers and +{gain.light} Light`
+			)
+		end
+		if climb.floorsCleared >= 1 then
+			Growth.journey(player, data, "gauntlet")
+		end
+	end
+	-- The season's highest heat.
+	if climb.won and climb.mode == "climb" and climb.fromStart and heat > 0 then
+		task.spawn(Boards.post, Boards.heat(Calendar.season(now).number), player.UserId, Leagues.heatScore(heat, climb.seconds))
+	end
+	CommunityGoal.add(player, data, climb.numbers)
 	-- Quests: dailies first, since finishing them counts toward a weekly.
 	local level = levelOf(data)
-	local function pay(quest: Quests.Quest)
+	local function pay(quest: Quests.Quest, worth: number)
 		local def = Quests.byId[quest.id]
+		Season.addLight(data.season, worth)
 		data.embers += def.embers
 		data.xp += def.xp
 		table.insert(lines, `Quest done: {Quests.text(quest)} (+{def.xp} XP, +{def.embers} Embers)`)
@@ -519,14 +626,40 @@ function Retention.afterClimb(player: Player, data: Progression.Profile, climb: 
 	if level >= Quests.DAILY_LEVEL then
 		local finished = Quests.advance(data.quests, numbers)
 		for _, quest in finished do
-			pay(quest)
+			pay(quest, Season.DAILY_LIGHT)
 		end
 		numbers.dailyQuests = #finished
 	end
 	if level >= Quests.WEEKLY_LEVEL then
 		for _, quest in Quests.advance(data.weekly, numbers) do
-			pay(quest)
+			pay(quest, Season.WEEKLY_LIGHT)
 			Growth.journey(player, data, "weekly")
+		end
+	end
+	-- The season's quests and the Lantern Pass.
+	local season = Season.defOf(data.season.number)
+	local done = Season.advance(data.season, season, numbers)
+	for _, quest in done.finished do
+		table.insert(lines, `Season quest done: {Season.text(quest)} (+{Season.QUEST_LIGHT} Light)`)
+	end
+	if done.all then
+		local name = give(data, season.questReward)
+		table.insert(lines, `Every quest of {season.name} done: {name or "Embers"}`)
+	end
+	if data.season.light > light then
+		table.insert(lines, `Lantern Pass: +{data.season.light - light} Light, tier {Season.tier(data.season)}`)
+	end
+	-- The holiday's tokens and quests.
+	local holiday = Holidays.defOf(data.holiday.run)
+	if holiday then
+		local found =
+			Holidays.tokens({ rooms = climb.roomsCleared, bosses = numbers.bossKills or 0, won = climb.won }, Calendar.kindling(now).on)
+		if found > 0 then
+			data.holiday.tokens += found
+			table.insert(lines, `{holiday.name}: +{found} {if found == 1 then holiday.token else holiday.tokens}`)
+		end
+		for _, quest in Holidays.advance(data.holiday, holiday, numbers) do
+			table.insert(lines, `{holiday.name} quest done: {Holidays.text(quest)} (+{Holidays.QUEST_TOKENS} {holiday.tokens})`)
 		end
 	end
 	-- Masteries, element wins and the Journey.

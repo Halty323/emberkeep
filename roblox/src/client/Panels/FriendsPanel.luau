@@ -11,7 +11,6 @@ local Config = require(Shared.Config)
 local Heat = require(Shared.Heat)
 local Net = require(Shared.Net)
 local Parties = require(Shared.Parties)
-local Quests = require(Shared.Quests)
 
 local SocialState = require(script.Parent.Parent.SocialState)
 local Ui = require(script.Parent.Parent.Ui)
@@ -22,7 +21,7 @@ local FriendsPanel = {}
 local C = Ui.colors
 local player = Players.LocalPlayer
 local GOOD = Color3.fromHex("b7ddc0")
-local MODES = { "climb", "quick", "daily", "yard" }
+local MODES = { "climb", "quick", "daily", "gauntlet", "yard" }
 
 local function isPrivate(): boolean
 	return ReplicatedStorage:WaitForChild("RunState"):GetAttribute("PrivateHearth") == true
@@ -95,7 +94,7 @@ local function climbCard(body: ScrollingFrame, party)
 		for i, id in MODES do
 			local b = Panel.button(row, Climbs.mode(id).name, function()
 				SocialState.ask("mode", { mode = id })
-			end, { Size = UDim2.fromOffset(150, 34), LayoutOrder = i })
+			end, { Size = UDim2.fromOffset(138, 34), TextSize = 16, LayoutOrder = i })
 			if id == party.mode then
 				b.BackgroundColor3 = mode.color
 				b.TextColor3 = C.shadow
@@ -330,7 +329,7 @@ local function buildQuick(body: ScrollingFrame)
 			`{mode.name}{heat} · {row.count} of {Config.MAX_PARTY} · leader is level {row.level}`,
 			mode.color
 		)
-		local low = row.mode == "daily" and (player:GetAttribute("Level") or 1) < Quests.DAILY_LEVEL
+		local low = (player:GetAttribute("Level") or 1) < Climbs.requiredLevel(row.mode)
 		action(right, "Join", 1, function()
 			SocialState.ask("quick", { code = row.code })
 			Panel.close()

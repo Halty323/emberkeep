@@ -5,11 +5,12 @@
 local Players = game:GetService("Players")
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local Calendar = require(Shared.Calendar)
 local Climbs = require(Shared.Climbs)
 local Daily = require(Shared.Daily)
 local Heat = require(Shared.Heat)
 local Net = require(Shared.Net)
-local Quests = require(Shared.Quests)
+local Twists = require(Shared.Twists)
 
 local MetaState = require(script.Parent.Parent.MetaState)
 local SocialState = require(script.Parent.Parent.SocialState)
@@ -21,7 +22,6 @@ local ClimbPanel = {}
 
 local C = Ui.colors
 local player = Players.LocalPlayer
-local DAILY = Color3.fromHex("9fd3ff")
 
 local function goTo(kind: string)
 	Net.event("Lobby"):FireServer("go", kind)
@@ -82,6 +82,14 @@ local function buildClimb(body: ScrollingFrame)
 	else
 		Panel.para(climb, `First Light is spent for today. It comes back in {Daily.countdown(Daily.untilTomorrow(now))}.`)
 	end
+	if (player:GetAttribute("Runs") or 0) < Climbs.GENTLE_CLIMBS then
+		Panel.para(climb, "Your first climbs are gentle: fewer foes in every room while you learn the tower.", C.ward)
+	else
+		for _, id in Calendar.climbTwists(now) do
+			local twist = Twists.byId[id]
+			Panel.para(climb, `<b>{twist.name}:</b> {twist.line}`, Twists.COLOR)
+		end
+	end
 	Panel.button(climb, "Go to a climb pad", function()
 		goTo("climb")
 	end, { Size = UDim2.fromOffset(220, 38), LayoutOrder = Panel.nextOrder(climb) })
@@ -97,22 +105,48 @@ local function buildClimb(body: ScrollingFrame)
 	Panel.button(quick, "Go to the Quick Climb pad", function()
 		goTo("quick")
 	end, { Size = UDim2.fromOffset(260, 38), LayoutOrder = Panel.nextOrder(quick) })
-	if (player:GetAttribute("Runs") or 0) < Climbs.GENTLE_CLIMBS then
-		Panel.para(climb, "Your first climbs are gentle: fewer foes in every room while you learn the tower.", C.ward)
-	end
 
-	local daily = Panel.card(body, DAILY)
-	Panel.heading(daily, `Today's climb · {Daily.label(Daily.dayOf(now))}`).TextColor3 = DAILY
-	if level < Quests.DAILY_LEVEL then
-		Panel.para(daily, `Everyone climbs the same tower each day. It opens at level {Quests.DAILY_LEVEL}.`)
+	local dailyMode = Climbs.MODES.daily
+	local daily = Panel.card(body, dailyMode.color)
+	Panel.heading(daily, `Today's climb · {Daily.label(Daily.dayOf(now))}`).TextColor3 = dailyMode.color
+	if level < Climbs.requiredLevel("daily") then
+		Panel.para(daily, `Everyone climbs the same tower each day. It opens at level {Climbs.requiredLevel("daily")}.`)
 	else
-		Panel.para(daily, "Everyone climbs the same tower today, at no heat. Your best goes on the board in the Hearth.", C.text)
+		Panel.para(
+			daily,
+			"Everyone climbs the same tower today, at no heat. Your first climb of the day is the one on the board; after that you can practise on it.",
+			C.text
+		)
 		local best = s.dailyBest or 0
-		Panel.para(daily, if best > 0 then `Your best today: {Daily.scoreText(best)}` else "You have not climbed it yet today.", C.muted)
+		Panel.para(
+			daily,
+			if best > 0
+				then `Your score today: {Daily.scoreText(best)}`
+				elseif s.dailyScored then "Today's scored climb is spent. The tower is still open for practice."
+				else "You have not climbed it yet today."
+		)
 		Panel.para(daily, `A new tower in {Daily.countdown(Daily.untilTomorrow(now))}.`)
 		Panel.button(daily, "Go to the daily pad", function()
 			goTo("daily")
 		end, { Size = UDim2.fromOffset(220, 38), LayoutOrder = Panel.nextOrder(daily) })
+	end
+
+	local gauntletMode = Climbs.MODES.gauntlet
+	local g = Calendar.gauntlet(now)
+	local gauntlet = Panel.card(body, gauntletMode.color)
+	Panel.heading(gauntlet, "The Weekly Gauntlet").TextColor3 = gauntletMode.color
+	if level < Climbs.requiredLevel("gauntlet") then
+		Panel.para(gauntlet, `One tower and three twists for everyone, all week. It opens at level {Climbs.requiredLevel("gauntlet")}.`)
+	else
+		local names = {}
+		for _, id in g.twists do
+			table.insert(names, Twists.byId[id].name)
+		end
+		Panel.para(gauntlet, `{gauntletMode.line} This week: <b>{table.concat(names, ", ")}</b>.`, C.text)
+		Panel.para(gauntlet, `A new one in {Daily.countdown(g.ends - now)}. Its chest and board are under Events.`)
+		Panel.button(gauntlet, "Go to the Gauntlet pad", function()
+			goTo("gauntlet")
+		end, { Size = UDim2.fromOffset(240, 38), LayoutOrder = Panel.nextOrder(gauntlet) })
 	end
 
 	local yardMode = Climbs.MODES.yard
@@ -135,19 +169,19 @@ local function buildClimb(body: ScrollingFrame)
 		return
 	end
 	if unlocked == 0 then
-		Panel.para(heat, "Win a climb to unlock heat 1. Each win at your highest heat unlocks the next, up to 10.")
+		Panel.para(heat, `Win a climb to unlock heat 1. Each win at your highest heat unlocks the next, up to {Heat.MAX}.`)
 		return
 	end
 	local choice = math.clamp(player:GetAttribute("HeatChoice") or 0, 0, unlocked)
 	Panel.para(heat, "A party climbs at the lowest heat any of its members chose.", C.muted)
 	local row = Panel.row(heat, 40)
-	Ui.list(row, Enum.FillDirection.Horizontal, 6)
+	Ui.list(row, Enum.FillDirection.Horizontal, 5)
 	for level_ = 0, unlocked do
 		local b = Panel.button(row, tostring(level_), function()
 			Net.event("Heat"):FireServer(level_)
 			player:SetAttribute("HeatChoice", level_) -- shown at once; the server agrees
 			Panel.refresh()
-		end, { Size = UDim2.fromOffset(40, 36), LayoutOrder = level_ })
+		end, { Size = UDim2.fromOffset(38, 36), LayoutOrder = level_ })
 		if level_ == choice then
 			b.BackgroundColor3 = Heat.COLOR
 			b.TextColor3 = C.shadow

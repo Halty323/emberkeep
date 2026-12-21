@@ -440,7 +440,8 @@ local function buildMotes(parent: Instance, center: Vector3, size: Vector3, colo
 	emitter.Parent = holder
 end
 
-function WorldBuilder.build(plan: FloorGen.FloorPlan, origin: Vector3, parent: Instance): World
+-- `dead` adds to the share of lanterns that start dead (heat, twists).
+function WorldBuilder.build(plan: FloorGen.FloorPlan, origin: Vector3, parent: Instance, dead: number?): World
 	local floor = Floors.byId[plan.floorId]
 	local look = floor.look
 	local folder = Instance.new("Model")
@@ -469,7 +470,7 @@ function WorldBuilder.build(plan: FloorGen.FloorPlan, origin: Vector3, parent: I
 		seams = {},
 		startPosition = WorldBuilder.cellCenter(origin, 0, 0) + Vector3.new(0, 4, 0),
 	}
-	local deadShare = floor.deadLanterns + (if plan.twist == "dim" then 0.25 else 0)
+	local deadShare = floor.deadLanterns + (if plan.twist == "dim" then 0.25 else 0) + (dead or 0)
 	local builtEdges: { [string]: boolean } = {}
 	for _, id in plan.order do
 		local room = plan.rooms[id]

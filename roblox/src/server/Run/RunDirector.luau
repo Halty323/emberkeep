@@ -13,6 +13,7 @@ local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Calendar = require(Shared.Calendar)
 local Callouts = require(Shared.Callouts)
 local Climbs = require(Shared.Climbs)
 local Config = require(Shared.Config)
@@ -26,6 +27,7 @@ local Relics = require(Shared.Relics)
 local Heat = require(Shared.Heat)
 local Rng = require(Shared.Rng)
 local Tree = require(Shared.Tree)
+local Twists = require(Shared.Twists)
 
 local Friends = require(script.Parent.Parent.Friends)
 local GuildHall = require(script.Parent.Parent.GuildHall)
@@ -298,6 +300,19 @@ local function announceTwist(run, player: Player)
 end
 
 -- Kinship nodes work while climbing with others, Lone Flame nodes alone.
+-- The climb's own twists (the week's, the Gauntlet's three, a holiday's):
+-- one banner each, after the floor has been named.
+local function announceTwists(run, player: Player)
+	for i, id in run.twists do
+		local twist = Twists.byId[id]
+		task.delay(7 + i * 5, function()
+			if active == run and player.Parent then
+				notify:FireClient(player, { title = twist.name, line = twist.line, color = Twists.COLOR, kind = "banner" })
+			end
+		end)
+	end
+end
+
 local function refreshPartySize(run)
 	for _, c in run.climbersList do
 		c.partySize = #run.climbersList
@@ -365,6 +380,7 @@ function RunDirector.saveClimb(run)
 		at = os.time(),
 		retried = if run.retriedFloor == floor then floor else 0,
 		gentle = run.gentle == true,
+		twists = table.clone(run.twists),
 		seconds = math.floor(os.clock() - run.startedAt),
 		book = bookIndex,
 		relics = table.clone(climber.relics),
@@ -449,6 +465,7 @@ local function loadTree(run, climber)
 			return
 		end
 		climber.treeSet = Growth.forClimb(data)
+		climber.practice = run.daily and data.dailyScored == Calendar.openDay(run.seed, os.time())
 		Party.rebuild(climber)
 		if run.resume then
 			run.resume = false
@@ -537,7 +554,8 @@ function RunDirector.addClimber(run, player: Player, guest: boolean?)
 		climber.joinedSeconds = os.clock() - run.startedAt
 		climber.graceUntil = os.clock() + 8 -- time to look around and pick a book
 	end
-	climber.kindleCooling = if run.wind then 1.8 else 1
+	climber.kindleCooling = (if run.wind then 1.8 else 1) * run.rules.kindleFade
+	climber.pace = run.rules.speed
 	run.climbers[player] = climber
 	table.insert(run.climbersList, climber)
 	run.maxParty = math.max(run.maxParty or 0, #run.climbersList)
@@ -556,8 +574,8 @@ function RunDirector.addClimber(run, player: Player, guest: boolean?)
 	countFriends(run)
 	sendMap(run, player)
 	loadTree(run, climber)
-	-- Heat 5: the climb starts a half-heart short.
-	climber.hp = math.max(1, climber.hp - run.heatRules.startHearts)
+	-- Heat 5 and 15, and Paper Hearts: the climb starts short of hearts.
+	climber.hp = math.max(1, climber.hp - run.rules.startHearts)
 	Party.publish(climber)
 	if not run.resume then
 		offerBooks(run, climber)
@@ -610,16 +628,28 @@ function RunDirector.addClimber(run, player: Player, guest: boolean?)
 				kind = "banner",
 			})
 		end)
+	elseif run.mode.id == "gauntlet" then
+		task.delay(7, function()
+			notify:FireClient(player, {
+				title = run.mode.name,
+				line = "Three twists hold on every floor. Your best climb this week goes on the board, and each new floor fills the chest.",
+				color = run.mode.color,
+				kind = "banner",
+			})
+		end)
 	elseif run.daily and run.floorNumber == 1 then
 		task.delay(7, function()
 			notify:FireClient(player, {
 				title = "Today's climb",
-				line = "Everyone climbs this same tower today. Your best goes on the board in the Hearth.",
+				line = if climber.practice
+					then "Practice: your first climb today is the one on the board. Quests still count this one."
+					else "Everyone climbs this same tower today. This one goes on the board: reaching the second floor commits you to it.",
 				color = Color3.fromHex("9fd3ff"),
 				kind = "banner",
 			})
 		end)
 	end
+	announceTwists(run, player)
 end
 
 function RunDirector.removeClimber(run, player: Player)
@@ -803,7 +833,7 @@ local function buildRest(run, room)
 	light.Parent = fire
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.ActionText = "Rest by the fire"
-	prompt.ObjectText = if run.heatRules.restHeal >= 2 then "A heart, once" else "Half a heart, once"
+	prompt.ObjectText = if run.rules.restHeal >= 2 then "A heart, once" else "Half a heart, once"
 	prompt.HoldDuration = 1.2
 	prompt.MaxActivationDistance = 12
 	prompt.RequiresLineOfSight = false
@@ -815,10 +845,15 @@ local function buildRest(run, room)
 			return
 		end
 		rested[player] = true
-		Party.heal(climber, run.heatRules.restHeal)
+		Party.heal(climber, run.rules.restHeal)
 		TreePowers.rested(run, climber)
 		Spells.fx(run, { t = "ring", p = at, r = 8, c = Color3.fromHex("ffd27a") })
-		notify:FireClient(player, { title = "Rested", line = "The fire mends a heart.", color = Color3.fromHex("ffd27a"), kind = "small" })
+		notify:FireClient(player, {
+			title = "Rested",
+			line = if run.rules.restHeal >= 2 then "The fire mends a heart." else "The fire mends half a heart.",
+			color = Color3.fromHex("ffd27a"),
+			kind = "small",
+		})
 	end)
 end
 
@@ -905,7 +940,7 @@ local function buildFloor(run)
 		run.residue = nil
 	end
 	local plan = if run.mode.practice then FloorGen.yard(run.seed) else FloorGen.generate(run.seed, run.floorNumber)
-	run.world = WorldBuilder.build(plan, Config.FLOOR_ORIGIN, Workspace)
+	run.world = WorldBuilder.build(plan, Config.FLOOR_ORIGIN, Workspace, run.rules.dead)
 	run.floorIds = run.floorIds or {}
 	if not table.find(run.floorIds, plan.floorId) then
 		table.insert(run.floorIds, plan.floorId)
@@ -924,7 +959,7 @@ local function buildFloor(run)
 	end
 	runState:SetAttribute("Wind", run.wind or Vector3.zero)
 	for _, climber in run.climbersList do
-		climber.kindleCooling = if run.wind then 1.8 else 1
+		climber.kindleCooling = (if run.wind then 1.8 else 1) * run.rules.kindleFade
 	end
 	Hazards.build(run)
 	for id, room in run.world.rooms do
@@ -979,6 +1014,7 @@ local function buildFloor(run)
 	runState:SetAttribute("FloorName", floorTitle(run))
 	runState:SetAttribute("FloorNumber", run.floorNumber)
 	runState:SetAttribute("Twist", plan.twist)
+	runState:SetAttribute("ClimbTwists", table.concat(run.twists, ",")) -- for the floor map
 	runState:SetAttribute("Seed", run.seed)
 	runState:SetAttribute("Heat", run.heat)
 	runState:SetAttribute("Daily", run.daily)
@@ -1007,6 +1043,14 @@ function RunDirector.nextFloor(run)
 		announceTwist(run, climber.player)
 	end
 	RunDirector.saveClimb(run)
+	-- The daily climb: reaching the second floor spends the scored attempt.
+	if run.daily and run.floorNumber == 2 then
+		for _, climber in run.climbersList do
+			Profiles.update(climber.player, function(data)
+				climber.scoring = Retention.spendDaily(data, run.seed, os.time())
+			end)
+		end
+	end
 	Guests.floorBegan(run)
 end
 
@@ -1180,6 +1224,9 @@ function RunDirector.finish(run, won: boolean)
 			seconds = spent,
 			heat = run.heat,
 			daily = run.daily,
+			mode = run.mode.id,
+			fromStart = (climber.joinedFloor or 1) == 1,
+			scoring = climber.scoring == true,
 			seed = run.seed,
 			partySize = run.maxParty or #run.climbersList,
 			numbers = numbers,
@@ -1315,7 +1362,9 @@ function RunDirector.destroy(run)
 		run.residue:destroy()
 		run.residue = nil
 	end
-	for _, name in { "Active", "FloorName", "FloorNumber", "Twist", "Seed", "Phase", "BossName", "BossHP", "BossMaxHP", "Wind", "Mode" } do
+	for _, name in
+		{ "Active", "FloorName", "FloorNumber", "Twist", "ClimbTwists", "Seed", "Phase", "BossName", "BossHP", "BossMaxHP", "Wind", "Mode" }
+	do
 		runState:SetAttribute(name, nil)
 	end
 end
@@ -1345,7 +1394,6 @@ function RunDirector.leave(run, player: Player, action: string)
 		for _, climber in run.climbersList do
 			table.insert(party, climber.player)
 		end
-		local seed = Random.new():NextInteger(1, 2147483646)
 		-- Again means the same kind of climb: the daily tower only once a day
 		-- counts, so a daily climb goes again as a whole climb.
 		local again = if run.mode.id == "daily" then "climb" else run.mode.id
@@ -1353,7 +1401,10 @@ function RunDirector.leave(run, player: Player, action: string)
 		for _, p in party do
 			table.insert(runs, (p:GetAttribute("Runs") :: number?) or 0)
 		end
-		local opts = { heat = run.heat, daily = false, mode = again, gentle = Climbs.gentle(runs, again, run.heat), home = run.home }
+		local gentle = Climbs.gentle(runs, again, run.heat)
+		local start = Calendar.launch(again, os.time(), gentle)
+		local seed = start.seed or Random.new():NextInteger(1, 2147483646)
+		local opts = { heat = run.heat, daily = false, mode = again, gentle = gentle, twists = start.twists, home = run.home }
 		if run.studio then
 			RunDirector.destroy(run)
 			RunDirector.start(party, seed, {
@@ -1361,6 +1412,7 @@ function RunDirector.leave(run, player: Player, action: string)
 				heat = opts.heat,
 				mode = opts.mode,
 				gentle = opts.gentle,
+				twists = opts.twists,
 			})
 		else
 			Teleport.toNewRun(party, seed, opts)
@@ -1403,7 +1455,10 @@ function RunDirector.start(players: { Player }, seed: number, opts)
 	end
 	local mode = Climbs.mode(if opts and opts.daily then "daily" else opts and opts.mode)
 	local heat = if not mode.heat then 0 else math.clamp(math.floor(opts and opts.heat or 0), 0, Heat.MAX)
-	local rules = Heat.rules(heat)
+	-- One table for everything that bends the climb's numbers: its heat, then
+	-- its twists on top.
+	local twists = Twists.clean(opts and opts.twists)
+	local rules = Twists.apply(Heat.rules(heat), twists)
 	-- A saved climb picks up on the floor it was saved at.
 	local resume = opts ~= nil and opts.resume == true and mode.resumable
 	local firstFloor = if resume then math.clamp(math.floor(opts.floor or 1), 1, mode.floors) else 1
@@ -1414,7 +1469,8 @@ function RunDirector.start(players: { Player }, seed: number, opts)
 		gentle = opts ~= nil and opts.gentle == true,
 		resume = resume,
 		heat = heat,
-		heatRules = rules,
+		rules = rules,
+		twists = twists,
 		heatHealth = rules.health,
 		heatBoss = rules.bossHealth,
 		heatTempo = rules.tempo,
@@ -1678,6 +1734,7 @@ function RunDirector.serveReserved()
 				daily = ticket and ticket.daily or false,
 				mode = ticket and ticket.mode or "climb",
 				gentle = ticket ~= nil and ticket.gentle,
+				twists = ticket and ticket.twists or {},
 				resume = ticket ~= nil and ticket.resume,
 				floor = ticket and ticket.floor or 1,
 				server = ticket and ticket.server or "",

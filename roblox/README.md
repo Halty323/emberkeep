@@ -6,7 +6,7 @@ the repository is untouched.
 
 What is in so far:
 
-- **The Hearth.** A lobby where players gather. Two queue pads each start a climb for 1 to 4 players.
+- **The Hearth.** A lobby where players gather. Its queue pads each start a climb for 1 to 4 players.
 - **Saved progression.** Level, Embers, titles and a discovery index are saved, and new relics join the pool as you level.
 - **The whole tower.** A climb is five seeded floors drawn from eight themes: the Waking Cellar first, three of the Drowned Cistern, Mosslit Halls, Candle Crypt, Frostbound Archive, Ashen Kiln and Clockwork Belfry, and the Last Hearth at the top. The seed picks the themes and each floor's twist (Guttering, Overgrown, Gilded, Flooded, Swarming, Restless, Windswept).
 - **Every foe.** The five classics, every theme's own foes, foes from floors already climbed coming back rarer, and elites (gilded, twinned, volatile, warded) from floor 2 up.
@@ -22,6 +22,7 @@ What is in so far:
 - **Results.** A results screen shows XP, Embers, level-ups and unlocks.
 - **Parties and friends.** Party up from anywhere in the Hearth, invite Roblox friends, join a friend's climb on its next floor, or find company on the Quick Join board.
 - **Guilds.** Found or join one, climb for its level and its weekly contract, and see its banner hang in the Hearth. Contracts pay Marks for the Valor shop, which sells looks only.
+- **Events that run on the clock.** Weekend Kindling, a Weekly Twist, the Weekly Gauntlet, a community goal, eight-week seasons with a free Lantern Pass, two holidays a year and leaderboards in three leagues. The owner can steer them live from the chat.
 - **Third-person camera.** It sits over your shoulder, and **V** switches to first person.
 
 ## Playtest on Fedora (Vinegar)
@@ -116,8 +117,7 @@ player; with it on, your test profile is saved like a real one.
   whole floor. The MENU diamond under it opens Settings and the Journal.
 - **Settings.** Sound, camera speed, screen shake and damage numbers should
   apply at once and come back after you rejoin (with API access on).
-- **Events.** The Events panel shows today's board and when the daily and
-  weekly resets come.
+- **Events.** See "Events, seasons and the Lantern Pass" below.
 
 To test a new day without waiting, change `Daily.dayOf` in
 `src/shared/Daily.luau` to add a day, and Play again.
@@ -179,7 +179,7 @@ publishing.
 ### The new Hearth, the Satchel and the Training Yard
 
 - **The courtyard.** The Hearth is now an open courtyard under the night
-  sky around a great bonfire. Walk the ring: the Climb Gate and its four pads
+  sky around a great bonfire. Walk the ring: the Climb Gate and its five pads
   (north), the dark Raid Portal, the Ember Tree with the mastery shrine at its
   roots (north-east), the Training Yard (east), the Ember shop's stall
   (south-east), the old hearth with the calendar chest and the notice board
@@ -196,7 +196,7 @@ publishing.
   to other players, the trail shows when you dash, the spell skin dresses
   your spells' trails and impacts (the core keeps the element's colour), and
   the finisher plays on every foe you defeat. Save an outfit, change, and
-  wear the outfit again. The Collection lists all 56 cosmetics; tap a locked
+  wear the outfit again. The Collection lists all 81 cosmetics; tap a locked
   one to see how to get it. New things carry a red dot until you look.
 - **Level gifts.** Levels 10, 20, ... 100 each give a cosmetic (the results
   screen lists it). A profile that is already past a level gets the gift on
@@ -272,6 +272,50 @@ Guilds from other servers, "Looking for members" across servers and the week's
 board need the published game. `tests/servers.luau` checks how two servers change
 one guild. Raid boards come with raids.
 
+### Events, seasons and the Lantern Pass
+
+Everything here follows the UTC clock. To see something on another day, set
+`Config.STUDIO_LIVE` in `src/shared/Config.luau` to one of the commands below
+without its `/live`, for example `"kindling on"` or `"holiday thaw"`. In Studio
+anyone can also type the commands in the chat.
+
+- **The Events screen** (menu bar, the notice board, or the Lantern Pass board
+  by the shop). Now shows what is on and what comes next. Lantern Pass, Gauntlet
+  and Boards are always there; a holiday adds its own tab.
+- **Weekly Twist.** A profile past its first three climbs should see the week's
+  twist as a purple banner at the start of a Climb or Quick Climb, and again
+  under the title of the floor map (M). The daily climb never has one.
+- **The Gauntlet** (level 10). The red pad starts the same tower with three
+  twists, all week. After it, the results should name the chest's Embers and
+  Light, and a second climb that gets no higher should pay nothing more.
+- **The daily climb.** The first climb of the day is scored once it reaches the
+  second floor; later ones say "A practice climb".
+- **Heat 11 to 15.** Win at heat 10 to open 11. Each adds a rule to the list on
+  the Climb screen.
+- **The Lantern Pass.** Finish a daily quest for 20 Light. Every 100 Light is a
+  tier, the Events button gets a dot, and Collect hands over all that wait.
+- **Midwinter** (21 December to 6 January) **and Spring Thaw** (20 March to 5
+  April). The Hearth is decorated, the first floor changes, every climb pays
+  Snowdrops or Petals, and the holiday's tab has its quests and shop.
+- **Weekend Kindling** (Friday 18:00 to Sunday night). A climb's results show a
+  "Weekend Kindling" line with half as much XP again.
+
+Boards between servers, the community goal's shared count and reminders need the
+published game. `tests/servers.luau` checks how they work.
+
+**Live commands.** In the published game, the experience's owner (or the owner
+of the group that owns it) types these in the chat. They reach every server
+within seconds, need no new version, and nobody else's do anything.
+
+| Command | What it does |
+| --- | --- |
+| `/live status` | Says what is on |
+| `/live kindling on 48` | Weekend Kindling for 48 hours (leave the number out for no end) |
+| `/live kindling off`, `/live kindling auto` | Holds it back; follows the weekend again |
+| `/live twist gold_rush`, `none`, `auto` | Chooses the Weekly Twist |
+| `/live holiday thaw`, `none`, `auto` | Calls a holiday early, or ends one |
+| `/live news <text>`, `/live news off` | A line at the top of Events for three days |
+
 ## Publishing (real teleports)
 
 Teleports only work in a published game. You can publish with **File > Publish
@@ -325,6 +369,27 @@ These still need Creator Hub or Studio, because the API does not set them:
 - privacy (private, friends or public)
 - **private servers** (Private Hearths): turn them on and set a price to let players own one. Climbs started there return there, and its parties stay off the Quick Join board
 - *(optional)* **Enable Studio Access to API Services**, so that you can test saving in Studio
+- *(optional)* **reminders**, described next
+- *(optional)* **events on the game's page** (Creator Hub > Engagement > Events): post one for each season and holiday. The Events screen lists the next three with a "Notify me" button
+
+### Reminders (optional)
+
+Players who ask for it can get one Roblox notification a day: their streak is about
+to end, or a new daily tower is up. Until this is set up, the game never offers it.
+
+Roblox allows it once the game has had 100 visits, and only sends to players aged 13
+and over.
+
+1. On Creator Hub, open the experience, then **Engagement > Notifications > Create a
+   Notification String**, twice (99 characters at most each). One for
+   streaks, such as "Your {days}-day streak ends tonight. One climb keeps it lit.",
+   with a parameter named `days`. One for the daily climb, such as "A new daily tower
+   is up. Everyone starts from the same door."
+2. In the table, **⋯ > Copy Asset ID** on each. Put the two IDs into `Config.NOTIFICATIONS` (`streak` and `daily`).
+3. Make another API key with the **user.user-notification** permission, read and
+   write, for this experience. Store it as an experience **secret** named
+   `NOTIFICATIONS_KEY`. Never put a key in the code or in a chat.
+4. In the experience's settings, turn on **Allow HTTP Requests**.
 
 Live servers can use DataStores and reserved-server teleports with no extra setting.
 
@@ -345,14 +410,19 @@ roblox/
     Reactions            all twelve reactions
     Progression          profile, XP curve, titles, unlocks, run rewards
     Daily, Login         the UTC clock and daily seed; the Ember Calendar, streak and candle
-    Quests, Heat, Badges daily and weekly quests, the ten heat levels, Roblox badges
+    Quests, Heat, Badges daily and weekly quests, the fifteen heat levels, Roblox badges
+    Calendar             what is on and when: Kindling, twists, the Gauntlet, seasons, holidays, /live
+    Twists, Gauntlet     rules that hold for a whole climb; the week's shared tower and its chest
+    Season, Holidays     the Lantern Pass and season quests; holidays, their tokens, quests and shops
+    Leagues, Community   leaderboards by level and their prizes; the week's community goal
+    Reminders            which notification, if any, a player gets tomorrow
     Guilds, GuildKit     guild rules: ranks, joining, levels, the weekly contract; drawing an emblem
-    Cosmetics, LookKit   the cosmetic catalog (56, each with its build recipe), and the
+    Cosmetics, LookKit   the cosmetic catalog (81, each with its build recipe), and the
                          builder that turns a recipe into a lantern, familiar or nameplate
     Wardrobe             what can be worn, outfits, the Ember shop's day, the Pedlar, the hourly clock
     Tree                 the Ember Tree: 361 nodes, gates, Oaths, caps, paths, build codes
     Mastery, Journey     spellbook, floor, boss and journal masteries; first-session steps
-    Climbs               climb modes (Climb, Quick Climb, Daily, Training Yard), the gentle start, saved climbs
+    Climbs               climb modes (Climb, Quick Climb, Daily, Gauntlet, Training Yard), the gentle start, saved climbs
     Parties              party rules: codes, the leader, ready checks, bonuses, joining a climb
     Goals, Callouts      the results' Next goal card; ping kinds and quick chat lines
     Foes, Net            every foe's numbers, remote events
@@ -368,6 +438,11 @@ roblox/
     Satchel, Looks       wearing, outfits, buying, level gifts; lanterns, nameplates, trails on characters
     Profiles             DataStore save with session locking
     Retention            calendar, streak, quests, First Light, the daily board, badges
+    Events               starts everything below, and pays what it owes when a player arrives
+    LiveOps, Festival    the owner's live commands; a holiday's decorations in the Hearth
+    Boards               leaderboards: posting, reading, closing, prizes
+    CommunityGoal        every server's climbs added into one count
+    Reminders            Roblox notifications through Open Cloud
     Growth               the tree (learn, forget, respec, builds), masteries, the Journey
     Run/                 one climb: RunDirector, WorldBuilder, Party, Spells, Foes, Loot,
                          Residue (what lies on the floor), Hazards (pools, vents, blades),
@@ -387,12 +462,15 @@ roblox/
     Wearables            everyone's familiars, drawn and moved on each client
     Happenings, YardHud  the Ember Shower's embers; the Training Yard's damage meter
     MenuBar, MetaState   the Hearth's menu bar and the quests-and-calendar state it reads
+    Outside              Roblox's own reminders and event pages
     Settings             saved settings, read by the camera, effects and sounds
     Panels/              Panel (the shared frame) and one screen each: Climb, Tree,
                          Satchel, Quests, Events, Shop, Guild, Friends, More (Journal, Settings, Friends);
+                         PassTabs (the Lantern Pass and holiday tabs of Events);
                          Swatch draws a cosmetic's picture
   tests/run.luau         unit tests for src/shared, run with Lune
-  tests/servers.luau     several pretend servers at once: parties, invites, joining climbs, guilds
+  tests/servers.luau     several pretend servers at once: parties, invites, joining climbs, guilds, events
+  tests/screens.luau     builds the menu-bar screens and the Hearth with Lune's Roblox instances, to catch mistakes
 ```
 
 The server owns all of combat. It simulates projectiles and hits, and clients
@@ -405,7 +483,8 @@ Godot co-op mode.
 stylua --check src tests     # formatting
 selene src                   # lint
 lune run tests/run.luau      # unit tests: seeds, floors, books, relics, reactions, rewards
-lune run tests/servers.luau  # parties, friends and guilds across several servers
+lune run tests/servers.luau  # parties, guilds, boards and events across several servers
+lune run tests/screens.luau  # every tab of the main screens opens, and the Hearth stands
 rojo build -o Emberkeep.rbxl
 ```
 
@@ -413,9 +492,9 @@ rojo build -o Emberkeep.rbxl
 
 - The paintings in galleries (their frames are in; the collection comes with the paintings).
 - Real sounds. The sounds are placeholders, and real audio needs uploaded assets.
-- Monetization: the Lantern Pass, the Glimmer shop and the Hearth Keeper
+- Monetization: the premium Lantern Pass, the Glimmer shop and the Hearth Keeper
   subscription (plan PR 9).
 - Banners and emotes (emotes need uploaded animations), spell skins from
   spellbook masteries, and the Mirror's photo spot.
 - The Raid Portal is scenery until raids come.
-- Seasonal events, the Gauntlet and raids (see the player-ready plan).
+- Raids (see the player-ready plan).
