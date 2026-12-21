@@ -479,6 +479,33 @@ local function stepOrbitals()
 	end
 end
 
+-- A boss falls: the whole party's screens hold their breath for a beat.
+-- The world seems to slow (the view narrows and the colour drains), then
+-- light floods back.
+local beatGrade: ColorCorrectionEffect? = nil
+function SpellFx.beat(at: Vector3, color: Color3)
+	if not beatGrade then
+		local grade = Instance.new("ColorCorrectionEffect")
+		grade.Name = "EmberkeepBeat"
+		grade.Parent = game:GetService("Lighting")
+		beatGrade = grade
+	end
+	local grade = beatGrade :: ColorCorrectionEffect
+	local camera = workspace.CurrentCamera
+	local fov = 70
+	grade.TintColor = Color3.new(1, 1, 1)
+	TweenService:Create(grade, TweenInfo.new(0.12), { Saturation = -0.6, Brightness = 0.08 }):Play()
+	TweenService:Create(camera, TweenInfo.new(0.18, Enum.EasingStyle.Quad), { FieldOfView = fov - 9 }):Play()
+	Sounds.play("reaction", 0.7, 0.55)
+	SpellFx.ring(at, 30, color)
+	SpellFx.burst(at + Vector3.new(0, 3, 0), color, 30)
+	task.delay(0.9, function()
+		TweenService:Create(grade, TweenInfo.new(1.1), { Saturation = 0, Brightness = 0, TintColor = Color3.new(1, 1, 1) }):Play()
+		TweenService:Create(camera, TweenInfo.new(0.9, Enum.EasingStyle.Quad), { FieldOfView = fov }):Play()
+		Sounds.play("victory", 0.35, 1.1)
+	end)
+end
+
 function SpellFx.start()
 	Net.event("Spell").OnClientEvent:Connect(function(message)
 		if message.k == "ray" then
@@ -602,6 +629,8 @@ function SpellFx.start()
 					):Play()
 					Debris:AddItem(glow, fx.d)
 				end
+			elseif fx.t == "beat" then
+				SpellFx.beat(fx.p, fx.c)
 			elseif fx.t == "hurt" then
 				CameraController.shake(0.35)
 				Sounds.play("hurt", 0.6, 1)

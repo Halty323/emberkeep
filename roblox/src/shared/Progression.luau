@@ -3,6 +3,7 @@
 -- currency), and what each level unlocks. Every run pays out, win or lose,
 -- and what it pays buys variety and status, never raw power (design doc).
 
+local Climbs = require(script.Parent.Climbs)
 local Heat = require(script.Parent.Heat)
 local Mastery = require(script.Parent.Mastery)
 local Relics = require(script.Parent.Relics)
@@ -60,6 +61,8 @@ export type Profile = {
 	elementWins: { [string]: boolean },
 	journey: { [string]: boolean },
 	journeyPaid: boolean,
+	-- A solo climb the game dropped, to pick up from the Climb screen.
+	resume: Climbs.Resume?,
 }
 
 export type RunSummary = {
@@ -74,6 +77,7 @@ export type RunSummary = {
 	newDiscoveries: number,
 	seconds: number,
 	heat: number?,
+	mode: string?, -- climb, quick or daily
 }
 
 export type Reward = { xp: number, embers: number, lines: { { label: string, xp: number } } }
@@ -167,6 +171,7 @@ function Progression.migrate(data: any, now: number): Profile
 	end
 	data.builds = builds
 	data.mastery = Mastery.clean(data.mastery)
+	data.resume = Climbs.clean(data.resume)
 	data.version = Progression.PROFILE_VERSION
 	return data :: Profile
 end
@@ -290,7 +295,8 @@ function Progression.reward(summary: RunSummary): Reward
 		add("Boss defeated", 80)
 	end
 	if summary.won then
-		add("Climb completed", 120)
+		local mode = Climbs.mode(summary.mode)
+		add(if mode.id == "quick" then "Quick Climb completed" else "Climb completed", mode.completeXp)
 	end
 	local xp = 0
 	for _, line in lines do

@@ -13,6 +13,7 @@ local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Mastery = require(Shared.Mastery)
 local Net = require(Shared.Net)
 local Progression = require(Shared.Progression)
+local Relics = require(Shared.Relics)
 local Tree = require(Shared.Tree)
 
 local MetaState = require(script.Parent.Parent.MetaState)
@@ -167,6 +168,30 @@ local function drawCard()
 		Size = UDim2.new(1, 0, 0, 0),
 		LayoutOrder = 3,
 	})
+	-- A Root's notables open its element's relics in climbs.
+	if node.kind == "notable" and Tree.INFO[node.root] and node.root ~= "hearth" then
+		local names = {}
+		for _, relic in Relics.list do
+			if relic.root == node.root then
+				table.insert(names, relic.name)
+			end
+		end
+		if #names > 0 then
+			Ui.text(
+				cardFrame,
+				`Any {Tree.INFO[node.root].name} notable adds {table.concat(names, ", ")} to your relic pools.`,
+				13,
+				C.gold,
+				{
+					Font = Ui.bodyFont,
+					TextWrapped = true,
+					AutomaticSize = Enum.AutomaticSize.Y,
+					Size = UDim2.new(1, 0, 0, 0),
+					LayoutOrder = 4,
+				}
+			)
+		end
+	end
 	local open, why = Tree.gateOpen(node, ctx)
 	if node.oath then
 		Ui.text(cardFrame, "An Oath: taking it shuts its pair.", 13, C.curse, { Font = Ui.bodyFont, LayoutOrder = 4 })

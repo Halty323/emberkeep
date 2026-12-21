@@ -4,10 +4,12 @@
 -- Client to server: Cast, Dash, Act (held item, bomb), Choose, Lobby,
 --                   Settings, Journal (asks), Heat (a heat choice),
 --                   Meta (calendar box, quest reroll, daily board),
---                   Tree (learn, forget, respec, builds)
+--                   Tree (learn, forget, respec, builds),
+--                   Callout (a ping or a quick-chat line, relayed to the party)
 -- Server to client: Spell, ShotEnd, Hits, Fx, Notify, Offer, Results,
 --                   Pickups, Profile, Journal (answers), Map,
---                   Meta (quests and calendar state, board, box opened)
+--                   Meta (quests and calendar state, board, box opened),
+--                   Callout (a teammate's ping or line)
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -35,6 +37,7 @@ Net.NAMES = {
 	"Heat",
 	"Meta",
 	"Tree",
+	"Callout",
 }
 
 local folder: Folder

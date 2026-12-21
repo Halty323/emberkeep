@@ -11,6 +11,7 @@ local Debris = game:GetService("Debris")
 local TweenService = game:GetService("TweenService")
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local Climbs = require(Shared.Climbs)
 local Config = require(Shared.Config)
 local FoeKinds = require(Shared.Foes)
 local Rng = require(Shared.Rng)
@@ -727,6 +728,11 @@ function Foes.damage(run, foe, amount: number, info): number
 	end
 	if info.owner then
 		foe.lastHitBy = info.owner
+		-- The recap's biggest hit.
+		local summary = info.owner.summary
+		if dealt > (summary.bestHit or 0) then
+			summary.bestHit = math.floor(dealt + 0.5)
+		end
 	end
 	if foe.pool then
 		foe.pool.hp -= dealt
@@ -1275,7 +1281,9 @@ function Foes.encounterCount(run, room): number
 		count = math.floor(count * 1.35 + 0.5)
 	end
 	local party = math.max(1, #run.climbersList)
-	return math.floor(count * (1 + Config.PARTY_FOE_COUNT * (party - 1)) * (run.heatCrowd or 1) + 0.5)
+	-- A new player's first climbs (Climbs.gentle): fewer foes a room.
+	local gentle = if run.gentle then Climbs.GENTLE_CROWD else 1
+	return math.max(3, math.floor(count * (1 + Config.PARTY_FOE_COUNT * (party - 1)) * (run.heatCrowd or 1) * gentle + 0.5))
 end
 
 function Foes.spot(run, room, rng, avoid: { Vector3 })

@@ -248,6 +248,143 @@ function handlers.invulnerable(run, climber, def, root)
 	return nil
 end
 
+-- Rally Horn: a ward and a burst of speed for everyone near, and a fallen
+-- ally in reach is rekindled at once.
+function handlers.rally(run, climber, def, root)
+	local radius = def.params.radius * S
+	local now = os.clock()
+	local touched = 0
+	for _, other in run.climbersList do
+		local r = Party.root(other)
+		if r and flat(r.Position - root.Position).Magnitude <= radius then
+			if other.downed then
+				Party.revive(other)
+				run.Director.announce(run, `{other.player.DisplayName} is rekindled`, `{climber.player.DisplayName}'s horn`, def.color)
+			end
+			other.wards = math.min(other.wards + 1, 3)
+			other.killHasteUntil = math.max(other.killHasteUntil, now + def.params.duration)
+			Party.publish(other)
+			touched += 1
+		end
+	end
+	if touched == 0 then
+		return "Nobody in reach"
+	end
+	run.Spells.fx(run, { t = "ring", p = root.Position - Vector3.new(0, 2.5, 0), r = radius, c = def.color })
+	return nil
+end
+
+-- Chain Hook: foes nearby are yanked in and laid bare.
+function handlers.hook(run, climber, def, root)
+	local near = within(roomFoes(run, climber, root), root.Position, def.params.radius * S)
+	if #near == 0 then
+		return "Nothing close enough to hook"
+	end
+	local now = os.clock()
+	for _, foe in near do
+		local gap = flat(root.Position - foe.position)
+		if not foe.boss and gap.Magnitude > 2 then
+			foe.knock += gap.Unit * gap.Magnitude * def.params.pull * 8 -- knock fades at 8 a second
+		end
+		foe.flareUntil = math.max(foe.flareUntil, now + def.params.duration)
+		run.Spells.fx(run, { t = "beam", a = root.Position, b = foe.position + Vector3.new(0, 2, 0), c = def.color })
+	end
+	return nil
+end
+
+-- Mirror Lantern: hostile embers close by turn and fly at the nearest foe.
+function handlers.reflect(run, climber, def, root)
+	local shots = hostileShots(run, root.Position, def.params.radius * S)
+	if #shots == 0 then
+		return "No embers to turn"
+	end
+	for _, shot in shots do
+		local at = shot.pos
+		run.Spells.endShot(run, shot)
+		local foe = run.Spells.nearestFoe(run, at, 30 * S, {})
+		local dir = if foe then (run.Foes.center(foe) - at) else -flat(root.Position - at)
+		if dir.Magnitude < 0.1 then
+			dir = Vector3.new(0, 0, -1)
+		end
+		run.Spells.mote(run, climber, at, dir.Unit, def.params.damage * climber.stats.damage)
+	end
+	run.Spells.fx(run, { t = "ring", p = root.Position - Vector3.new(0, 2.5, 0), r = def.params.radius * S, c = def.color })
+	return nil
+end
+
+-- Ember Totem: a small post of fire that casts at whatever is nearest.
+function handlers.totem(run, climber, def, root)
+	if #roomFoes(run, climber, root) == 0 then
+		return "No foes for the totem"
+	end
+	run.totems = run.totems or {}
+	for _, totem in run.totems do
+		if totem.owner == climber then
+			totem.untilAt = os.clock() + def.params.duration
+			return nil
+		end
+	end
+	local at = Vector3.new(root.Position.X, run.world.origin.Y, root.Position.Z)
+	local post = Instance.new("Part")
+	post.Name = "EmberTotem"
+	post.Anchored = true
+	post.CanCollide = false
+	post.CanQuery = false
+	post.Size = Vector3.new(1.4, 5, 1.4)
+	post.CFrame = CFrame.new(at + Vector3.new(0, 2.5, 0))
+	post.Color = Color3.fromHex("5b3a26")
+	post.Material = Enum.Material.Wood
+	local flame = Instance.new("Fire")
+	flame.Size = 3
+	flame.Heat = 4
+	flame.Color = def.color
+	flame.SecondaryColor = Color3.fromHex("ffd27a")
+	flame.Parent = post
+	local light = Instance.new("PointLight")
+	light.Color = def.color
+	light.Range = 14
+	light.Brightness = 1.4
+	light.Parent = post
+	post.Parent = run.world.folder
+	table.insert(run.totems, {
+		owner = climber,
+		part = post,
+		top = at + Vector3.new(0, 5.4, 0),
+		untilAt = os.clock() + def.params.duration,
+		every = def.params.every,
+		wait = 0,
+		damage = def.params.damage,
+		range = def.params.range * S,
+	})
+	return nil
+end
+
+local function stepTotems(run, dt: number)
+	if not run.totems then
+		return
+	end
+	local now = os.clock()
+	for i = #run.totems, 1, -1 do
+		local totem = run.totems[i]
+		if now >= totem.untilAt or not run.climbers[totem.owner.player] then
+			totem.part:Destroy()
+			table.remove(run.totems, i)
+			continue
+		end
+		totem.wait -= dt
+		if totem.wait <= 0 and run.phase == "play" then
+			local foe = run.Spells.nearestFoe(run, totem.top, totem.range, {})
+			if foe then
+				totem.wait = totem.every
+				local dir = run.Foes.center(foe) - totem.top
+				if dir.Magnitude > 0.1 then
+					run.Spells.mote(run, totem.owner, totem.top, dir.Unit, totem.damage * totem.owner.stats.damage)
+				end
+			end
+		end
+	end
+end
+
 Actives.handlers = handlers
 
 function Actives.use(run, climber)
@@ -455,6 +592,7 @@ function Actives.step(run, dt: number)
 		end
 	end
 	stepMoths(run, dt)
+	stepTotems(run, dt)
 end
 
 -- A new floor: lit bombs and moths do not follow.
@@ -469,6 +607,10 @@ function Actives.clearFloor(run)
 		moth.part:Destroy()
 	end
 	run.moths = {}
+	for _, totem in run.totems or {} do
+		totem.part:Destroy()
+	end
+	run.totems = {}
 end
 
 return Actives

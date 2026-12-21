@@ -199,6 +199,56 @@ function Profiles.grant(player: Player, reward: Progression.Reward, apply: (Prog
 	return before, after
 end
 
+-- Changes a profile outside a payout (a climb saved for later, say) and
+-- saves it at once.
+function Profiles.update(player: Player, change: (Progression.Profile) -> ())
+	local entry = entries[player]
+	if not entry then
+		return
+	end
+	change(entry.data)
+	entry.dirty = true
+	task.spawn(saveData, player, entry, false)
+end
+
+-- Setting a saved climb down: it pays what its finished floors earned,
+-- like a fall there, and is gone.
+local function abandon(player: Player, data: Progression.Profile)
+	local saved = data.resume
+	if not saved then
+		return
+	end
+	data.resume = nil
+	local s = saved.summary
+	local reward = Progression.reward({
+		won = false,
+		floorsCleared = saved.floor - 1,
+		roomsCleared = saved.roomsCleared,
+		kills = s.kills or 0,
+		bossKilled = saved.bossesKilled > 0,
+		reactions = s.reactions or 0,
+		crossReactions = 0,
+		relights = s.relights or 0,
+		newDiscoveries = #saved.discoveries,
+		seconds = saved.seconds,
+		heat = saved.heat,
+		mode = saved.mode,
+	})
+	Profiles.grant(player, reward, function(profile)
+		profile.runs += 1
+		profile.kills += s.kills or 0
+		for _, id in saved.discoveries do
+			profile.discovered[id] = true
+		end
+	end)
+	Net.event("Notify"):FireClient(player, {
+		title = "Climb set down",
+		line = `+{reward.xp} XP and +{reward.embers} Embers for the floors you climbed.`,
+		color = Color3.fromHex("f1cc8a"),
+		kind = "banner",
+	})
+end
+
 local function onPlayerAdded(player: Player)
 	local data, persistent = loadData(player)
 	if not player.Parent then
@@ -289,6 +339,8 @@ local function onMeta(player: Player, message: any)
 		metaEvent:FireClient(player, { op = "board", day = Daily.dayOf(now), rows = rows })
 	elseif message.op == "state" then
 		metaEvent:FireClient(player, Retention.state(data, now))
+	elseif message.op == "abandon" and player:GetAttribute("InRun") ~= true then
+		abandon(player, data)
 	end
 end
 

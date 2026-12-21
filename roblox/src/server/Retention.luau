@@ -15,8 +15,10 @@ local Players = game:GetService("Players")
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Badges = require(Shared.Badges)
+local Climbs = require(Shared.Climbs)
 local Cosmetics = require(Shared.Cosmetics)
 local Daily = require(Shared.Daily)
+local Goals = require(Shared.Goals)
 local Heat = require(Shared.Heat)
 local Login = require(Shared.Login)
 local Net = require(Shared.Net)
@@ -26,6 +28,8 @@ local Reactions = require(Shared.Reactions)
 local Relics = require(Shared.Relics)
 
 local Growth = require(script.Parent.Growth)
+local Journey = require(Shared.Journey)
+local Tree = require(Shared.Tree)
 
 local Retention = {}
 
@@ -179,7 +183,47 @@ function Retention.state(data: Progression.Profile, now: number): { [string]: an
 	for k, v in Growth.state(data) do
 		state[k] = v
 	end
+	local saved = data.resume
+	if saved then
+		local ok, why = Climbs.canResume(saved, now)
+		state.resume = {
+			line = Climbs.resumeLine(saved),
+			ok = ok,
+			why = why,
+			mode = saved.mode,
+			floor = saved.floor,
+			relics = #saved.relics,
+			hp = saved.hp,
+		}
+	end
 	return state
+end
+
+-- The Next goal card for the results screen (Shared/Goals chooses).
+function Retention.goal(data: Progression.Profile, now: number): Goals.Goal
+	local today = Daily.dayOf(now)
+	local level, into, need = Progression.levelOf(data.xp)
+	local quests = {}
+	if level >= Quests.DAILY_LEVEL then
+		for _, q in data.quests do
+			table.insert(quests, { text = Quests.text(q), progress = q.progress, need = q.need, weekly = false })
+		end
+	end
+	if level >= Quests.WEEKLY_LEVEL then
+		for _, q in data.weekly do
+			table.insert(quests, { text = Quests.text(q), progress = q.progress, need = q.need, weekly = true })
+		end
+	end
+	local step = Journey.next(data.journey)
+	return Goals.next({
+		boxReady = data.calendarDay ~= today,
+		freePoints = math.max(0, Growth.points(data) - Tree.spent(Growth.treeSet(data))),
+		level = level,
+		xpInto = into,
+		xpNeed = need,
+		quests = quests,
+		journey = if step then { text = step.text, hint = step.hint } else nil,
+	})
 end
 
 -- The numbers the HUD, lobby and panels read.

@@ -261,7 +261,8 @@ end
 
 -- A quick kill feeds the flame.
 function Party.stoke(climber: Climber)
-	climber.kindleHeat = math.min(climber.kindleHeat + 1, Config.KINDLE_MAX)
+	-- Bellows stokes it twice as hot.
+	climber.kindleHeat = math.min(climber.kindleHeat + 1 + (climber.stats.stoke or 0), Config.KINDLE_MAX)
 	climber.kindleQuiet = 0
 	Party.publish(climber)
 end

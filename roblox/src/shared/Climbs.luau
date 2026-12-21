@@ -1,0 +1,231 @@
+--!strict
+-- The kinds of climb a pad can start, the gentle start for new players,
+-- and the record that lets a dropped solo climb carry on.
+--
+--   climb: the whole tower, five floors, at the party's heat.
+--   quick: two floors in about eight minutes, for a short session. It
+--          pays less, never counts as a win (heat, Oaths and "win" quests
+--          need the whole tower) and is always at no heat, but every quest
+--          that counts rooms, foes or bosses counts it.
+--   daily: today's tower, the same for everyone, at no heat.
+--
+-- A solo climb saves at the start of each floor. If the game drops (a
+-- call, a closed app, a lost connection) the player can pick it up from the
+-- Climb screen within a day: the floor rebuilds from the seed, with their
+-- book, relics, hearts and pockets as they were when it began. Each floor
+-- can be picked up once, so quitting a fight that is going badly is not a
+-- free retry.
+
+local Climbs = {}
+
+export type Mode = {
+	id: string,
+	name: string,
+	floors: number,
+	completeXp: number,
+	countsAsWin: boolean,
+	heat: boolean, -- whether heat applies
+	resumable: boolean,
+	color: Color3,
+	line: string,
+}
+
+Climbs.MODES = {
+	climb = {
+		id = "climb",
+		name = "Climb",
+		floors = 5,
+		completeXp = 120,
+		countsAsWin = true,
+		heat = true,
+		resumable = true,
+		color = Color3.fromHex("ffbf73"),
+		line = "Five floors, a new tower every time.",
+	},
+	quick = {
+		id = "quick",
+		name = "Quick Climb",
+		floors = 2,
+		completeXp = 50,
+		countsAsWin = false,
+		heat = false,
+		resumable = true,
+		color = Color3.fromHex("b7ddc0"),
+		line = "Two floors in about eight minutes. Pays less, counts for quests.",
+	},
+	daily = {
+		id = "daily",
+		name = "Daily Climb",
+		floors = 5,
+		completeXp = 120,
+		countsAsWin = true,
+		heat = false,
+		resumable = false, -- the daily board must be the same for everyone
+		color = Color3.fromHex("9fd3ff"),
+		line = "Everyone climbs the same tower today.",
+	},
+} :: { [string]: Mode }
+
+function Climbs.mode(id: string?): Mode
+	return Climbs.MODES[id or ""] or Climbs.MODES.climb
+end
+
+-- The gentle start: a player's first climbs have fewer foes per room.
+Climbs.GENTLE_CLIMBS = 3
+Climbs.GENTLE_CROWD = 0.7
+
+-- A party climbs gently only if every member is still new, never at heat
+-- and never on the daily tower.
+function Climbs.gentle(runs: { number }, mode: string, heat: number): boolean
+	if mode == "daily" or heat > 0 or #runs == 0 then
+		return false
+	end
+	for _, n in runs do
+		if n >= Climbs.GENTLE_CLIMBS then
+			return false
+		end
+	end
+	return true
+end
+
+-- Resuming ------------------------------------------------------------------
+
+Climbs.RESUME_SECONDS = 24 * 3600
+
+export type Resume = {
+	seed: number,
+	mode: string,
+	heat: number,
+	floor: number, -- the floor to pick up at
+	at: number, -- when it was saved (os.time)
+	retried: number, -- the floor already picked up once, or 0
+	gentle: boolean,
+	seconds: number, -- time already climbed
+	book: number, -- which of the seed's starter books
+	relics: { string },
+	hp: number,
+	coins: number,
+	keys: number,
+	bombs: number,
+	wards: number,
+	active: string,
+	curses: { { id: string, amount: number } },
+	summary: { [string]: number },
+	discoveries: { string },
+	roomsCleared: number,
+	bossesKilled: number,
+	floorIds: { string },
+	floorRooms: { [string]: number },
+	bossesBeaten: { string },
+}
+
+local NUMBER_FIELDS = {
+	"seed",
+	"heat",
+	"floor",
+	"at",
+	"retried",
+	"seconds",
+	"book",
+	"hp",
+	"coins",
+	"keys",
+	"bombs",
+	"wards",
+	"roomsCleared",
+	"bossesKilled",
+}
+
+local function strings(list: any, limit: number): { string }
+	local out = {}
+	if type(list) == "table" then
+		for _, v in list do
+			if type(v) == "string" and #out < limit then
+				table.insert(out, v)
+			end
+		end
+	end
+	return out
+end
+
+-- A saved climb as it came out of the store: repaired, or nil if it is
+-- not one at all.
+function Climbs.clean(record: any): Resume?
+	if type(record) ~= "table" then
+		return nil
+	end
+	for _, key in NUMBER_FIELDS do
+		local v = record[key]
+		if type(v) ~= "number" or v ~= v then
+			return nil
+		end
+		record[key] = math.floor(v)
+	end
+	local mode = Climbs.MODES[record.mode]
+	if not mode or not mode.resumable then
+		return nil
+	end
+	if record.floor < 1 or record.floor > mode.floors or record.book < 1 or record.book > 4 then
+		return nil
+	end
+	record.gentle = record.gentle == true
+	record.active = if type(record.active) == "string" then record.active else ""
+	record.relics = strings(record.relics, 200)
+	record.discoveries = strings(record.discoveries, 200)
+	record.floorIds = strings(record.floorIds, 10)
+	record.bossesBeaten = strings(record.bossesBeaten, 10)
+	local curses = {}
+	if type(record.curses) == "table" then
+		for _, c in record.curses do
+			if type(c) == "table" and type(c.id) == "string" and type(c.amount) == "number" then
+				table.insert(curses, { id = c.id, amount = c.amount })
+			end
+		end
+	end
+	record.curses = curses
+	local summary = {}
+	if type(record.summary) == "table" then
+		for k, v in record.summary do
+			if type(k) == "string" and type(v) == "number" and v == v then
+				summary[k] = v
+			end
+		end
+	end
+	record.summary = summary
+	local rooms = {}
+	if type(record.floorRooms) == "table" then
+		for k, v in record.floorRooms do
+			if type(k) == "string" and type(v) == "number" then
+				rooms[k] = v
+			end
+		end
+	end
+	record.floorRooms = rooms
+	return record :: Resume
+end
+
+-- Whether a saved climb can still be picked up, and why not.
+function Climbs.canResume(record: Resume?, now: number): (boolean, string?)
+	if not record then
+		return false, "No climb to pick up."
+	end
+	if now - record.at > Climbs.RESUME_SECONDS then
+		return false, "That climb went cold: it was saved more than a day ago."
+	end
+	if record.retried == record.floor then
+		return false, "You already picked this floor up once."
+	end
+	return true, nil
+end
+
+-- "Floor 3 of 5 · heat 2", for the Climb screen.
+function Climbs.resumeLine(record: Resume): string
+	local mode = Climbs.mode(record.mode)
+	local line = `{mode.name} · floor {record.floor} of {mode.floors}`
+	if record.heat > 0 then
+		line ..= ` · heat {record.heat}`
+	end
+	return line
+end
+
+return Climbs

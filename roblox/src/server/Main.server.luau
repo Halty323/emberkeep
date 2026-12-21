@@ -26,7 +26,15 @@ elseif RunService:IsStudio() then
 		if RunDirector.current() then
 			return false -- one test climb at a time in Studio
 		end
-		RunDirector.start(players, seed, { studio = true, heat = opts.heat, daily = opts.daily })
+		RunDirector.start(players, seed, {
+			studio = true,
+			heat = opts.heat,
+			daily = opts.daily,
+			mode = opts.mode,
+			gentle = opts.gentle,
+			resume = opts.resume,
+			floor = opts.floor,
+		})
 		return true
 	end)
 	print("[Emberkeep] Studio: the Hearth starts climbs in this server")

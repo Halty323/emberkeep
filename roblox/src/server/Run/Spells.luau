@@ -246,7 +246,7 @@ function Spells.fireProjectiles(run, climber, origin: Vector3, dir: Vector3, opt
 		stats.pierce = (stats.pierce or 0) + 1
 	end
 	-- Candlemaker and Molten: spells leave wax where they fly.
-	if climber.pairings.candlemaker or (book.element == "wax" and (climber.resonance or 0) > 0) then
+	if climber.pairings.candlemaker or (book.element == "wax" and (climber.resonance or 0) > 0) or (stats.wax_trail or 0) > 0 then
 		stats.candle = 1
 	end
 	local speed = book.speed * S * stats.shot_speed
@@ -731,6 +731,10 @@ function Spells.react(run, foe, reaction, climber, holder, arriving: string?, st
 	Spells.fx(run, { t = "ring", p = foe.position, r = 1.5 * S, c = reaction.color })
 	Spells.fx(run, { t = "burst", p = at, c = reaction.color, n = 12 })
 	climber.summary.reactions += 1
+	-- The recap's longest chain: reactions each within 2.5 seconds of the last.
+	climber.chainCount = if now - (climber.chainAt or 0) <= 2.5 then (climber.chainCount or 0) + 1 else 1
+	climber.chainAt = now
+	climber.summary.bestChain = math.max(climber.summary.bestChain or 0, climber.chainCount)
 	climber.summary.reactionsSeen = climber.summary.reactionsSeen or {}
 	climber.summary.reactionsSeen[reaction.id] = true
 	if cross then
@@ -854,6 +858,11 @@ function Spells.strike(
 			elements = table.clone(elements)
 			table.insert(elements, "tide")
 		end
+	end
+	-- Sea Glass: every hit soaks.
+	if (stats.soak or 0) > 0 and not table.find(elements, "tide") then
+		elements = table.clone(elements)
+		table.insert(elements, "tide")
 	end
 	local crit = false
 	if forcedCrit or run.rng:next() < (stats.crit or 0) + critBonus then

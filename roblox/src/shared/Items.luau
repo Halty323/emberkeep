@@ -147,6 +147,47 @@ Items.actives = {
 		"f6d48a"
 	),
 	active("bell_jar", "Bell Jar", "Shelter under glass: untouchable for 3 seconds.", "invulnerable", 50, 0, { duration = 3.0 }, "d6e9f0"),
+	-- New in the player-ready update: two for a party, two for anyone.
+	active(
+		"rally_horn",
+		"Rally Horn",
+		"You and every ally within 8 metres gain a ward and cast faster for 6 seconds; a fallen ally in reach is rekindled at once.",
+		"rally",
+		70,
+		0,
+		{ radius = 8.0, duration = 6.0 },
+		"ffc98a"
+	),
+	active(
+		"chain_hook",
+		"Chain Hook",
+		"Yank every foe within 7 metres toward you and lay them bare for 4 seconds.",
+		"hook",
+		35,
+		0,
+		{ radius = 7.0, duration = 4.0, pull = 0.7 },
+		"c9b79a"
+	),
+	active(
+		"mirror_lantern",
+		"Mirror Lantern",
+		"Turn every hostile ember within 6 metres into a spell of your own, flying at the nearest foe.",
+		"reflect",
+		30,
+		0,
+		{ radius = 6.0, damage = 8.0 },
+		"e0f4ff"
+	),
+	active(
+		"ember_totem",
+		"Ember Totem",
+		"Plant a totem that casts at the nearest foe twice a second for 10 seconds.",
+		"totem",
+		55,
+		0,
+		{ duration = 10.0, every = 0.5, damage = 5.0, range = 9.0 },
+		"ff9a4a"
+	),
 }
 
 Items.activeById = {} :: { [string]: Active }

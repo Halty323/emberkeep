@@ -12,6 +12,7 @@ local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Config = require(Shared.Config)
 
 local Party = require(script.Parent.Party)
+local RelicPowers = require(script.Parent.RelicPowers)
 local TreePowers = require(script.Parent.TreePowers)
 
 local Powers = {}
@@ -186,13 +187,16 @@ function Powers.beforeHit(_run, climber, foe, stats)
 	local treeScale, treeForced, treeCrit = TreePowers.beforeHit(_run, climber, foe)
 	scale *= treeScale
 	forcedCrit = if treeCrit <= -10 then false else (forcedCrit or treeForced)
-	return scale, forcedCrit, (climber.powerCrit or 0) + treeCrit
+	local relicScale, relicCrit = RelicPowers.beforeHit(_run, climber, foe)
+	scale *= relicScale
+	return scale, forcedCrit, (climber.powerCrit or 0) + treeCrit + relicCrit
 end
 
 -- After a spell strikes: lightning from above, a prism's ray, a pearl's
 -- pull, a lucky leap, the moon's mercy, and the element's resonance.
 function Powers.afterHit(run, climber, foe, damage: number, stats, at: Vector3, crit: boolean, elements)
 	TreePowers.afterHit(run, climber, foe, damage, crit)
+	RelicPowers.afterHit(run, climber, foe, damage, crit)
 	local Spells = run.Spells
 	local Foes = run.Foes
 	local now = os.clock()
@@ -374,6 +378,7 @@ function Powers.onKill(run, climber, foe)
 		Party.heal(climber, 0.5)
 	end
 	TreePowers.onKill(run, climber, foe)
+	RelicPowers.onKill(run, climber, foe)
 end
 
 -- Dashing -----------------------------------------------------------------------
@@ -386,6 +391,7 @@ function Powers.onDash(run, climber, dir: Vector3)
 		return
 	end
 	TreePowers.onDash(run, climber, root)
+	RelicPowers.onDash(run, climber, root)
 	dir = flat(dir)
 	-- Snowglobe and Comet Heart: a ring of icy sparks.
 	if (stats.dash_nova or 0) > 0 then
@@ -457,6 +463,7 @@ end
 
 -- A blow the guard took: Bramble Ward throws a ring of thorns.
 function Powers.onBlocked(run, climber)
+	RelicPowers.onBlocked(run, climber)
 	if not climber.pairings.bramble_ward then
 		return
 	end
@@ -470,6 +477,7 @@ end
 
 function Powers.onRoomCleared(_run, climber)
 	TreePowers.onRoomCleared(_run, climber)
+	RelicPowers.onRoomCleared(_run, climber)
 	local stats = climber.stats
 	climber.roomsCleared = (climber.roomsCleared or 0) + 1
 	if (stats.heal_each_room or 0) > 0 then
@@ -488,6 +496,15 @@ function Powers.onRoomCleared(_run, climber)
 		refreshBonus(climber)
 	end
 end
+
+-- A fight begins in the climber's room.
+function Powers.onFightBegan(run, climber)
+	RelicPowers.onFightBegan(run, climber)
+end
+
+-- A climber fell, or was about to: Phoenix Ash may catch it.
+Powers.catchFall = RelicPowers.catchFall
+Powers.onAllyDowned = RelicPowers.onAllyDowned
 
 function Powers.onCoin(_run, climber)
 	if not climber.pairings.magpie then
@@ -526,6 +543,7 @@ Powers.ORBIT_RADIUS = ORBIT_RADIUS
 Powers.ORBIT_SPEED = ORBIT_SPEED
 
 function Powers.step(run, dt: number)
+	RelicPowers.step(run, dt)
 	run.orbitTick = (run.orbitTick or 0) - dt
 	if run.orbitTick > 0 then
 		return

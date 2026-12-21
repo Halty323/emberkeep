@@ -64,6 +64,77 @@ function CameraController.shake(amount: number)
 	shake = math.max(shake, amount)
 end
 
+-- Watching a teammate while your light is out: the camera follows a
+-- standing teammate instead of your wisp. C (gamepad X, or a tap on the
+-- downed bar) moves on to the next teammate, and then back to you.
+local watched: Player? = nil
+local watchSelf = false
+
+local function standing(p: Player): BasePart?
+	if p == player or p:GetAttribute("InRun") ~= true or p:GetAttribute("Downed") == true then
+		return nil
+	end
+	local c = p.Character
+	return c and c:FindFirstChild("HumanoidRootPart") :: BasePart?
+end
+
+local function teammates(): { Player }
+	local list = {}
+	for _, p in Players:GetPlayers() do
+		if standing(p) then
+			table.insert(list, p)
+		end
+	end
+	table.sort(list, function(a, b)
+		return a.UserId < b.UserId
+	end)
+	return list
+end
+
+-- Who the camera follows now, if not you.
+function CameraController.watching(): Player?
+	if player:GetAttribute("Downed") ~= true or watchSelf then
+		return nil
+	end
+	if watched and standing(watched) then
+		return watched
+	end
+	-- The nearest standing teammate.
+	local own = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local best, bestGap = nil, math.huge
+	for _, p in teammates() do
+		local r = standing(p) :: BasePart
+		local gap = if own then (r.Position - own.Position).Magnitude else 0
+		if gap < bestGap then
+			best, bestGap = p, gap
+		end
+	end
+	watched = best
+	return best
+end
+
+function CameraController.nextWatch()
+	if player:GetAttribute("Downed") ~= true then
+		return
+	end
+	local list = teammates()
+	if #list == 0 then
+		return
+	end
+	if watchSelf then
+		watchSelf = false
+		watched = list[1]
+		return
+	end
+	local index = if watched then table.find(list, watched) else nil
+	if index and index < #list then
+		watched = list[index + 1]
+	else
+		watchSelf = true
+		watched = nil
+	end
+end
+
 local function character(): (Model?, BasePart?, Humanoid?)
 	local c = player.Character
 	if not c then
@@ -158,9 +229,17 @@ local function update(dt: number)
 	-- The character faces the camera's heading.
 	root.CFrame = CFrame.new(root.Position) * CFrame.Angles(0, yaw, 0)
 	local focus = root.Position + Vector3.new(0, HEIGHT, 0)
+	local target = CameraController.watching()
+	local targetRoot = target and standing(target)
+	if targetRoot then
+		focus = targetRoot.Position + Vector3.new(0, HEIGHT, 0)
+	elseif player:GetAttribute("Downed") ~= true then
+		watchSelf = false
+		watched = nil
+	end
 	local position: Vector3
 	local hide = 0
-	if firstPerson then
+	if firstPerson and not targetRoot then
 		local head = c:FindFirstChild("Head") :: BasePart?
 		position = if head then head.Position + Vector3.new(0, 0.3, 0) else focus + Vector3.new(0, 1, 0)
 		hide = 1
@@ -169,6 +248,9 @@ local function update(dt: number)
 		local params = RaycastParams.new()
 		params.FilterType = Enum.RaycastFilterType.Exclude
 		local exclude: { Instance } = { c }
+		if targetRoot and targetRoot.Parent then
+			table.insert(exclude, targetRoot.Parent)
+		end
 		for _, name in { "SpellFx", "Pickups" } do
 			local f = Workspace:FindFirstChild(name)
 			if f then

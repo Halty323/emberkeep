@@ -186,7 +186,9 @@ function Loot.offerRelics(run, climber, key: string, count: number, boost: numbe
 		owned[id] = true
 	end
 	local pool = {}
-	for _, relic in Relics.poolFor(level) do
+	-- A Root's relics join once the climber's tree holds one of its notables.
+	local roots = if climber.tree then climber.tree.roots else nil
+	for _, relic in Relics.poolFor(level, roots) do
 		if not owned[relic.id] then
 			table.insert(pool, relic)
 		end
@@ -361,8 +363,10 @@ function Loot.shop(run, room)
 				notify:FireClient(player, { title = "Your hearts are full", line = "", color = Color3.fromHex("d8c8a8"), kind = "small" })
 				return
 			end
-			-- The Haggler (Ember Tree) pays 10% less.
-			local cost = if climber.tree and climber.tree.flags.haggler then math.floor(price * 0.9 + 0.5) else price
+			-- The Haggler (Ember Tree) pays 10% less; the Merchant's Ledger less again.
+			local scale = (if climber.tree and climber.tree.flags.haggler then 0.9 else 1)
+				* (1 - math.min(0.6, climber.stats.discount or 0))
+			local cost = math.max(1, math.floor(price * scale + 0.5))
 			if climber.coins < cost then
 				notify:FireClient(
 					player,
