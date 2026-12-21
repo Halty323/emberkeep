@@ -1650,14 +1650,32 @@ function RunDirector.leave(run, player: Player, action: string)
 		-- Again means the same kind of climb: the daily tower only once a day
 		-- counts, so a daily climb goes again as a whole climb.
 		local again = if run.mode.id == "daily" then "climb" else run.mode.id
-		local runs = {}
+		local runs, levels = {}, {}
 		for _, p in party do
 			table.insert(runs, (p:GetAttribute("Runs") :: number?) or 0)
+			table.insert(levels, (p:GetAttribute("Level") :: number?) or 1)
+		end
+		-- The others may have gone home from a raid.
+		local why = Parties.blocked(again, levels, run.studio and Config.STUDIO_SOLO_RAID)
+		if why then
+			run.again = nil
+			for _, p in party do
+				notify:FireClient(p, { title = "Not alone", line = why, color = Color3.fromHex("ffd9a0"), kind = "banner" })
+			end
+			return
 		end
 		local gentle = Climbs.gentle(runs, again, run.heat)
 		local start = Calendar.launch(again, os.time(), gentle)
 		local seed = start.seed or Random.new():NextInteger(1, 2147483646)
-		local opts = { heat = run.heat, daily = false, mode = again, gentle = gentle, twists = start.twists, home = run.home }
+		local opts = {
+			heat = run.heat,
+			daily = false,
+			mode = again,
+			gentle = gentle,
+			twists = start.twists,
+			home = run.home,
+			floor = if run.raid then Profiles.raidWing(party, run.raid.difficulty.id) else nil,
+		}
 		if run.studio then
 			RunDirector.destroy(run)
 			RunDirector.start(party, seed, {
@@ -1666,6 +1684,8 @@ function RunDirector.leave(run, player: Player, action: string)
 				mode = opts.mode,
 				gentle = opts.gentle,
 				twists = opts.twists,
+				floor = opts.floor,
+				party = #party,
 			})
 		else
 			Teleport.toNewRun(party, seed, opts)

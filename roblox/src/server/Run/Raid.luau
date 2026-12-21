@@ -70,8 +70,8 @@ local function setGate(run, shut: boolean)
 	end
 end
 
--- Whether the party may go with only one climber: in Studio, where Nikita
--- tests, or when the others have left since.
+-- Whether the party may go with only one climber: in Studio, to try
+-- it out, or when the others have left since.
 local function enough(run): boolean
 	return #run.climbersList >= Raids.MIN_PARTY or run.raid.begun or (run.studio and Config.STUDIO_SOLO_RAID)
 end

@@ -268,6 +268,7 @@ function Retention.state(data: Progression.Profile, now: number): { [string]: an
 		season = data.season,
 		holiday = data.holiday,
 		community = data.community,
+		raid = Raids.clean(data.raid, Daily.weekOf(today)),
 		owned = owned,
 	}
 	for k, v in Growth.state(data) do
@@ -308,6 +309,15 @@ function Retention.goal(data: Progression.Profile, now: number): Goals.Goal
 		end
 	end
 	local step = Journey.next(data.journey)
+	local raid = nil
+	if level >= Raids.LEVEL then
+		local record = Raids.clean(data.raid, Daily.weekOf(today))
+		local wings = 0
+		for wing = 1, Raids.WINGS do
+			wings += if Raids.did(record, "normal", wing) then 0 else 1
+		end
+		raid = { wings = wings, marks = Raids.marksLeft(record, "normal") }
+	end
 	return Goals.next({
 		boxReady = data.calendarDay ~= today,
 		freePoints = math.max(0, Growth.points(data) - Tree.spent(Growth.treeSet(data))),
@@ -317,6 +327,7 @@ function Retention.goal(data: Progression.Profile, now: number): Goals.Goal
 		quests = quests,
 		journey = if step then { text = step.text, hint = step.hint } else nil,
 		tiers = Season.waiting(data.season),
+		raid = raid,
 	})
 end
 

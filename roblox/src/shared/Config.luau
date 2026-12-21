@@ -93,11 +93,12 @@ Config.STUDIO_SOLO_RAID = true
 -- lets either be tried on any day.
 Config.STUDIO_LIVE = ""
 
--- Roblox notifications (README, "Reminders"): the ids of the two
+-- Roblox notifications (README, "Reminders"): the ids of the
 -- notification strings made in Creator Hub. Empty sends nothing.
 Config.NOTIFICATIONS = {
 	daily = "", -- "Your daily climb is ready. A new tower waits."
 	streak = "", -- "Your {days}-day streak ends tonight. Come and keep it lit."
+	raid = "", -- "Your guild's raid begins in an hour." May stay empty on its own.
 }
 
 return Config

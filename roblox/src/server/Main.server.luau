@@ -28,7 +28,7 @@ Looks.start()
 Links.start()
 GuildHall.start({ get = Profiles.get, update = Profiles.update, journey = Growth.journey })
 GuildChat.start()
-Events.follow({ get = Profiles.get, update = Profiles.update }, not Teleport.isRunServer())
+Events.follow({ get = Profiles.get, update = Profiles.update }, not Teleport.isRunServer(), GuildHall.nightOf)
 
 if Teleport.isRunServer() then
 	RunDirector.bindRemotes(nil)
@@ -49,14 +49,15 @@ elseif RunService:IsStudio() then
 			twists = opts.twists,
 			resume = opts.resume,
 			floor = opts.floor,
+			party = #players,
 		})
 		return true
 	end)
-	Social.start(Lobby.launch, RunDirector.addGuest)
+	Social.start(Lobby.launch, RunDirector.addGuest, Profiles.raidWing)
 	print("[Emberkeep] Studio: the Hearth starts climbs in this server")
 else
 	RunDirector.bindRemotes(nil)
 	Lobby.start(Lobby.teleportLauncher)
-	Social.start(Lobby.launch, nil)
+	Social.start(Lobby.launch, nil, Profiles.raidWing)
 	print("[Emberkeep] Hearth server ready")
 end

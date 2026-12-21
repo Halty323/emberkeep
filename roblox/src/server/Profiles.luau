@@ -14,11 +14,13 @@ local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local Calendar = require(Shared.Calendar)
 local Config = require(Shared.Config)
 local Daily = require(Shared.Daily)
 local Leagues = require(Shared.Leagues)
 local Net = require(Shared.Net)
 local Progression = require(Shared.Progression)
+local Raids = require(Shared.Raids)
 local Tree = require(Shared.Tree)
 
 local Growth = require(script.Parent.Growth)
@@ -173,6 +175,20 @@ function Profiles.get(player: Player, timeout: number?): Progression.Profile?
 	end
 	local entry = entries[player]
 	return if entry then entry.data else nil
+end
+
+-- The wing of a raid these players start from: the first that anyone still
+-- needs this week. Yields while a profile loads.
+function Profiles.raidWing(players: { Player }, difficulty: string): number
+	local week = Calendar.raid(os.time()).week
+	local records = {}
+	for _, player in players do
+		local data = Profiles.get(player, 5)
+		if data then
+			table.insert(records, Raids.clean(data.raid, week))
+		end
+	end
+	return Raids.startWing(records, difficulty)
 end
 
 function Profiles.save(player: Player)
@@ -376,7 +392,7 @@ local function onMeta(player: Player, message: any)
 			publish(player, data)
 		end
 	elseif message.op == "board" then
-		local which = if message.which == "gauntlet" or message.which == "heat" then message.which else "daily"
+		local which = if message.which == "gauntlet" or message.which == "heat" or message.which == "raid" then message.which else "daily"
 		local own = Leagues.of((Progression.levelOf(data.xp))).id
 		local league = if type(message.league) == "string" and Leagues.byId[message.league] then message.league else own
 		local rows = Retention.board(which, league, now)

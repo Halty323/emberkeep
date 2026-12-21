@@ -13,6 +13,7 @@ local Cosmetics = require(Shared.Cosmetics)
 local Holidays = require(Shared.Holidays)
 local Net = require(Shared.Net)
 local Progression = require(Shared.Progression)
+local Raids = require(Shared.Raids)
 local Wardrobe = require(Shared.Wardrobe)
 
 local Satchel = {}
@@ -139,6 +140,10 @@ function Satchel.buy(player: Player, data: Progression.Profile, where: string, i
 	end
 	if data.owned[id] then
 		tell(player, "Already yours", `{c.name} is in your Satchel.`, SOFT)
+		return false
+	end
+	if not Raids.mayBuy(data.raid, c) then
+		tell(player, "Not earned yet", `{c.name} is for those who cleared {Raids.NAME} on {Raids.byId[c.raid :: string].name}.`, SOFT)
 		return false
 	end
 	local price = Wardrobe.priceNow(where, id, now)

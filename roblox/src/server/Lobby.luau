@@ -22,6 +22,7 @@ local Happenings = require(script.Parent.Happenings)
 local Hearth = require(script.Parent.Hearth)
 local Links = require(script.Parent.Links)
 local Profiles = require(script.Parent.Profiles)
+local RaidFinder = require(script.Parent.RaidFinder)
 local Retention = require(script.Parent.Retention)
 local Teleport = require(script.Parent.Teleport)
 
@@ -163,8 +164,10 @@ local function leavePads(player: Player)
 end
 
 -- Starts a climb for these players: a pad's, or a party's from anywhere in
--- the Hearth. Returns false if it could not start.
-function Lobby.launch(players: { Player }, mode: string, heat: number): boolean
+-- the Hearth. A raid starts from the wing its party still needs; `found`
+-- is the Raid Finder's group, whose other members come from other Hearths.
+-- Returns false if it could not start.
+function Lobby.launch(players: { Player }, mode: string, heat: number, found: RaidFinder.Found?): boolean
 	local runs = {}
 	for _, player in players do
 		leavePads(player)
@@ -177,9 +180,20 @@ function Lobby.launch(players: { Player }, mode: string, heat: number): boolean
 	end
 	local gentle = Climbs.gentle(runs, mode, heat)
 	local start = Calendar.launch(mode, os.time(), gentle)
+	local raid = Climbs.mode(mode).raid
+	local wing = if found then found.wing elseif raid then Profiles.raidWing(players, raid) else nil
 	local seed = start.seed or Random.new():NextInteger(1, 2147483646)
 	local ok = if onLaunch
-		then onLaunch(players, seed, { heat = heat, daily = mode == "daily", mode = mode, gentle = gentle, twists = start.twists })
+		then onLaunch(players, seed, {
+			heat = heat,
+			daily = mode == "daily",
+			mode = mode,
+			gentle = gentle,
+			twists = start.twists,
+			floor = wing,
+			server = if found then found.id else nil,
+			party = if found then found.members else nil,
+		})
 		else false
 	if not ok then
 		for _, player in players do

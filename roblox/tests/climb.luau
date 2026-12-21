@@ -1577,6 +1577,68 @@ end)
 for _, line in failures do
 	print(line)
 end
+test("Raiding again starts from the wing the party still needs", function()
+	local server, run = raidWith(2)
+	draft(server)
+	server.pass(1)
+	beat(server, run)
+	run.lastFloor = 1 -- the raid ends here tonight
+	takeStair(server, run)
+	equal(run.phase, "results")
+	local Profiles = server.server("Profiles")
+	equal(Profiles.raidWing(server.players, "normal"), 2, "the second wing is next")
+	equal(Profiles.raidWing(server.players, "heroic"), 1, "Heroic has not begun")
+	for _, p in table.clone(server.players) do
+		server.fire(p, "Choose", { kind = "results", key = "again" })
+	end
+	server.pass(1)
+	local now = server.director.current()
+	check(now and now ~= run, "a new raid")
+	equal(now.mode.id, "raid")
+	equal(now.floorNumber, 2, "from the second wing")
+	equal(now.raid.party, 2, "waiting for both")
+end)
+
+test("A raid is not raided again alone", function()
+	local server, run = raidWith(2, { published = true })
+	draft(server)
+	server.pass(1)
+	beat(server, run)
+	run.lastFloor = 1
+	takeStair(server, run)
+	server.fire(server.players[2], "Choose", { kind = "results", key = "lobby" })
+	server.fire(server.players[1], "Choose", { kind = "results", key = "again" })
+	server.pass(1)
+	equal(#server.teleports, 1, "only Bo has gone, and home")
+	check(server.told(server.players[1], "Not alone"), "Ann is told why")
+end)
+
+test("A raider's week, next goal and shop", function()
+	local server, run = raidWith(2)
+	local ann = server.players[1]
+	local data = profileOf(server, ann)
+	local Retention, Satchel = server.server("Retention"), server.server("Satchel")
+	data.marks = 100000
+	local wanted
+	for _, c in server.shared("Cosmetics").list do
+		wanted = if c.raid == "normal" then c else wanted
+	end
+	check(not Satchel.buy(ann, data, "valor", wanted.id, EPOCH), "a raid's keepsake is not sold before the raid is cleared")
+	equal(data.marks, 100000, "and nothing is paid")
+	draft(server)
+	server.pass(1)
+	beat(server, run)
+	local state = Retention.state(data, EPOCH)
+	check(state.raid.done["normal:1"], "the client sees the wing")
+	equal(next(Retention.state(data, EPOCH + 7 * 86400).raid.done), nil, "until next week")
+	data.raid.firsts.normal = true
+	check(Satchel.buy(ann, data, "valor", wanted.id, EPOCH), "sold once it is")
+	server.fire(ann, "Meta", { op = "board", which = "raid" })
+	server.pass(1)
+	local boards = server.got(ann, "Meta")
+	equal(boards[#boards].which, "raid", "the raid's own board")
+end)
+
 print(`{passed} passed, {#failures} failed`)
 if #failures > 0 then
 	process.exit(1)

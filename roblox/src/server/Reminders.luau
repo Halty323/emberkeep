@@ -1,11 +1,12 @@
 --!strict
 -- Roblox notifications for players who asked for them: tomorrow's daily
--- climb, or a streak about to end (Shared/Reminders chooses). One is
+-- climb, a streak about to end, or their guild's raid night
+-- (Shared/Reminders chooses). One is
 -- scheduled the first time a player is seen each day, for the next day, and
 -- called off if they come back before it is sent.
 --
 -- It does nothing until the owner has set it up (README, "Reminders"):
--- the two notification strings' ids in Shared/Config, a secret named
+-- the notification strings' ids in Shared/Config, a secret named
 -- NOTIFICATIONS_KEY, and Allow HTTP Requests. The API is Open Cloud's:
 -- https://create.roblox.com/docs/production/promotion/experience-notifications
 
@@ -30,6 +31,7 @@ export type Access = {
 }
 
 local access: Access
+local raidNight: ((Player) -> number?)? = nil
 local warned = false
 
 local function request(method: string, path: string, body: any?): any
@@ -94,7 +96,12 @@ function Reminders.arrived(player: Player)
 		-- One that was already sent cannot be called off, and need not be.
 		pcall(request, "POST", `/notifications/{old}:cancel`)
 	end
-	local plan = Plans.plan({ level = (player:GetAttribute("Level") :: number?) or 1, streak = data.streak }, os.time())
+	local raids = raidNight ~= nil and (Reminders.MESSAGES.raid or "") ~= ""
+	local plan = Plans.plan({
+		level = (player:GetAttribute("Level") :: number?) or 1,
+		streak = data.streak,
+		raidAt = if raids and raidNight then raidNight(player) else nil,
+	}, os.time())
 	if not plan then
 		return
 	end
@@ -111,8 +118,10 @@ function Reminders.arrived(player: Player)
 	end)
 end
 
-function Reminders.start(profiles: Access)
+-- `nightOf` says when a player's guild raids next; it may yield.
+function Reminders.start(profiles: Access, nightOf: ((Player) -> number?)?)
 	access = profiles
+	raidNight = nightOf
 	-- Clients offer the opt-in only when reminders really go out.
 	ReplicatedStorage:SetAttribute("Reminders", ready())
 end

@@ -2167,6 +2167,12 @@ test("Reminders: one a day, for tomorrow, and only when they mean something", fu
 	local late = Reminders.plan({ level = 8, streak = 5 }, utc(2027, 1, 20, 23, 40))
 	equal(late.at, utc(2027, 1, 21, 21), "with time left to come back")
 	equal(Reminders.plan({ level = 1, streak = 1 }, now), nil, "not before the daily climb opens")
+	local night = Reminders.plan({ level = 25, streak = 5, raidAt = now + 30 * 3600 }, now)
+	equal(night.kind, "raid", "the guild's raid night comes first")
+	equal(night.at, now + 29 * 3600, "an hour before it")
+	equal(Reminders.plan({ level = 25, streak = 5, raidAt = now + 5 * 86400 }, now).kind, "streak", "there is time for others till then")
+	equal(Reminders.plan({ level = 25, streak = 5, raidAt = now + 4000 }, now).kind, "streak", "they are here, and hear it in the game")
+	equal(Reminders.plan({ level = 9, streak = 5, raidAt = now + 30 * 3600 }, now).kind, "streak", "raids are closed to them")
 end)
 
 test("Old saves get this season's record and keep everything else", function()

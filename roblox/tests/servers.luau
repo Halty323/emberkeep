@@ -549,7 +549,7 @@ local function newWorld()
 	servers, reserved, stores, topics, friendships, saved, storesDown, readDelay = {}, {}, {}, {}, {}, {}, nil, 0
 	clock = 0
 	newWeb()
-	local world = { climbs = {}, profiles = {}, needs = {} }
+	local world = { climbs = {}, profiles = {}, needs = {}, nights = {} }
 	-- The guild halls of a server, over profiles every server shares.
 	local function halls(server)
 		local hall = server.module("GuildHall")
@@ -1098,6 +1098,35 @@ test("Two servers find the same group though no message gets through", function(
 	settle()
 	equal(#world.climbs, 1, "one raid")
 	equal(#world.climbs[1].players, 4, "for all four")
+	equal(next(stores.Emberkeep_raids.normal.rows), nil, "and nobody is left on the list to be matched twice")
+end)
+
+test("Looking again right after a raid finds a new group, not the old one", function()
+	local world = newWorld()
+	local hearth = world.hearth("h1")
+	local a, b = pair(hearth)
+	a:SetAttribute("Level", 25)
+	b:SetAttribute("Level", 25)
+	for i = 3, 4 do
+		seek(hearth, raider(hearth, i, `P{i}`))
+	end
+	seek(hearth, a)
+	equal(#world.climbs, 1, "off they go")
+	clock = 20
+	local first = world.climbs[1]
+	-- Their Hearth has closed, so they come home to another.
+	hearth.closed, hearth.loud, first.loud = true, false, false
+	hearth = world.hearth("h2")
+	world.public = hearth
+	first.module("Teleport").toLobby({ first.find(1), first.find(2) }, first.run.home)
+	settle()
+	settle()
+	a = hearth.find(1)
+	equal(sizeOf(a), 2, "Ash and Bryn are home, still a party")
+	seek(hearth, a)
+	settle()
+	equal(finderOf(a).difficulty, "normal", "and look for another group")
+	check(hearth.find(1), "from the Hearth")
 end)
 
 test("The longer they wait, the smaller the group that goes", function()
@@ -1420,6 +1449,59 @@ test("Invites: to someone in this Hearth, and to a friend in another", function(
 	equal(promptOf(dara, "guild:"), nil, "a member's invite goes nowhere")
 end)
 
+test("A raid night: set by an officer, told in time, and gathered in one Hearth", function()
+	local world = newWorld()
+	local h1, h2 = world.hearth("h1"), world.hearth("h2")
+	local ash = world.member(h1, 1, "Ash")
+	local id = founded(h1, ash)
+	local bryn, cole = world.member(h1, 2, "Bryn"), world.member(h2, 3, "Cole")
+	guildAsk(h1, ash, { op = "invite", id = 2 })
+	answer(h1, bryn, "guild:", true)
+	befriend(1, 3)
+	guildAsk(h1, ash, { op = "invite", id = 3 })
+	answer(h2, cole, "guild:", true)
+	local at = os.time() + 7200
+	guildAsk(h1, bryn, { op = "raid", at = at })
+	equal(record().raidAt, nil, "a member does not set it")
+	guildAsk(h1, ash, { op = "raid", at = "soon" })
+	equal(record().raidAt, nil, "nor nonsense")
+	guildAsk(h1, ash, { op = "raid", at = at })
+	equal(record().raidAt, at, "the leader does")
+	equal(guildSeen(bryn).raidAt, at, "and members see it")
+	h2.hall.refresh()
+	settle()
+	h1.hall.nights()
+	h2.hall.nights()
+	check(not told(cole, "Raid night within the hour"), "two hours is too early to say")
+	guildAsk(h1, ash, { op = "gather" })
+	equal(promptOf(cole, "gather:"), nil, "and to gather")
+	clock = 3700
+	h1.hall.nights()
+	h2.hall.nights()
+	check(told(bryn, "Raid night within the hour") and told(cole, "Raid night within the hour"), "an hour before")
+	local before = #cole.got
+	h2.hall.nights()
+	equal(#cole.got, before, "once")
+	clock = 7210
+	h2.hall.nights()
+	check(told(cole, "It is raid night"), "and when it begins")
+	guildAsk(h1, bryn, { op = "gather" })
+	equal(promptOf(cole, "gather:"), nil, "a member does not gather the guild")
+	guildAsk(h1, ash, { op = "gather" })
+	answer(h2, cole, "gather:", true)
+	settle()
+	check(h1.find(3), "Cole comes to Ash's Hearth")
+	clock = 7200 + 3700
+	h1.hall.refresh()
+	settle()
+	equal(guildSeen(ash).raidAt, nil, "the night is over")
+	guildAsk(h1, ash, { op = "raid", at = os.time() + clock + 86400 })
+	check(record().raidAt, "another is set")
+	guildAsk(h1, ash, { op = "raid" })
+	equal(record().raidAt, nil, "and called off")
+	equal(world.profiles[3].guild, id, "")
+end)
+
 test("Someone removed is out, wherever they are", function()
 	local world = newWorld()
 	local h1, h2 = world.hearth("h1"), world.hearth("h2")
@@ -1578,7 +1660,9 @@ local function events(world, job: string)
 	goal.FLUSH_SECONDS = 1000 -- the tests flush by hand
 	live.start()
 	goal.start(access)
-	reminders.start(access)
+	reminders.start(access, function(player)
+		return world.nights[player.UserId]
+	end)
 	server.live, server.goal, server.boards, server.reminders, server.access = live, goal, boards, reminders, access
 	server.calendar = server.shared("Calendar")
 	settle()
@@ -1991,6 +2075,17 @@ test("A reminder for tomorrow: only for those who asked, and gone if they come b
 	equal(web.waiting.n1, nil, "and the old one is called off")
 	equal(web.waiting.n2.body.payload.messageId, "id-streak", "")
 	equal(web.waiting.n2.body.payload.parameters.days.stringValue, "4", "")
+	-- A raid night comes before both, once its words are set up.
+	ash:SetAttribute("Level", 25)
+	clock = 2 * 86400 - 60
+	world.nights[1] = os.time() + clock + 86400
+	r.arrived(ash)
+	equal(web.waiting.n3.body.payload.messageId, "id-streak", "not without them")
+	r.MESSAGES.raid = "id-raid"
+	clock = 3 * 86400 - 60
+	world.nights[1] = os.time() + clock + 86400
+	r.arrived(ash)
+	equal(web.waiting.n4.body.payload.messageId, "id-raid", "")
 end)
 
 print(`{passed} passed, {failedTests} failed`)
