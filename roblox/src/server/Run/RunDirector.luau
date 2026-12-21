@@ -13,6 +13,8 @@ local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Callouts = require(Shared.Callouts)
+local Climbs = require(Shared.Climbs)
 local Config = require(Shared.Config)
 local FloorGen = require(Shared.FloorGen)
 local Floors = require(Shared.Floors)
@@ -22,6 +24,7 @@ local Progression = require(Shared.Progression)
 local Relics = require(Shared.Relics)
 local Heat = require(Shared.Heat)
 local Rng = require(Shared.Rng)
+local Tree = require(Shared.Tree)
 
 local Profiles = require(script.Parent.Parent.Profiles)
 local Growth = require(script.Parent.Parent.Growth)
@@ -118,8 +121,10 @@ function RunDirector.hurtClimber(run, climber, amount: number, source: string)
 			if #run.climbersList > 1 then "Stand beside them to rekindle their light." else "",
 			Color3.fromHex("e0a18b")
 		)
+		c.summary.downs = (c.summary.downs or 0) + 1
+		Powers.onAllyDowned(run, c)
 	end, function(c)
-		return Altar.catchFall(run, c)
+		return Altar.catchFall(run, c) or Powers.catchFall(run, c)
 	end)
 	if not landed and climber.shieldLeft < shieldBefore then
 		Powers.onBlocked(run, climber)
@@ -137,8 +142,11 @@ function RunDirector.hurtClimber(run, climber, amount: number, source: string)
 	end
 end
 
-function RunDirector.giveRelic(_run, climber, id: string)
+function RunDirector.giveRelic(run, climber, id: string)
 	Party.giveRelic(climber, id)
+	if (Relics.byId[id] and Relics.byId[id].effects.compass or 0) > 0 then
+		RunDirector.sendMap(run, climber.player) -- the compass shows the secrets
+	end
 	local profile = Profiles.get(climber.player, 0)
 	if profile and not profile.discovered[id] and not table.find(climber.summary.newDiscoveries, id) then
 		table.insert(climber.summary.newDiscoveries, id)
@@ -184,6 +192,7 @@ local function offerBooks(run, climber)
 		if active == run and run.climbers[climber.player] and not climber.book then
 			Party.setBook(climber, Forge.starters(run.seed)[1])
 			offerEvent:FireClient(climber.player, { kind = "close" })
+			RunDirector.saveClimb(run)
 		end
 	end)
 end
@@ -212,7 +221,7 @@ local function sendMap(run, player: Player)
 	local portals = {}
 	-- The Cartographer (Hearthwood) sees where secret rooms hide.
 	local climber = run.climbers[player]
-	local hints = climber ~= nil and climber.tree ~= nil and climber.tree.flags.cartographer == true
+	local hints = climber ~= nil and ((climber.tree ~= nil and climber.tree.flags.cartographer == true) or (climber.stats.compass or 0) > 0)
 	for id, portal in plan.portals do
 		local seam = run.world.seams[id]
 		table.insert(portals, {
@@ -245,6 +254,9 @@ end
 -- "Waking Cellar", then "Waking Cellar · Floor 2" once the climb goes deeper.
 local function floorTitle(run): string
 	local name = run.world.floor.name
+	if run.mode.id == "quick" then
+		return `{name} · Quick Climb {run.floorNumber}/{run.lastFloor}`
+	end
 	return if run.floorNumber > 1 then `{name} · Floor {run.floorNumber}` else name
 end
 
@@ -268,6 +280,141 @@ end
 
 -- A climber's Ember Tree joins their stats once their profile is in, and
 -- its starting kit is handed over once per climb.
+-- Resuming ------------------------------------------------------------------
+
+-- The numbers of a climber's summary a save keeps.
+local SUMMARY_NUMBERS = {
+	"kills",
+	"reactions",
+	"crossReactions",
+	"relights",
+	"chests",
+	"secrets",
+	"itemsUsed",
+	"props",
+	"bargains",
+	"trialsWon",
+	"bestHit",
+	"bestChain",
+	"downs",
+}
+
+-- Whether this climb saves for picking up later: a solo climb, in a mode
+-- that allows it, once its climber holds a book.
+local function savable(run): boolean
+	return run.mode.resumable and #run.climbersList == 1 and (run.maxParty or 1) == 1 and run.phase == "play"
+end
+
+-- Saves a solo climb at the start of its floor (Shared/Climbs).
+function RunDirector.saveClimb(run)
+	if not savable(run) then
+		return
+	end
+	local climber = run.climbersList[1]
+	local book = climber.book
+	if not book then
+		return
+	end
+	local bookIndex = 1
+	for i, b in Forge.starters(run.seed) do
+		if b.id == book.id then
+			bookIndex = i
+		end
+	end
+	local summary = {}
+	for _, key in SUMMARY_NUMBERS do
+		summary[key] = (climber.summary :: any)[key] or 0
+	end
+	local curses = {}
+	for _, c in (climber :: any).curses or {} do
+		table.insert(curses, { id = c.id, amount = c.amount })
+	end
+	local floor = run.floorNumber
+	local record: Climbs.Resume = {
+		seed = run.seed,
+		mode = run.mode.id,
+		heat = run.heat,
+		floor = floor,
+		at = os.time(),
+		retried = if run.retriedFloor == floor then floor else 0,
+		gentle = run.gentle == true,
+		seconds = math.floor(os.clock() - run.startedAt),
+		book = bookIndex,
+		relics = table.clone(climber.relics),
+		hp = climber.hp,
+		coins = climber.coins,
+		keys = climber.keys,
+		bombs = climber.bombs,
+		wards = climber.wards,
+		active = climber.active or "",
+		curses = curses,
+		summary = summary,
+		discoveries = table.clone(climber.summary.newDiscoveries),
+		roomsCleared = run.roomsCleared,
+		bossesKilled = run.bossesKilled or 0,
+		floorIds = table.clone(run.floorIds or {}),
+		floorRooms = table.clone(run.floorRooms or {}),
+		bossesBeaten = table.clone(run.bossesBeaten or {}),
+	}
+	Profiles.update(climber.player, function(data)
+		data.resume = record
+	end)
+end
+
+-- Puts a saved climb's state back on its climber. Returns false if the
+-- save does not match this climb.
+local function restore(run, climber, data): boolean
+	local saved = data.resume
+	if not saved or saved.seed ~= run.seed or saved.floor ~= run.floorNumber or saved.mode ~= run.mode.id then
+		return false
+	end
+	if not Climbs.canResume(saved, os.time()) then
+		return false
+	end
+	local book = Forge.starters(run.seed)[saved.book]
+	if not book then
+		return false
+	end
+	-- This floor is now picked up: a second drop on it ends the climb.
+	saved.retried = saved.floor
+	run.retriedFloor = saved.floor
+	Profiles.update(climber.player, function() end)
+	climber.book = book
+	climber.relics = table.clone(saved.relics)
+	local c = climber :: any
+	c.curses = table.clone(saved.curses)
+	climber.coins = saved.coins
+	climber.keys = saved.keys
+	climber.bombs = saved.bombs
+	climber.wards = saved.wards
+	climber.active = if saved.active ~= "" then saved.active else nil
+	climber.kitGiven = true -- the kit came with the first floor
+	Party.rebuild(climber)
+	climber.hp = math.clamp(saved.hp, 1, climber.stats.max_hp)
+	for key, value in saved.summary do
+		c.summary[key] = value
+	end
+	climber.summary.newDiscoveries = table.clone(saved.discoveries)
+	run.roomsCleared = saved.roomsCleared
+	run.bossesKilled = saved.bossesKilled
+	run.bossKilled = saved.bossesKilled > 0
+	run.floorIds = table.clone(saved.floorIds)
+	if not table.find(run.floorIds, run.world.plan.floorId) then
+		table.insert(run.floorIds, run.world.plan.floorId)
+	end
+	run.floorRooms = table.clone(saved.floorRooms)
+	run.bossesBeaten = table.clone(saved.bossesBeaten)
+	run.startedAt = os.clock() - saved.seconds
+	offerEvent:FireClient(climber.player, { kind = "close" })
+	notify:FireClient(climber.player, {
+		title = "Picked up where you left off",
+		line = `{book.name} and {#climber.relics} relic{if #climber.relics == 1 then "" else "s"}, as this floor began. If the game drops on this floor again, the climb ends here.`,
+		color = Color3.fromHex("f1cc8a"),
+		kind = "banner",
+	})
+	return true
+end
+
 local function loadTree(run, climber)
 	task.spawn(function()
 		local data = Profiles.get(climber.player, 20)
@@ -276,6 +423,12 @@ local function loadTree(run, climber)
 		end
 		climber.treeSet = Growth.forClimb(data)
 		Party.rebuild(climber)
+		if run.resume then
+			run.resume = false
+			if not restore(run, climber, data) then
+				offerBooks(run, climber)
+			end
+		end
 		local kit = climber.tree and climber.tree.kit or {}
 		if not climber.kitGiven and next(kit) then
 			climber.kitGiven = true
@@ -329,7 +482,9 @@ function RunDirector.addClimber(run, player: Player)
 	-- Heat 5: the climb starts a half-heart short.
 	climber.hp = math.max(1, climber.hp - run.heatRules.startHearts)
 	Party.publish(climber)
-	offerBooks(run, climber)
+	if not run.resume then
+		offerBooks(run, climber)
+	end
 	notify:FireClient(
 		player,
 		{ title = floorTitle(run), line = run.world.floor.epigraph, color = Color3.fromHex("ffd9a0"), kind = "floor" }
@@ -341,6 +496,24 @@ function RunDirector.addClimber(run, player: Player)
 				title = `Heat {run.heat} · {Heat.LEVELS[run.heat].name}`,
 				line = `Every rule up to heat {run.heat} holds. The climb pays {math.floor((Heat.rewardScale(run.heat) - 1) * 100 + 0.5)}% more.`,
 				color = Heat.COLOR,
+				kind = "banner",
+			})
+		end)
+	elseif run.gentle and run.floorNumber == 1 then
+		task.delay(7, function()
+			notify:FireClient(player, {
+				title = "A gentle start",
+				line = "Your first climbs have fewer foes in each room. Learn the tower at your own pace.",
+				color = Color3.fromHex("b7ddc0"),
+				kind = "banner",
+			})
+		end)
+	elseif run.mode.id == "quick" and run.floorNumber == 1 then
+		task.delay(7, function()
+			notify:FireClient(player, {
+				title = "Quick Climb",
+				line = "Two floors. Beat the second floor's keeper and climb to the light.",
+				color = run.mode.color,
 				kind = "banner",
 			})
 		end)
@@ -409,6 +582,7 @@ local function beginFight(run, room, trigger)
 			end
 		end
 		Party.newRoom(climber)
+		Powers.onFightBegan(run, climber)
 	end
 	if room.plan.type == "boss" then
 		local boss = run.world.floor.boss
@@ -438,7 +612,7 @@ local function buildStair(run, room)
 	light.Brightness = 3
 	light.Parent = column
 	local prompt = Instance.new("ProximityPrompt")
-	prompt.ActionText = if run.floorNumber < Floors.FLOORS then "Climb the stair" else "Climb to the light"
+	prompt.ActionText = if run.floorNumber < run.lastFloor then "Climb the stair" else "Climb to the light"
 	prompt.ObjectText = "The way up"
 	prompt.HoldDuration = 0.6
 	prompt.MaxActivationDistance = 12
@@ -458,7 +632,7 @@ local function buildStair(run, room)
 		run.phase = "ending"
 		RunDirector.announce(run, "The way up", `{player.DisplayName} climbs toward the light`, Color3.fromHex("ffd27a"))
 		task.delay(2.5, function()
-			if run.floorNumber < Floors.FLOORS then
+			if run.floorNumber < run.lastFloor then
 				RunDirector.nextFloor(run)
 			else
 				RunDirector.finish(run, true)
@@ -496,13 +670,15 @@ local function clearRoom(run, room)
 	end
 end
 
-function RunDirector.bossDefeated(run, _foe)
+function RunDirector.bossDefeated(run, foe)
 	run.bossKilled = true
 	run.bossesKilled = (run.bossesKilled or 0) + 1
 	run.bossesBeaten = run.bossesBeaten or {}
 	table.insert(run.bossesBeaten, run.world.floor.id)
 	local boss = run.world.floor.boss
 	RunDirector.announce(run, `{boss.name} falls`, boss.defeated or "The way up opens.", Color3.fromHex("ffd27a"))
+	-- A shared moment: everyone's screen holds its breath for a beat.
+	Spells.fx(run, { t = "beat", p = if foe then foe.position else run.world.startPosition, c = Color3.fromHex("ffd27a") })
 end
 
 -- A rest room's fire: each climber may sit by it once, for a heart.
@@ -721,6 +897,7 @@ function RunDirector.nextFloor(run)
 		)
 		announceTwist(run, climber.player)
 	end
+	RunDirector.saveClimb(run)
 end
 
 -- Results ---------------------------------------------------------------
@@ -761,6 +938,41 @@ local function watchQuests(run)
 	end)
 end
 
+-- A climber's build, for the results recap and the party card.
+local function buildOf(climber)
+	local counts = {}
+	for id in climber.treeSet or {} do
+		local node = Tree.byId[id]
+		if node and node.root ~= "hearth" and node.root ~= "kin" then
+			counts[node.root] = (counts[node.root] or 0) + 1
+		end
+	end
+	local roots = {}
+	for root, n in counts do
+		table.insert(roots, { root = root, n = n })
+	end
+	table.sort(roots, function(a, b)
+		return if a.n ~= b.n then a.n > b.n else a.root < b.root
+	end)
+	local names = {}
+	for i = 1, math.min(2, #roots) do
+		local info = Tree.INFO[roots[i].root]
+		table.insert(names, if info then info.name else roots[i].root)
+	end
+	local book = climber.book
+	return {
+		name = climber.player.DisplayName,
+		userId = climber.player.UserId,
+		book = if book then book.name else "No book",
+		element = if book then book.element else "",
+		color = if book then book.color else Color3.fromHex("c4bda7"),
+		relics = table.clone(climber.relics),
+		roots = names,
+		kills = climber.summary.kills,
+		bestHit = climber.summary.bestHit or 0,
+	}
+end
+
 function RunDirector.finish(run, won: boolean)
 	if run.phase == "results" or active ~= run then
 		return
@@ -772,6 +984,15 @@ function RunDirector.finish(run, won: boolean)
 	Spells.clearAll(run)
 	Foes.clearAll(run)
 	local seconds = os.clock() - run.startedAt
+	-- A Quick Climb finished is not a win: heat, Oaths and win quests need
+	-- the whole tower.
+	local counted = won and run.mode.countsAsWin
+	local party = {}
+	for _, climber in run.climbersList do
+		if climber.player.Parent then
+			table.insert(party, buildOf(climber))
+		end
+	end
 	for _, climber in table.clone(run.climbersList) do
 		local player = climber.player
 		if not player.Parent then
@@ -789,6 +1010,7 @@ function RunDirector.finish(run, won: boolean)
 			newDiscoveries = #climber.summary.newDiscoveries,
 			seconds = seconds,
 			heat = run.heat,
+			mode = run.mode.id,
 		}
 		local c = climber.summary
 		local combos = {}
@@ -799,7 +1021,7 @@ function RunDirector.finish(run, won: boolean)
 			table.insert(combos, `e:{climber.book.element}`)
 		end
 		local climb: Retention.Climb = {
-			won = won,
+			won = counted,
 			bossKilled = run.bossKilled,
 			floorsCleared = summary.floorsCleared,
 			roomsCleared = run.roomsCleared,
@@ -821,10 +1043,12 @@ function RunDirector.finish(run, won: boolean)
 		local reward = Progression.reward(summary)
 		task.spawn(function()
 			local extraLines = {}
+			local goal = nil
 			local before, after = Profiles.grant(player, reward, function(profile)
+				profile.resume = nil -- the climb is over: nothing to pick up
 				profile.runs += 1
 				profile.kills += summary.kills
-				if won then
+				if counted then
 					profile.wins += 1
 					if not profile.bestWinSeconds or seconds < profile.bestWinSeconds then
 						profile.bestWinSeconds = math.floor(seconds)
@@ -839,6 +1063,10 @@ function RunDirector.finish(run, won: boolean)
 				end
 				extraLines = Retention.afterClimb(player, profile, climb, os.time())
 			end)
+			local data = Profiles.get(player, 0)
+			if data then
+				goal = Retention.goal(data, os.time())
+			end
 			local unlocks = table.clone(extraLines)
 			for level = before + 1, after do
 				for _, line in Progression.unlocksAt(level) do
@@ -865,6 +1093,21 @@ function RunDirector.finish(run, won: boolean)
 				discoveries = discoveries,
 				floor = run.world.floor.name,
 				autoReturn = Config.RESULTS_SECONDS,
+				mode = run.mode.id,
+				modeName = run.mode.name,
+				floorNumber = run.floorNumber,
+				lastFloor = run.lastFloor,
+				recap = {
+					bestHit = c.bestHit or 0,
+					bestChain = c.bestChain or 0,
+					kills = c.kills,
+					reactions = c.reactions,
+					downs = c.downs or 0,
+					rooms = run.roomsCleared,
+				},
+				build = buildOf(climber),
+				party = party,
+				goal = goal,
 			})
 		end)
 	end
@@ -898,7 +1141,7 @@ function RunDirector.destroy(run)
 		run.residue:destroy()
 		run.residue = nil
 	end
-	for _, name in { "Active", "FloorName", "FloorNumber", "Twist", "Seed", "Phase", "BossName", "BossHP", "BossMaxHP", "Wind" } do
+	for _, name in { "Active", "FloorName", "FloorNumber", "Twist", "Seed", "Phase", "BossName", "BossHP", "BossMaxHP", "Wind", "Mode" } do
 		runState:SetAttribute(name, nil)
 	end
 end
@@ -929,11 +1172,24 @@ function RunDirector.leave(run, player: Player, action: string)
 			table.insert(party, climber.player)
 		end
 		local seed = Random.new():NextInteger(1, 2147483646)
+		-- Again means the same kind of climb: the daily tower only once a day
+		-- counts, so a daily climb goes again as a whole climb.
+		local again = if run.mode.id == "daily" then "climb" else run.mode.id
+		local runs = {}
+		for _, p in party do
+			table.insert(runs, (p:GetAttribute("Runs") :: number?) or 0)
+		end
+		local opts = { heat = run.heat, daily = false, mode = again, gentle = Climbs.gentle(runs, again, run.heat) }
 		if run.studio then
 			RunDirector.destroy(run)
-			RunDirector.start(party, seed, { studio = true, heat = run.heat })
+			RunDirector.start(party, seed, {
+				studio = true,
+				heat = opts.heat,
+				mode = opts.mode,
+				gentle = opts.gentle,
+			})
 		else
-			Teleport.toNewRun(party, seed, run.heat, false)
+			Teleport.toNewRun(party, seed, opts)
 		end
 		return
 	end
@@ -971,10 +1227,18 @@ function RunDirector.start(players: { Player }, seed: number, opts)
 	if active then
 		RunDirector.destroy(active)
 	end
-	local heat = if opts and opts.daily then 0 else math.clamp(math.floor(opts and opts.heat or 0), 0, Heat.MAX)
+	local mode = Climbs.mode(if opts and opts.daily then "daily" else opts and opts.mode)
+	local heat = if not mode.heat then 0 else math.clamp(math.floor(opts and opts.heat or 0), 0, Heat.MAX)
 	local rules = Heat.rules(heat)
+	-- A saved climb picks up on the floor it was saved at.
+	local resume = opts ~= nil and opts.resume == true and mode.resumable
+	local firstFloor = if resume then math.clamp(math.floor(opts.floor or 1), 1, mode.floors) else 1
 	local run = {
 		seed = seed,
+		mode = mode,
+		lastFloor = mode.floors,
+		gentle = opts ~= nil and opts.gentle == true,
+		resume = resume,
 		heat = heat,
 		heatRules = rules,
 		heatHealth = rules.health,
@@ -984,8 +1248,8 @@ function RunDirector.start(players: { Player }, seed: number, opts)
 		heatPrices = rules.prices,
 		heatCrowd = rules.encounter,
 		heatShots = rules.shotSpeed,
-		daily = opts and opts.daily or false,
-		floorNumber = 1,
+		daily = mode.id == "daily",
+		floorNumber = firstFloor,
 		studio = opts and opts.studio or false,
 		rng = Rng.derive("run", seed),
 		climbers = {},
@@ -1026,6 +1290,7 @@ function RunDirector.start(players: { Player }, seed: number, opts)
 	buildFloor(run)
 	runState:SetAttribute("Active", true)
 	runState:SetAttribute("Phase", "play")
+	runState:SetAttribute("Mode", mode.id)
 	for _, player in players do
 		if player.Parent then
 			RunDirector.addClimber(run, player)
@@ -1131,6 +1396,7 @@ function RunDirector.bindRemotes(onReturn: ((Player) -> ())?)
 			local book = books[math.floor(index)]
 			if book then
 				Party.setBook(climber, book)
+				RunDirector.saveClimb(run)
 			end
 		elseif kind == "bargain" and type(key) == "string" and type(index) == "number" and type(payload.price) == "string" then
 			Altar.seal(run, climber, key, math.floor(index), payload.price)
@@ -1140,7 +1406,53 @@ function RunDirector.bindRemotes(onReturn: ((Player) -> ())?)
 			RunDirector.leave(run, player, key)
 		end
 	end)
+	-- Pings and quick chat, relayed to everyone in the climb.
+	local calloutEvent = Net.event("Callout")
+	local recent: { [Player]: { number } } = {}
+	calloutEvent.OnServerEvent:Connect(function(player, message)
+		local run = active
+		local climber = run and run.climbers[player]
+		if not climber or type(message) ~= "table" then
+			return
+		end
+		local out
+		if message.op == "ping" then
+			local at, kind = message.at, message.kind
+			if typeof(at) ~= "Vector3" or at.Magnitude ~= at.Magnitude or not Callouts.PINGS[kind] then
+				return
+			end
+			local root = Party.root(climber)
+			if not root or (at - root.Position).Magnitude > 600 then
+				return
+			end
+			local target = message.target
+			if typeof(target) ~= "Instance" or not target:IsDescendantOf(run.world.folder) then
+				target = nil
+			end
+			out = { op = "ping", at = at, kind = kind, target = target }
+		elseif message.op == "say" then
+			local index = message.index
+			if type(index) ~= "number" or not Callouts.PHRASES[index] then
+				return
+			end
+			out = { op = "say", index = index }
+		else
+			return
+		end
+		recent[player] = recent[player] or {}
+		if not Callouts.allow(recent[player], os.clock()) then
+			return
+		end
+		out.from = player.UserId
+		out.name = player.DisplayName
+		for _, c in run.climbersList do
+			if c.player.Parent then
+				calloutEvent:FireClient(c.player, out)
+			end
+		end
+	end)
 	Players.PlayerRemoving:Connect(function(player)
+		recent[player] = nil
 		if active then
 			RunDirector.removeClimber(active, player)
 		end
@@ -1153,7 +1465,15 @@ function RunDirector.serveReserved()
 		if not active then
 			local ticket = Teleport.ticketOf(player)
 			local seed = if ticket then ticket.seed else Random.new():NextInteger(1, 2147483646)
-			RunDirector.start({}, seed, { studio = false, heat = ticket and ticket.heat or 0, daily = ticket and ticket.daily or false })
+			RunDirector.start({}, seed, {
+				studio = false,
+				heat = ticket and ticket.heat or 0,
+				daily = ticket and ticket.daily or false,
+				mode = ticket and ticket.mode or "climb",
+				gentle = ticket ~= nil and ticket.gentle,
+				resume = ticket ~= nil and ticket.resume,
+				floor = ticket and ticket.floor or 1,
+			})
 		end
 		local run = active
 		if run.phase == "results" then

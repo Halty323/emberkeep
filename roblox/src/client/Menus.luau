@@ -4,10 +4,13 @@
 -- the results screen at the end.
 
 local Players = game:GetService("Players")
+local StarterGui = game:GetService("StarterGui")
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Format = require(Shared.Format)
+local Goals = require(Shared.Goals)
 local Net = require(Shared.Net)
+local Relics = require(Shared.Relics)
 
 local Sounds = require(script.Parent.Sounds)
 local Ui = require(script.Parent.Ui)
@@ -43,16 +46,10 @@ local function overlay(title: string): (Frame, Frame)
 		BackgroundTransparency = 0.05,
 	})
 	local limit = Instance.new("UISizeConstraint")
-	limit.MaxSize = Vector2.new(math.huge, 620)
+	limit.MaxSize = Vector2.new(math.huge, 640)
 	limit.Parent = panel
-	local scale = Instance.new("UIScale")
-	scale.Parent = panel
-	local function fit()
-		local view = workspace.CurrentCamera.ViewportSize
-		scale.Scale = math.min(1, view.X / 920, view.Y / 640)
-	end
-	fit()
-	workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(fit)
+	-- Scaled to fit the screen, never below the size a thumb can still tap.
+	Ui.fitTo(panel, 920, 660, 0.55)
 	Ui.corner(panel, 16)
 	Ui.stroke(panel, Ui.colors.warm, 2)
 	Ui.padding(panel, 18)
@@ -184,8 +181,132 @@ function Menus.offer(message)
 	end
 end
 
+-- A small heading in the results' columns.
+local function columnHead(parent: Instance, text: string, order: number)
+	local t = Ui.text(parent, string.upper(text), 14, Ui.colors.muted, { LayoutOrder = order })
+	t.Font = Ui.font
+	return t
+end
+
+-- One "label ... value" line in a column.
+local function statRow(parent: Instance, label: string, value: string, order: number, color: Color3?)
+	local row = Ui.frame(parent, { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 22), LayoutOrder = order })
+	local l = Ui.text(row, label, 17, Ui.colors.text, { Size = UDim2.new(0.68, 0, 1, 0) })
+	l.Font = Ui.bodyFont
+	Ui.text(
+		row,
+		value,
+		17,
+		color or Ui.colors.gold,
+		{ Size = UDim2.new(0.32, 0, 1, 0), Position = UDim2.fromScale(0.68, 0), TextXAlignment = Enum.TextXAlignment.Right }
+	)
+	return row
+end
+
+local function column(parent: Instance, order: number): Frame
+	local col = Ui.frame(parent, {
+		Size = UDim2.fromOffset(410, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		BackgroundColor3 = Ui.colors.shadow,
+		BackgroundTransparency = 0.35,
+		LayoutOrder = order,
+	})
+	Ui.corner(col, 8)
+	Ui.padding(col, 12)
+	Ui.list(col, Enum.FillDirection.Vertical, 4)
+	return col
+end
+
+local function wrapped(parent: Instance, text: string, size: number, color: Color3, order: number): TextLabel
+	local t = Ui.text(parent, text, size, color, {
+		TextWrapped = true,
+		AutomaticSize = Enum.AutomaticSize.Y,
+		Size = UDim2.new(1, 0, 0, size + 4),
+		LayoutOrder = order,
+		RichText = true,
+	})
+	t.Font = Ui.bodyFont
+	return t
+end
+
+-- "Warm Wax, Quick Wick and 4 more".
+local function relicNames(ids: { string }, most: number): string
+	local names = {}
+	for i, id in ids do
+		if i > most then
+			break
+		end
+		local relic = Relics.byId[id]
+		table.insert(names, if relic then relic.name else id)
+	end
+	if #ids == 0 then
+		return "No relics"
+	end
+	local text = table.concat(names, ", ")
+	if #ids > most then
+		text ..= ` and {#ids - most} more`
+	end
+	return text
+end
+
+-- A teammate's card on the party row: their build, and Add Friend when
+-- you are not friends yet.
+local function partyCard(parent: Instance, member, order: number)
+	local slab = Ui.frame(parent, {
+		Size = UDim2.fromOffset(200, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		BackgroundColor3 = Ui.colors.shadow,
+		BackgroundTransparency = 0.3,
+		LayoutOrder = order,
+	})
+	Ui.corner(slab, 8)
+	Ui.stroke(slab, member.color, 1.5)
+	Ui.padding(slab, 8)
+	Ui.list(slab, Enum.FillDirection.Vertical, 2)
+	Ui.text(slab, member.name, 17, Ui.colors.text, { LayoutOrder = 1, TextTruncate = Enum.TextTruncate.AtEnd })
+	local book = Ui.text(slab, member.book, 14, member.color, { LayoutOrder = 2, TextTruncate = Enum.TextTruncate.AtEnd })
+	book.Font = Ui.bodyFont
+	local roots = if #member.roots > 0 then `{table.concat(member.roots, " · ")} Roots` else "No Roots yet"
+	local line = Ui.text(slab, `{#member.relics} relics · {member.kills} foes · {roots}`, 13, Ui.colors.muted, {
+		LayoutOrder = 3,
+		TextWrapped = true,
+		AutomaticSize = Enum.AutomaticSize.Y,
+		Size = UDim2.new(1, 0, 0, 16),
+	})
+	line.Font = Ui.bodyFont
+	if member.userId == player.UserId then
+		return
+	end
+	local other = Players:GetPlayerByUserId(member.userId)
+	if not other then
+		return
+	end
+	local add = Ui.button(slab, "Add Friend", Color3.fromHex("3a4a3a"), { Size = UDim2.new(1, 0, 0, 28), LayoutOrder = 4, Visible = false })
+	add.TextSize = 15
+	add.Activated:Connect(function()
+		Sounds.play("click", 0.5, 1)
+		pcall(function()
+			StarterGui:SetCore("PromptSendFriendRequest", other)
+		end)
+		add.Text = "Request sent"
+		add.Active = false
+	end)
+	task.spawn(function()
+		local ok, friends = pcall(function()
+			return player:IsFriendsWith(member.userId)
+		end)
+		if ok and not friends and add.Parent then
+			add.Visible = true
+		end
+	end)
+end
+
 function Menus.results(message)
-	local title = if message.won then "You reached the light" else "Your light went out"
+	local quick = message.mode == "quick"
+	local title = if message.won and quick
+		then "Quick Climb complete"
+		elseif message.won then "You reached the light"
+		else "Your light went out"
 	local _, panel = overlay(title)
 	if message.won then
 		Sounds.play("victory", 0.6, 1)
@@ -193,65 +314,112 @@ function Menus.results(message)
 	local minutes = math.floor(message.seconds / 60)
 	local seconds = message.seconds % 60
 	local sub = `{message.floor} · {minutes}:{string.format("%02d", seconds)}`
+	if message.lastFloor then
+		sub ..= ` · floor {message.floorNumber} of {message.lastFloor}`
+	end
 	if not message.won and message.cause then
 		sub ..= ` · felled by {message.cause}`
 	end
 	local subtitle = Ui.text(panel, sub, 18, Ui.colors.muted, { TextXAlignment = Enum.TextXAlignment.Center, LayoutOrder = 2 })
 	subtitle.Font = Ui.bodyFont
-	local list = Ui.frame(
-		panel,
-		{ BackgroundTransparency = 1, Size = UDim2.fromOffset(460, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 3 }
-	)
-	Ui.list(list, Enum.FillDirection.Vertical, 4)
+
+	local body = Instance.new("ScrollingFrame")
+	body.BackgroundTransparency = 1
+	body.BorderSizePixel = 0
+	body.Size = UDim2.new(1, 0, 0, 400)
+	body.CanvasSize = UDim2.new()
+	body.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	body.ScrollBarThickness = 6
+	body.ScrollBarImageColor3 = Ui.colors.panelEdge
+	body.LayoutOrder = 3
+	body.Parent = panel
+	Ui.list(body, Enum.FillDirection.Vertical, 10, Enum.HorizontalAlignment.Center)
+
+	local columns = Ui.frame(body, { BackgroundTransparency = 1, Size = UDim2.new(1, -8, 0, 0), AutomaticSize = Enum.AutomaticSize.Y })
+	columns.LayoutOrder = 1
+	local columnsLayout = Ui.list(columns, Enum.FillDirection.Horizontal, 12, Enum.HorizontalAlignment.Center)
+	columnsLayout.VerticalAlignment = Enum.VerticalAlignment.Top
+
+	-- What it paid.
+	local rewards = column(columns, 1)
+	columnHead(rewards, "Rewards", 1)
 	for i, line in message.lines do
-		local row = Ui.frame(list, { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 22), LayoutOrder = i })
-		local label = Ui.text(row, line.label, 18, Ui.colors.text, { Size = UDim2.new(0.75, 0, 1, 0) })
-		label.Font = Ui.bodyFont
-		Ui.text(
-			row,
-			`+{line.xp} XP`,
-			18,
-			Ui.colors.gold,
-			{ Size = UDim2.new(0.25, 0, 1, 0), Position = UDim2.fromScale(0.75, 0), TextXAlignment = Enum.TextXAlignment.Right }
-		)
+		statRow(rewards, line.label, `+{line.xp} XP`, 1 + i)
 	end
-	Ui.text(
-		panel,
-		`+{message.xp} XP   ·   +{message.embers} Embers`,
-		26,
-		Ui.colors.gold,
-		{ TextXAlignment = Enum.TextXAlignment.Center, LayoutOrder = 4 }
-	)
+	local total = Ui.text(rewards, `+{message.xp} XP · +{message.embers} Embers`, 22, Ui.colors.gold, { LayoutOrder = 100 })
+	total.Font = Ui.headFont
 	if message.levelAfter > message.levelBefore then
-		Ui.text(
-			panel,
-			`Level up! You are level {message.levelAfter}`,
-			24,
-			Color3.fromHex("ffe27a"),
-			{ TextXAlignment = Enum.TextXAlignment.Center, LayoutOrder = 5 }
-		)
+		Ui.text(rewards, `Level up! You are level {message.levelAfter}`, 19, Color3.fromHex("ffe27a"), { LayoutOrder = 101 })
 	end
 	local extras = {}
 	for _, line in message.unlocks do
 		table.insert(extras, line)
 	end
 	if #message.discoveries > 0 then
-		table.insert(extras, `New in your index: {table.concat(message.discoveries, ", ")}`)
+		table.insert(extras, `New in your journal: {table.concat(message.discoveries, ", ")}`)
 	end
 	if #extras > 0 then
-		local text = Ui.text(panel, table.concat(extras, "\n"), 16, Ui.colors.text, {
-			TextXAlignment = Enum.TextXAlignment.Center,
-			TextWrapped = true,
-			AutomaticSize = Enum.AutomaticSize.Y,
-			Size = UDim2.fromOffset(600, 20),
-			LayoutOrder = 6,
-		})
-		text.Font = Ui.bodyFont
+		wrapped(rewards, table.concat(extras, "\n"), 15, Ui.colors.text, 102)
 	end
+
+	-- What happened, and what you climbed with.
+	local recap = column(columns, 2)
+	columnHead(recap, "This climb", 1)
+	local r = message.recap or {}
+	statRow(recap, "Biggest hit", tostring(r.bestHit or 0), 2)
+	statRow(recap, "Longest reaction chain", if (r.bestChain or 0) > 0 then `×{r.bestChain}` else "none", 3)
+	statRow(recap, "Foes defeated", tostring(r.kills or 0), 4)
+	statRow(recap, "Rooms cleared", tostring(r.rooms or 0), 5)
+	if (r.downs or 0) > 0 then
+		statRow(recap, "Times your light went out", tostring(r.downs), 6, Ui.colors.danger)
+	end
+	local build = message.build
+	if build then
+		columnHead(recap, "Your build", 10)
+		local book = Ui.text(recap, build.book, 18, build.color, { LayoutOrder = 11, TextTruncate = Enum.TextTruncate.AtEnd })
+		book.Font = Ui.headFont
+		if #build.roots > 0 then
+			wrapped(recap, `Ember Tree: {table.concat(build.roots, " and ")} Roots`, 15, Ui.colors.muted, 12)
+		end
+		wrapped(recap, relicNames(build.relics, 8), 15, Ui.colors.text, 13)
+	end
+
+	-- The party, with a way to keep in touch.
+	local party = message.party or {}
+	if #party > 1 then
+		local row = Ui.frame(body, { BackgroundTransparency = 1, Size = UDim2.new(1, -8, 0, 0), AutomaticSize = Enum.AutomaticSize.Y })
+		row.LayoutOrder = 2
+		local layout = Ui.list(row, Enum.FillDirection.Horizontal, 10, Enum.HorizontalAlignment.Center)
+		layout.Wraps = true
+		for i, member in party do
+			partyCard(row, member, i)
+		end
+	end
+
+	-- One next goal.
+	local goal = message.goal
+	if goal then
+		local color = Goals.COLORS[goal.kind] or Ui.colors.gold
+		local goalCard = Ui.frame(body, {
+			Size = UDim2.new(1, -24, 0, 0),
+			AutomaticSize = Enum.AutomaticSize.Y,
+			BackgroundColor3 = Ui.colors.shadow,
+			BackgroundTransparency = 0.25,
+			LayoutOrder = 3,
+		})
+		Ui.corner(goalCard, 8)
+		Ui.stroke(goalCard, color, 2)
+		Ui.padding(goalCard, 10)
+		Ui.list(goalCard, Enum.FillDirection.Vertical, 2)
+		Ui.text(goalCard, "NEXT GOAL", 13, Ui.colors.muted, { LayoutOrder = 1 })
+		Ui.text(goalCard, goal.title, 20, color, { LayoutOrder = 2, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y })
+		wrapped(goalCard, goal.line, 16, Ui.colors.text, 3)
+	end
+
 	local buttons = Ui.frame(panel, { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 48), LayoutOrder = 7 })
 	Ui.list(buttons, Enum.FillDirection.Horizontal, 16, Enum.HorizontalAlignment.Center)
 	local back = Ui.button(buttons, "Back to the Hearth", Color3.fromHex("3a2a1e"))
-	local again = Ui.button(buttons, "Climb again", nil)
+	local again = Ui.button(buttons, if quick then "Quick Climb again" else "Climb again", nil)
 	local auto = Ui.text(panel, "", 14, Ui.colors.muted, { TextXAlignment = Enum.TextXAlignment.Center, LayoutOrder = 8 })
 	local deadline = os.clock() + (message.autoReturn or 60)
 	task.spawn(function()

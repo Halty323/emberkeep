@@ -3,6 +3,7 @@
 
 local Players = game:GetService("Players")
 
+local Callouts = require(script.Parent.Callouts)
 local CameraController = require(script.Parent.CameraController)
 local Controls = require(script.Parent.Controls)
 local Hud = require(script.Parent.Hud)
@@ -24,7 +25,7 @@ local player = Players.LocalPlayer
 
 -- Anything on screen that wants the cursor and the player's hands.
 local function busy(): boolean
-	return Menus.isOpen() or Panel.isOpen() or MapView.isOpen()
+	return Menus.isOpen() or Panel.isOpen() or MapView.isOpen() or Callouts.isChatOpen()
 end
 
 Menus.start()
@@ -40,6 +41,7 @@ Hud.start()
 Markers.start()
 MapView.start()
 MetaState.start()
+Callouts.start()
 MorePanel.start()
 
 -- The menu bar, in the order the plan gives (later updates add the Tree,

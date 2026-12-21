@@ -6,6 +6,8 @@
 --   the item, d-pad down lights a bomb, Y switches view.
 --   Touch: CAST, DASH, ITEM, BOMB, JUMP and VIEW buttons; swipe on the right,
 --   or drag a thumb held on CAST, to look.
+--   While downed, C (gamepad X) moves the camera on to the next teammate.
+--   Pings and quick chat are in Callouts.
 -- The server checks every cast and dash; this side only asks, and moves you
 -- at once so a dash never waits for the network.
 
@@ -184,6 +186,16 @@ function Controls.start()
 			Controls.bomb()
 		end
 	end, Enum.KeyCode.B, Enum.KeyCode.DPadDown)
+	-- Only while downed: gamepad X also answers prompts.
+	ContextActionService:BindAction("EmberkeepWatch", function(_, state)
+		if player:GetAttribute("InRun") ~= true or player:GetAttribute("Downed") ~= true then
+			return Enum.ContextActionResult.Pass
+		end
+		if state == Enum.UserInputState.Begin then
+			CameraController.nextWatch()
+		end
+		return Enum.ContextActionResult.Sink
+	end, false, Enum.KeyCode.C, Enum.KeyCode.ButtonX)
 	bind("EmberkeepView", function(state)
 		if state == Enum.UserInputState.Begin then
 			CameraController.toggleView()

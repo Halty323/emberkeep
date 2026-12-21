@@ -431,8 +431,12 @@ test("Relics: unique ids, pools grow with level", function()
 	check(#Relics.list >= 25, "about 25 relics or more")
 	check(#Relics.poolFor(1) >= 12, "a new player has a real pool")
 	check(#Relics.poolFor(1) < #Relics.poolFor(10), "levels unlock more relics")
-	equal(#Relics.list, 80, "every relic of the Godot game")
-	equal(#Relics.poolFor(100) + #Relics.darkPool(), #Relics.list, "everything but dark relics unlocks eventually")
+	equal(#Relics.list, 110, "every relic of the Godot game, and thirty new")
+	local everyRoot = {}
+	for element in Relics.resonance do
+		everyRoot[element] = true
+	end
+	equal(#Relics.poolFor(100, everyRoot) + #Relics.darkPool(), #Relics.list, "everything but dark relics unlocks eventually")
 	equal(#Relics.darkPool(), 9, "nine dark relics for Death's altar")
 	for _, relic in Relics.darkPool() do
 		check((relic.cost or 0) > 0, `dark relic {relic.id} has a price`)
@@ -644,7 +648,7 @@ test("Drop tables: deterministic, coins split, held items only from chests", fun
 		end
 		equal(skip, 0, `never the item already in hand ({item.id})`)
 	end
-	equal(#Items.actives, 8, "eight held items")
+	equal(#Items.actives, 12, "twelve held items: the Godot game's eight and four new")
 	for id, pickup in Items.pickups do
 		check(pickup.visual and pickup.kind, `pickup {id} is complete`)
 	end
@@ -1065,6 +1069,172 @@ test("Levels, masteries and the Journey", function()
 	equal(#Journey.STEPS, 12, "twelve Journey steps")
 	equal(Journey.next({}).id, "climb", "it starts with a climb")
 	check(not Journey.complete({ climb = true }), "not done after one")
+end)
+
+test("The Roots' relics: three each, opened by a notable, resonant, and shared pools leave them out", function()
+	local Tree = load("Tree")
+	local perRoot = {}
+	for _, relic in Relics.list do
+		if relic.root then
+			perRoot[relic.root] = (perRoot[relic.root] or 0) + 1
+			check(table.find(Relics.resonance[relic.root].relics, relic.id), `{relic.id} sings with {relic.root}`)
+			check(relic.rarity ~= "dark" and relic.unlockLevel == 1, `{relic.id} is opened by the tree alone`)
+		end
+	end
+	for _, element in Tree.ELEMENTS do
+		equal(perRoot[element], 3, `three relics on the {element} Root`)
+	end
+	local base = #Relics.poolFor(100)
+	equal(#Relics.poolFor(100, { ember = true }), base + 3, "an Ember notable adds three relics")
+	for _, relic in Relics.poolFor(100) do
+		check(relic.root == nil, "a shared pool holds no Root relics")
+	end
+	-- Learning any Ember notable opens the Ember Root's relics.
+	local notable
+	for _, node in Tree.nodes do
+		if node.kind == "notable" and node.root == "ember" then
+			notable = node.id
+			break
+		end
+	end
+	check(notable, "the Ember Root has notables")
+	local effects = Tree.effects({ [notable] = true }, "", 1)
+	check(effects.roots.ember, "a notable opens its Root")
+	check(not Tree.effects({}, "", 1).roots.ember, "an empty tree opens nothing")
+	-- Six new relics open with level, between 10 and 35.
+	local levelled = 0
+	for _, relic in Relics.list do
+		if not relic.root and relic.unlockLevel >= 10 and relic.unlockLevel < 99 then
+			levelled += 1
+		end
+	end
+	equal(levelled, 6, "six relics open with level")
+	local stats = Stats.fromRelics({ "tinderbox", "bellows", "candle_stub" })
+	equal(stats.max_hp, 8, "Candle Stub adds a heart")
+	check(stats.tinder > 0 and stats.stoke > 0, "power stats add up like any other")
+end)
+
+test("Climbs: modes, the gentle start and saved climbs", function()
+	local Climbs = load("Climbs")
+	equal(Climbs.mode("quick").floors, 2, "a Quick Climb is two floors")
+	equal(Climbs.mode("nonsense").id, "climb", "unknown modes are a whole climb")
+	check(not Climbs.mode("quick").countsAsWin, "a Quick Climb is never a win")
+	check(not Climbs.mode("daily").resumable, "the daily tower is never resumed")
+	check(Climbs.gentle({ 0, 2 }, "climb", 0), "two new players climb gently")
+	check(not Climbs.gentle({ 0, 3 }, "climb", 0), "a veteran in the party: full rooms")
+	check(not Climbs.gentle({ 0 }, "climb", 1), "never at heat")
+	check(not Climbs.gentle({ 0 }, "daily", 0), "never on the daily tower")
+	check(not Climbs.gentle({}, "climb", 0), "nobody, no gentleness")
+	local now = 1_800_000_000
+	local record = {
+		seed = 1234,
+		mode = "climb",
+		heat = 2,
+		floor = 3,
+		at = now - 60,
+		retried = 0,
+		gentle = false,
+		seconds = 400.7,
+		book = 2,
+		relics = { "warm_wax", 5, "quick_wick" },
+		hp = 5,
+		coins = 12,
+		keys = 1,
+		bombs = 2,
+		wards = 0,
+		active = "bell_jar",
+		curses = { { id = "frail", amount = -1 }, "junk" },
+		summary = { kills = 40, bad = "x" },
+		discoveries = {},
+		roomsCleared = 11,
+		bossesKilled = 2,
+		floorIds = { "cellar", "cistern" },
+		floorRooms = { cellar = 5 },
+		bossesBeaten = { "cellar", "cistern" },
+	}
+	local clean = Climbs.clean(record)
+	check(clean, "a good save survives")
+	equal(#clean.relics, 2, "junk relics are dropped")
+	equal(#clean.curses, 1, "junk curses are dropped")
+	equal(clean.summary.bad, nil, "junk numbers are dropped")
+	equal(clean.seconds, 400, "whole seconds")
+	check(Climbs.canResume(clean, now), "it can be picked up")
+	check(not Climbs.canResume(clean, now + 2 * 86400), "but not two days on")
+	clean.retried = 3
+	check(not Climbs.canResume(clean, now), "each floor is picked up once")
+	equal(Climbs.resumeLine(clean), "Climb · floor 3 of 5 · heat 2", "the Climb screen's line")
+	check(Climbs.clean({ seed = "x" }) == nil, "a broken save is no save")
+	local daily = table.clone(record)
+	daily.mode = "daily"
+	daily.relics = {}
+	check(Climbs.clean(daily) == nil, "a daily climb is never kept")
+	local tooHigh = table.clone(record)
+	tooHigh.mode = "quick"
+	check(Climbs.clean(tooHigh) == nil, "floor 3 of a two-floor climb is not real")
+	-- Saves ride in the profile.
+	local profile = Progression.newProfile(now)
+	profile.resume = clean
+	clean.retried = 0
+	local again = Progression.migrate(profile, now)
+	check(again.resume and again.resume.floor == 3, "the profile keeps a save")
+	profile.resume = "junk" :: any
+	equal(Progression.migrate(profile, now).resume, nil, "and drops a broken one")
+	-- A Quick Climb pays less.
+	local function pay(mode)
+		return Progression.reward({
+			won = true,
+			floorsCleared = 2,
+			roomsCleared = 8,
+			kills = 30,
+			bossKilled = true,
+			reactions = 5,
+			crossReactions = 0,
+			relights = 2,
+			newDiscoveries = 0,
+			seconds = 500,
+			heat = 0,
+			mode = mode,
+		}).xp
+	end
+	check(pay("quick") < pay("climb"), "a Quick Climb pays less for the same rooms")
+end)
+
+test("Next goal: the nearest thing, one at a time", function()
+	local Goals = load("Goals")
+	local base = { boxReady = false, freePoints = 0, level = 12, xpInto = 10, xpNeed = 760, quests = {}, journey = nil }
+	local function with(changes)
+		local f = table.clone(base)
+		for k, v in changes do
+			f[k] = v
+		end
+		return Goals.next(f)
+	end
+	equal(with({ boxReady = true, freePoints = 3 }).kind, "calendar", "an unopened box first")
+	equal(with({ freePoints = 1 }).title, "A tree point is waiting", "then a tree point")
+	equal(with({ freePoints = 2 }).title, "2 tree points are waiting", "or several")
+	local quests = {
+		{ text = "Clear 12 rooms", progress = 10, need = 12, weekly = false },
+		{ text = "Defeat 300 foes", progress = 30, need = 300, weekly = true },
+	}
+	local g = with({ quests = quests })
+	equal(g.kind, "quest", "then the quest nearest done")
+	equal(g.title, "2 more for a daily quest", "it says how many to go")
+	local gate = with({ level = 7, xpInto = 400, xpNeed = 460 })
+	equal(gate.kind, "level", "a level that opens something, when close")
+	check(string.find(gate.line, "saved builds", 1, true), "and what it opens")
+	equal(with({ journey = { text = "Open a login box", hint = "Quests, then Calendar." } }).kind, "journey", "then the Journey")
+	equal(with({}).kind, "level", "and always something")
+end)
+
+test("Callouts: lines and pings, and no spamming", function()
+	local Callouts = load("Callouts")
+	equal(#Callouts.PHRASES, 8, "eight quick chat lines, one per number key")
+	local times = {}
+	for _ = 1, Callouts.BURST do
+		check(Callouts.allow(times, 10), "a few in a row are fine")
+	end
+	check(not Callouts.allow(times, 10.5), "then a pause")
+	check(Callouts.allow(times, 10 + Callouts.BURST_SECONDS + 0.1), "until the burst passes")
 end)
 
 -- Report -------------------------------------------------------------------------

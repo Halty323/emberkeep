@@ -5,6 +5,7 @@
 local Players = game:GetService("Players")
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local Climbs = require(Shared.Climbs)
 local Daily = require(Shared.Daily)
 local Heat = require(Shared.Heat)
 local Net = require(Shared.Net)
@@ -30,6 +31,27 @@ local function buildClimb(body: ScrollingFrame)
 	local level = player:GetAttribute("Level") or 1
 	local now = os.time()
 
+	-- A solo climb the game dropped: pick it up, or set it down.
+	local saved = s.resume
+	if saved then
+		local card = Panel.card(body, C.gold)
+		Panel.heading(card, "Pick up your climb")
+		Panel.para(card, `{saved.line} · {saved.relics} relic{if saved.relics == 1 then "" else "s"}`, C.text)
+		if saved.ok then
+			Panel.para(card, "The floor starts over, with your book, relics and hearts as it began. Each floor can be picked up once.")
+			Panel.button(card, "Pick it up", function()
+				Net.event("Lobby"):FireServer("resume")
+				Panel.close()
+			end, { Size = UDim2.fromOffset(220, 38), LayoutOrder = Panel.nextOrder(card) })
+		else
+			Panel.para(card, saved.why or "", C.danger)
+		end
+		Panel.button(card, "Set it down", function()
+			MetaState.ask("abandon")
+		end, { Size = UDim2.fromOffset(220, 34), LayoutOrder = Panel.nextOrder(card) })
+		Panel.para(card, "Setting it down pays XP for the floors you finished, as if you fell there.", C.muted)
+	end
+
 	local climb = Panel.card(body, C.panelEdge)
 	Panel.heading(climb, "Climb the tower")
 	Panel.para(climb, "Five floors, a new tower every time. Up to four climb together: friends on the same pad climb as one party.", C.text)
@@ -41,6 +63,21 @@ local function buildClimb(body: ScrollingFrame)
 	Panel.button(climb, "Go to a climb pad", function()
 		goTo("climb")
 	end, { Size = UDim2.fromOffset(220, 38), LayoutOrder = Panel.nextOrder(climb) })
+
+	local quickMode = Climbs.MODES.quick
+	local quick = Panel.card(body, quickMode.color)
+	Panel.heading(quick, "Quick Climb").TextColor3 = quickMode.color
+	Panel.para(
+		quick,
+		"Two floors in about eight minutes, at no heat. It pays less and never counts as a win, but every room, foe and boss counts for your quests.",
+		C.text
+	)
+	Panel.button(quick, "Go to the Quick Climb pad", function()
+		goTo("quick")
+	end, { Size = UDim2.fromOffset(260, 38), LayoutOrder = Panel.nextOrder(quick) })
+	if (player:GetAttribute("Runs") or 0) < Climbs.GENTLE_CLIMBS then
+		Panel.para(climb, "Your first climbs are gentle: fewer foes in every room while you learn the tower.", C.ward)
+	end
 
 	local daily = Panel.card(body, DAILY)
 	Panel.heading(daily, `Today's climb · {Daily.label(Daily.dayOf(now))}`).TextColor3 = DAILY

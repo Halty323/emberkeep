@@ -16,6 +16,7 @@ export type Relic = {
 	effects: { [string]: number },
 	unlockLevel: number,
 	cost: number?,
+	root: string?, -- an Ember Tree Root whose notables open it
 }
 
 export type Pairing = { id: string, name: string, relics: { string }, color: Color3, description: string, hint: string }
@@ -755,6 +756,319 @@ local list: { Relic } = {
 	},
 }
 
+-- The Roots' relics (player-ready plan, update 3). Each element's three
+-- join a climber's pools once they learn any notable on that element's
+-- Root of the Ember Tree, so the tree widens what a climb can find. They
+-- sing with their element's resonance. Six more open with account level.
+local rootRelics: { Relic } = {
+	-- Ember
+	{
+		id = "tinderbox",
+		name = "Tinderbox",
+		description = "Spells set foes burning, and burning foes take 15% more from you.",
+		rarity = "uncommon",
+		tag = "FIRE",
+		effects = { burn = 1, tinder = 0.15 },
+		unlockLevel = 1,
+		root = "ember",
+	},
+	{
+		id = "bellows",
+		name = "Bellows",
+		description = "Kills stoke your kindle twice as hot; 10% more damage.",
+		rarity = "common",
+		tag = "FIRE",
+		effects = { stoke = 1, damage = 0.1 },
+		unlockLevel = 1,
+		root = "ember",
+	},
+	{
+		id = "pyre_lantern",
+		name = "Pyre Lantern",
+		description = "Every fifth kill erupts in a firestorm around you that sets every foe near you burning.",
+		rarity = "rare",
+		tag = "FIRE",
+		effects = { pyre = 1 },
+		unlockLevel = 1,
+		root = "ember",
+	},
+	-- Frost
+	{
+		id = "frostbite_gloves",
+		name = "Frostbite Gloves",
+		description = "Spells chill foes; move 10% faster.",
+		rarity = "common",
+		tag = "FROST",
+		effects = { chill = 1, speed = 0.1 },
+		unlockLevel = 1,
+		root = "frost",
+	},
+	{
+		id = "icicle_crown",
+		name = "Icicle Crown",
+		description = "Hits on frozen foes break off two ice shards; 15% more damage.",
+		rarity = "uncommon",
+		tag = "FROST",
+		effects = { icicle = 1, damage = 0.15 },
+		unlockLevel = 1,
+		root = "frost",
+	},
+	{
+		id = "winters_breath",
+		name = "Winter's Breath",
+		description = "Every third dash leaves a ring of frost that freezes the foes it touches.",
+		rarity = "rare",
+		tag = "FROST",
+		effects = { winter_breath = 1, dash_cd = 0.1 },
+		unlockLevel = 1,
+		root = "frost",
+	},
+	-- Storm
+	{
+		id = "static_coat",
+		name = "Static Coat",
+		description = "Hits arc on to one more foe, and your dash shocks every foe beside you.",
+		rarity = "common",
+		tag = "LIGHTNING",
+		effects = { chain = 1, static = 1 },
+		unlockLevel = 1,
+		root = "storm",
+	},
+	{
+		id = "thunderclap",
+		name = "Thunderclap",
+		description = "Critical hits clap like thunder, striking every foe within two metres for half the hit.",
+		rarity = "uncommon",
+		tag = "LIGHTNING",
+		effects = { thunderclap = 0.5, crit = 0.05 },
+		unlockLevel = 1,
+		root = "storm",
+	},
+	{
+		id = "storm_bottle",
+		name = "Storm in a Bottle",
+		description = "Every five seconds in a fight, lightning strikes the three foes nearest you.",
+		rarity = "rare",
+		tag = "LIGHTNING",
+		effects = { storm_bottle = 1 },
+		unlockLevel = 1,
+		root = "storm",
+	},
+	-- Venom
+	{
+		id = "nettle_wreath",
+		name = "Nettle Wreath",
+		description = "Spells poison foes; 6% more critical strikes.",
+		rarity = "common",
+		tag = "POISON",
+		effects = { poison = 1, crit = 0.06 },
+		unlockLevel = 1,
+		root = "venom",
+	},
+	{
+		id = "bile_flask",
+		name = "Bile Flask",
+		description = "A poisoned foe that falls bursts, poisoning and searing every foe beside it.",
+		rarity = "uncommon",
+		tag = "POISON",
+		effects = { bile = 1 },
+		unlockLevel = 1,
+		root = "venom",
+	},
+	{
+		id = "widows_kiss",
+		name = "Widow's Kiss",
+		description = "Spells strike poisoned foes critically 20% more often.",
+		rarity = "rare",
+		tag = "POISON",
+		effects = { widow = 0.2, poison = 0.5 },
+		unlockLevel = 1,
+		root = "venom",
+	},
+	-- Radiance
+	{
+		id = "sun_disc",
+		name = "Sun Disc",
+		description = "Spells fly 25% faster and lay every foe they strike bare for a moment.",
+		rarity = "common",
+		tag = "LIGHT",
+		effects = { shot_speed = 0.25, flare = 0.8 },
+		unlockLevel = 1,
+		root = "radiance",
+	},
+	{
+		id = "halo_shard",
+		name = "Halo Shard",
+		description = "While your hearts are full, spells strike 30% harder.",
+		rarity = "uncommon",
+		tag = "LIGHT",
+		effects = { halo_power = 0.3 },
+		unlockLevel = 1,
+		root = "radiance",
+	},
+	{
+		id = "dawn_chorus",
+		name = "Dawn Chorus",
+		description = "Each room you clear mends half a heart for you and every ally within six metres.",
+		rarity = "rare",
+		tag = "VITALITY",
+		effects = { dawn_chorus = 1 },
+		unlockLevel = 1,
+		root = "radiance",
+	},
+	-- Glass
+	{
+		id = "prism_splinter",
+		name = "Prism Splinter",
+		description = "Spells shatter into two on impact; 8% more critical strikes.",
+		rarity = "common",
+		tag = "SPLIT",
+		effects = { split = 2, crit = 0.08 },
+		unlockLevel = 1,
+		root = "glass",
+	},
+	{
+		id = "cut_glass",
+		name = "Cut Glass",
+		description = "Critical strikes deal 50% more damage, and spells pass through one more foe.",
+		rarity = "uncommon",
+		tag = "SPLIT",
+		effects = { crit_damage = 0.5, pierce = 1 },
+		unlockLevel = 1,
+		root = "glass",
+	},
+	{
+		id = "glass_heart",
+		name = "Glass Heart",
+		description = "Block the first hit in every room; the blow you block bursts into a ring of shards.",
+		rarity = "rare",
+		tag = "DEFENSE",
+		effects = { shield = 1, glass_heart = 1 },
+		unlockLevel = 1,
+		root = "glass",
+	},
+	-- Wax
+	{
+		id = "candle_stub",
+		name = "Candle Stub",
+		description = "Gain a heart; each room you clear mends half a heart.",
+		rarity = "common",
+		tag = "VITALITY",
+		effects = { max_hp = 2, heal_each_room = 1 },
+		unlockLevel = 1,
+		root = "wax",
+	},
+	{
+		id = "wax_seal",
+		name = "Wax Seal",
+		description = "When you block a hit, the nearest ally gains a ward too. Gain a ward each room.",
+		rarity = "uncommon",
+		tag = "DEFENSE",
+		effects = { wax_seal = 1, shield = 1 },
+		unlockLevel = 1,
+		root = "wax",
+	},
+	{
+		id = "drip_candle",
+		name = "Drip Candle",
+		description = "Spells leave wax where they fly, and foes standing in wax take 20% more from you.",
+		rarity = "rare",
+		tag = "POWER",
+		effects = { wax_trail = 1, waxed = 0.2 },
+		unlockLevel = 1,
+		root = "wax",
+	},
+	-- Tide
+	{
+		id = "sea_glass",
+		name = "Sea Glass",
+		description = "Spells skip off two walls and soak every foe they strike.",
+		rarity = "common",
+		tag = "BOUNCE",
+		effects = { bounce = 2, soak = 1 },
+		unlockLevel = 1,
+		root = "tide",
+	},
+	{
+		id = "lifebuoy",
+		name = "Lifebuoy",
+		description = "You rekindle allies 40% faster, and when an ally falls you gain two wards.",
+		rarity = "uncommon",
+		tag = "DEFENSE",
+		effects = { rekindle = 0.4, lifebuoy = 1 },
+		unlockLevel = 1,
+		root = "tide",
+	},
+	{
+		id = "maelstrom_pearl",
+		name = "Maelstrom Pearl",
+		description = "Every eighth hit opens a whirlpool that drags foes in and soaks them.",
+		rarity = "rare",
+		tag = "PULL",
+		effects = { maelstrom = 1, damage = 0.1 },
+		unlockLevel = 1,
+		root = "tide",
+	},
+	-- Opened by account level
+	{
+		id = "pathfinders_compass",
+		name = "Pathfinder's Compass",
+		description = "Move 12% faster, and your map shows where secret rooms hide.",
+		rarity = "common",
+		tag = "MOTION",
+		effects = { speed = 0.12, compass = 1 },
+		unlockLevel = 10,
+	},
+	{
+		id = "merchants_ledger",
+		name = "Merchant's Ledger",
+		description = "The merchant charges you 25% less, and foes drop 30% more coins.",
+		rarity = "common",
+		tag = "FORTUNE",
+		effects = { discount = 0.25, coin_bonus = 0.3 },
+		unlockLevel = 12,
+	},
+	{
+		id = "hourglass",
+		name = "Hourglass",
+		description = "When a fight begins, cast much faster for five seconds.",
+		rarity = "uncommon",
+		tag = "TEMPO",
+		effects = { hourglass = 5, rate = 0.08 },
+		unlockLevel = 18,
+	},
+	{
+		id = "gamblers_die",
+		name = "Gambler's Die",
+		description = "Each fight, your spells roll anywhere from 20% weaker to 70% harder.",
+		rarity = "uncommon",
+		tag = "FORTUNE",
+		effects = { gamble = 1, luck = 1 },
+		unlockLevel = 24,
+	},
+	{
+		id = "kindred_lantern",
+		name = "Kindred Lantern",
+		description = "You, and every ally within six metres of you, strike 12% harder.",
+		rarity = "rare",
+		tag = "LIGHT",
+		effects = { kindred = 1 },
+		unlockLevel = 30,
+	},
+	{
+		id = "phoenix_ash",
+		name = "Phoenix Ash",
+		description = "Once a climb, a blow that would put out your light leaves you on one heart instead.",
+		rarity = "rare",
+		tag = "VITALITY",
+		effects = { last_breath = 1 },
+		unlockLevel = 35,
+	},
+}
+for _, relic in rootRelics do
+	table.insert(list, relic)
+end
+
 Relics.list = list
 Relics.byId = {} :: { [string]: Relic }
 for _, relic in list do
@@ -1045,59 +1359,94 @@ Relics.pairings = {
 Relics.resonance = {
 	ember = {
 		name = "Spreading Fire",
-		relics = { "chili_oil", "living_coal", "firecracker", "sunseed", "little_supernova", "cinder_steps", "phoenix_feather" },
+		relics = {
+			"chili_oil",
+			"living_coal",
+			"firecracker",
+			"sunseed",
+			"little_supernova",
+			"cinder_steps",
+			"phoenix_feather",
+			"tinderbox",
+			"bellows",
+			"pyre_lantern",
+		},
 		description = "When a burning foe falls, its fire leaps to one nearby foe for each resonant relic.",
 		hint = "Fire knows fire.",
 	},
 	frost = {
 		name = "Deep Cold",
-		relics = { "winter_mint", "deep_freeze", "aurora", "snowglobe" },
+		relics = { "winter_mint", "deep_freeze", "aurora", "snowglobe", "frostbite_gloves", "icicle_crown", "winters_breath" },
 		description = "Chill builds: a few frost hits in quick succession freeze a foe solid (fewer with each resonant relic).",
 		hint = "Cold upon cold upon cold.",
 	},
 	storm = {
 		name = "Thunderhead",
-		relics = { "copper_wire", "storm_lantern", "aurora", "storm_crown" },
+		relics = { "copper_wire", "storm_lantern", "aurora", "storm_crown", "static_coat", "thunderclap", "storm_bottle" },
 		description = "Lightning leaps to one more foe for each resonant relic.",
 		hint = "The storm gathers its own.",
 	},
 	venom = {
 		name = "Virulence",
-		relics = { "bitter_tea", "honeycomb", "blood_orange" },
+		relics = { "bitter_tea", "honeycomb", "blood_orange", "nettle_wreath", "bile_flask", "widows_kiss" },
 		description = "Poison builds with every hit instead of only refreshing.",
 		hint = "Bitterness accumulates.",
 	},
 	radiance = {
 		name = "Dawn",
-		relics = { "seeking_spark", "living_coal", "bottled_dawn", "dark_star", "prism_lens", "meteor_charm" },
+		relics = {
+			"seeking_spark",
+			"living_coal",
+			"bottled_dawn",
+			"dark_star",
+			"prism_lens",
+			"meteor_charm",
+			"sun_disc",
+			"halo_shard",
+			"dawn_chorus",
+		},
 		description = "Your spells lay foes bare (they take 30% more damage) for a moment longer with each resonant relic.",
 		hint = "Bright things reveal.",
 	},
 	glass = {
 		name = "Facets",
-		relics = { "shattered_star", "splinter", "ghost_thread", "glass_sun", "grave_glass", "fractal_seed" },
+		relics = {
+			"shattered_star",
+			"splinter",
+			"ghost_thread",
+			"glass_sun",
+			"grave_glass",
+			"fractal_seed",
+			"prism_splinter",
+			"cut_glass",
+			"glass_heart",
+		},
 		description = "Spells split into one more shard for each resonant relic, and shards strike harder.",
 		hint = "Every crack is another edge.",
 	},
 	wax = {
 		name = "Molten",
-		relics = { "warm_wax", "wide_wick", "heavy_ember", "steady_hand" },
+		relics = { "warm_wax", "wide_wick", "heavy_ember", "steady_hand", "candle_stub", "wax_seal", "drip_candle" },
 		description = "Your spells leave wax where they fly, and waxed foes are slowed.",
 		hint = "Warm wax holds on.",
 	},
 	tide = {
 		name = "Undertow",
-		relics = { "skipping_stone", "moon_shard", "mirror_box", "black_pearl" },
+		relics = { "skipping_stone", "moon_shard", "mirror_box", "black_pearl", "sea_glass", "lifebuoy", "maelstrom_pearl" },
 		description = "Soaked foes take 12% more damage from everything for each resonant relic.",
 		hint = "The deep pulls down.",
 	},
 } :: { [string]: Resonance }
 
--- Relics in the random pool at an account level (never dark ones).
-function Relics.poolFor(level: number): { Relic }
+-- Relics in the random pool at an account level (never dark ones). A
+-- Root's relics only join for a climber whose tree opens that Root
+-- (`roots`, from Tree.effects); shared pools such as the merchant's leave
+-- them out.
+function Relics.poolFor(level: number, roots: { [string]: boolean }?): { Relic }
 	local pool = {}
 	for _, relic in list do
-		if relic.rarity ~= "dark" and relic.unlockLevel <= level then
+		local open = relic.root == nil or (roots ~= nil and roots[relic.root] == true)
+		if relic.rarity ~= "dark" and relic.unlockLevel <= level and open then
 			table.insert(pool, relic)
 		end
 	end

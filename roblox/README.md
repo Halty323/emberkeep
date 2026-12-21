@@ -70,6 +70,9 @@ downed teammate by standing near them for 3 seconds.
 | First / third person | V | Y | VIEW |
 | Interact (reliquary, shop, chest, altar, stairs) | E | X | Tap the prompt |
 | Floor map | M | Back | Tap the small map |
+| Ping what you aim at | G | D-pad up | PING |
+| Quick chat (then 1 to 8) | T | D-pad left | CHAT |
+| Watch the next teammate while downed | C | X | Tap the downed bar |
 | Close a menu | Escape | B | X, or tap outside |
 
 ### What to look for
@@ -140,6 +143,36 @@ publishing.
   and tree points. The Masteries tab shows every track; the Journey tab under
   Quests shows the first-session steps.
 
+### Climb feel: Quick Climb, picking a climb back up, the results
+
+- **Quick Climb.** The green QUICK CLIMB pad (or Climb, then "Go to the
+  Quick Climb pad") starts two floors at no heat. Its second floor's boss ends
+  it with "Quick Climb complete". It should never unlock heat or count as a
+  win, but its rooms and foes count for quests.
+- **Gentle start.** A profile's first three climbs show "A gentle start" and
+  have about 30% fewer foes a room (never at heat or on the daily tower).
+- **Picking a climb back up.** Climb solo, take a book, then stop the test
+  (or reach floor 2 and stop). Play again with API access on: the Climb screen
+  shows "Pick up your climb". It should rebuild that floor with your book,
+  relics, hearts, coins and held item. Stop again on the same floor and it
+  says the floor was already picked up. "Set it down" pays XP for the floors
+  you finished. With API access off the save only lasts the test session.
+- **Results.** The results screen shows rewards on the left and the climb
+  on the right (biggest hit, longest reaction chain, your build), the party's
+  cards with Add Friend for players you are not friends with yet, and one
+  Next goal card at the bottom.
+- **Boss kill.** The screen drains of colour and the view narrows for a beat,
+  for the whole party.
+- **Pings and quick chat** (2-player test): G marks a foe, loot or a spot for
+  both players; T opens eight lines, and a line shows over your head and in
+  the feed on the left.
+- **Downed.** In a 2-player test, the downed player's camera follows the one
+  still standing. C (or a tap on the bar) switches.
+- **New relics.** Learn any notable on a Root (Ember's Kindling, say): its
+  three relics join your reliquaries, and the notable's card names them. Six
+  more open at levels 10, 12, 18, 24, 30 and 35. The four new held items
+  (Rally Horn, Chain Hook, Mirror Lantern, Ember Totem) come from chests.
+
 ## Publishing (real teleports)
 
 Teleports only work in a published game. You can publish with **File > Publish
@@ -206,8 +239,8 @@ roblox/
     Config               every tunable number
     Floors, FloorGen     floor data and the seeded room-graph generator
     Forge                spellbooks: 9 flying patterns, rays, lightning, eruptions, 8 elements, 14 traits
-    Relics, Stats        80 relics, 33 pairings, 8 resonances, stat totals
-    Items                pickups, the 8 held items and the drop tables
+    Relics, Stats        110 relics (24 opened by the tree's Roots), 33 pairings, 8 resonances, stat totals
+    Items                pickups, the 12 held items and the drop tables
     Death                Death's offers, curses and trials
     Reactions            all twelve reactions
     Progression          profile, XP curve, titles, unlocks, run rewards
@@ -216,6 +249,8 @@ roblox/
     Cosmetics            the cosmetic catalog (so far, what the calendar and Journey give)
     Tree                 the Ember Tree: 361 nodes, gates, Oaths, caps, paths, build codes
     Mastery, Journey     spellbook, floor, boss and journal masteries; first-session steps
+    Climbs               climb modes (Climb, Quick Climb, Daily), the gentle start, saved climbs
+    Goals, Callouts      the results' Next goal card; ping kinds and quick chat lines
     Foes, Net            every foe's numbers, remote events
   src/server/            ServerScriptService.Server
     Main                 decides lobby or climb server
@@ -225,13 +260,15 @@ roblox/
     Growth               the tree (learn, forget, respec, builds), masteries, the Journey
     Run/                 one climb: RunDirector, WorldBuilder, Party, Spells, Foes, Loot,
                          Residue (what lies on the floor), Hazards (pools, vents, blades),
-                         Powers (relic powers), TreePowers (the tree's named powers),
+                         Powers (relic powers), RelicPowers (the newer relics' powers),
+                         TreePowers (the tree's named powers),
                          Actives (held items, bombs), Altar (Death)
     Run/Kinds/           how each foe behaves: Classic, Theme, Bosses
   src/client/            StarterPlayerScripts.Client
     CameraController     over-the-shoulder camera, first-person toggle
     Controls, Hud, Menus, SpellFx, Pickups, Sounds, Ui
     MapView, Markers     the floor map, foe markers
+    Callouts             pings and quick chat in a climb
     MenuBar, MetaState   the Hearth's menu bar and the quests-and-calendar state it reads
     Settings             saved settings, read by the camera, effects and sounds
     Panels/              Panel (the shared frame) and one screen each: Climb, Tree,
@@ -261,4 +298,5 @@ rojo build -o Emberkeep.rbxl
   kept on your profile and become wearable with the Satchel.
 - The Training Yard (dummies and a damage meter) comes with the new Hearth.
 - Cosmetics every 10 levels come with the Satchel; levels give titles for now.
-- Parties, guilds, events and raids (see the player-ready plan).
+- Parties, guilds, events and raids (see the player-ready plan). Friends
+  dropping into a climb at the next floor comes with parties.

@@ -22,6 +22,7 @@ local Items = require(Shared.Items)
 local Relics = require(Shared.Relics)
 local Progression = require(Shared.Progression)
 
+local Callouts = require(script.Parent.Callouts)
 local Controls = require(script.Parent.Controls)
 local CameraController = require(script.Parent.CameraController)
 local Sounds = require(script.Parent.Sounds)
@@ -66,6 +67,7 @@ local roomLabel: TextLabel
 local vignette: Frame
 local downed: Frame
 local downedFill: Frame
+local watchLabel: TextButton
 local touchGroup: Frame
 local rings = {}
 local lobbyPanel: Frame
@@ -422,6 +424,8 @@ local function refreshTouch()
 	setRing(rings.fire, true)
 	setRing(rings.jump, true)
 	rings.view.text.Text = if CameraController.isFirstPerson() then "3RD" else "1ST"
+	setRing(rings.ping, true, C.muted)
+	setRing(rings.chat, Callouts.isChatOpen(), C.gold)
 end
 
 -- Roblox's own jump button would sit on top of CAST; in a climb ours
@@ -608,7 +612,7 @@ local function buildMiddle()
 	downed = Ui.frame(gui, {
 		AnchorPoint = Vector2.new(0.5, 0),
 		Position = UDim2.new(0.5, 0, 0.62, 0),
-		Size = UDim2.fromOffset(420, 64),
+		Size = UDim2.fromOffset(420, 86),
 		BackgroundTransparency = 0.12,
 		Visible = false,
 	})
@@ -623,6 +627,17 @@ local function buildMiddle()
 	})
 	local downBar = Ui.frame(downed, { Position = UDim2.fromOffset(0, 38), Size = UDim2.new(1, 0, 0, 6), BackgroundColor3 = C.shadow })
 	downedFill = Ui.frame(downBar, { Size = UDim2.fromScale(0, 1), BackgroundColor3 = C.gold })
+	-- Who the camera follows while you wait; tap (or C) for the next.
+	watchLabel = Instance.new("TextButton")
+	watchLabel.BackgroundTransparency = 1
+	watchLabel.Position = UDim2.fromOffset(0, 46)
+	watchLabel.Size = UDim2.new(1, 0, 0, 20)
+	watchLabel.Font = Ui.font
+	watchLabel.TextSize = 15
+	watchLabel.TextColor3 = C.gold
+	watchLabel.Text = ""
+	watchLabel.Parent = downed
+	watchLabel.Activated:Connect(CameraController.nextWatch)
 end
 
 -- The right group: the original's ACTION_BUTTONS, measured from the bottom
@@ -685,6 +700,15 @@ local function buildTouch()
 	item.button.Activated:Connect(Controls.useItem)
 	bomb.button.Activated:Connect(Controls.bomb)
 	view.button.Activated:Connect(CameraController.toggleView)
+	-- Talking to the party: a ping and the quick chat lines.
+	local ping = ring("ping", spot(1240, 400), 24)
+	ping.text.Text = "PING"
+	ping.text.TextSize = 12
+	ping.button.Activated:Connect(Callouts.ping)
+	local chat = ring("chat", spot(1186, 428), 24)
+	chat.text.Text = "CHAT"
+	chat.text.TextSize = 12
+	chat.button.Activated:Connect(Callouts.toggleChat)
 end
 
 local function buildLobby()
@@ -794,6 +818,13 @@ function Hud.start()
 		local inRun = player:GetAttribute("InRun") == true
 		crosshair.Visible = inRun
 		roomLabel.Visible = inRun
+		if downed.Visible then
+			local target = CameraController.watching()
+			local touchHint = if UserInputService.TouchEnabled then "tap" else "C"
+			watchLabel.Text = if target
+				then `Watching {target.DisplayName} · {touchHint} to switch`
+				else (if #Players:GetPlayers() > 1 then `Watching yourself · {touchHint} to switch` else "")
+		end
 		local touch = inRun and UserInputService.TouchEnabled
 		touchGroup.Visible = touch
 		if touch then

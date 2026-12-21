@@ -70,8 +70,14 @@ local function refit()
 	for _, s in scales do
 		s.Scale = value
 	end
-	for _, f in fitted do
-		f.scale.Scale = fitValue(f.w, f.h, f.low)
+	-- Menus come and go: forget the ones that were destroyed.
+	for i = #fitted, 1, -1 do
+		local f = fitted[i]
+		if f.scale.Parent == nil then
+			table.remove(fitted, i)
+		else
+			f.scale.Scale = fitValue(f.w, f.h, f.low)
+		end
 	end
 end
 Workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(refit)

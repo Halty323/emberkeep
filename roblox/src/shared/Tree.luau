@@ -48,6 +48,7 @@ export type Effects = {
 	flags: { [string]: boolean },
 	kit: { [string]: number },
 	attune: { [string]: boolean },
+	roots: { [string]: boolean }, -- Roots with a notable learned: their relics join the pools
 }
 
 local Tree = {}
@@ -984,6 +985,7 @@ function Tree.effects(set: { [string]: boolean }, element: string, partySize: nu
 	local flags: { [string]: boolean } = {}
 	local kit: { [string]: number } = {}
 	local attune: { [string]: boolean } = {}
+	local roots: { [string]: boolean } = {}
 	local function addAll(from: { [string]: number }?)
 		if from then
 			for k, v in from do
@@ -1017,6 +1019,9 @@ function Tree.effects(set: { [string]: boolean }, element: string, partySize: nu
 		if node.kind == "attune" then
 			attune[node.root] = true
 		end
+		if node.kind == "notable" and node.root then
+			roots[node.root] = true
+		end
 	end
 	for k, v in stats do
 		local cap = Tree.CAPS[k]
@@ -1024,7 +1029,7 @@ function Tree.effects(set: { [string]: boolean }, element: string, partySize: nu
 			stats[k] = cap
 		end
 	end
-	return { stats = stats, flags = flags, kit = kit, attune = attune }
+	return { stats = stats, flags = flags, kit = kit, attune = attune, roots = roots }
 end
 
 -- Build codes ---------------------------------------------------------------------
