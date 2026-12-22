@@ -98,11 +98,13 @@ local function dress(run, mount, painting: Paintings.Painting)
 	end)
 end
 
--- Fills a new floor's frames.
-function Gallery.hang(run)
+-- Fills a new floor's frames, for the climbers who are to see them. Waits
+-- for their profiles, which may still be on their way to a new climb.
+local function fill(run, players: { Player })
+	local world = run.world
 	local mounts = {}
-	for _, id in run.world.plan.order do
-		for _, mount in run.world.rooms[id].mounts do
+	for _, id in world.plan.order do
+		for _, mount in world.rooms[id].mounts do
 			table.insert(mounts, mount)
 		end
 	end
@@ -110,17 +112,24 @@ function Gallery.hang(run)
 		return
 	end
 	local seen = {}
-	for _, climber in run.climbersList do
-		local data = Profiles.get(climber.player, 0)
+	for _, player in players do
+		local data = Profiles.get(player, 15)
 		if data then
 			table.insert(seen, data.paintings)
 		end
+	end
+	if run.world ~= world then
+		return
 	end
 	run.hung = run.hung or {}
 	for i, id in Paintings.hang(run.seed, run.floorNumber, #mounts, seen, run.hung) do
 		run.hung[id] = true
 		dress(run, mounts[i], Paintings.byId[id])
 	end
+end
+
+function Gallery.hang(run, players: { Player })
+	task.spawn(fill, run, players)
 end
 
 return Gallery

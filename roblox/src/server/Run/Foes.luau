@@ -91,8 +91,11 @@ local function buildBody(foe, def)
 		shell.Shape = Enum.PartType.Cylinder
 		shell.Size = Vector3.new(h, r * 1.8, r * 1.8)
 	elseif def.shape == "flat" then
+		-- Wider than it is tall: a Ball would only be as wide as its height.
 		shell = newPart(model, "Body", Vector3.new(r * 2.2, h, r * 2.2), def.color, Enum.Material.Glass, 0.35)
-		shell.Shape = Enum.PartType.Ball
+		local dome = Instance.new("SpecialMesh")
+		dome.MeshType = Enum.MeshType.Sphere
+		dome.Parent = shell
 	else
 		shell = newPart(model, "Body", Vector3.one * r * 2, def.color, Enum.Material.Glass, 0.35)
 		shell.Shape = Enum.PartType.Ball

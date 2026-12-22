@@ -950,6 +950,21 @@ test("Spore clouds that set each other off", function()
 	end
 end)
 
+test("A flat foe looks as wide as it is to hit", function()
+	local server = newServer()
+	local ann = server.join(1, "Ann", 25)
+	server.pass(1)
+	local run = server.director.start({ ann }, 7, { studio = true })
+	server.pass(1)
+	local start = run.world.rooms[run.world.plan.order[1]]
+	for _, kind in { "lurker", "sluice" } do
+		local foe = run.Foes.spawn(run, kind, start, start.center, nil)
+		local body = foe.model.PrimaryPart
+		check(body.Shape.Name ~= "Ball", `{kind}: a Ball would only be as wide as it is tall`)
+		equal(body:FindFirstChildOfClass("SpecialMesh").MeshType.Name, "Sphere")
+	end
+end)
+
 test("A painting hangs where each floor rests, and pays the first look", function()
 	local server = newServer()
 	local ann, bo = server.join(1, "Ann", 25), server.join(2, "Bo", 25)
@@ -993,6 +1008,24 @@ test("A painting hangs where each floor rests, and pays the first look", functio
 	equal(#server.got(bo, "Painting"), 0)
 end)
 
+test("The painting a climber has never seen hangs first", function()
+	local server = newServer()
+	local ann = server.join(1, "Ann", 25)
+	server.pass(1)
+	local data = server.server("Profiles").get(ann, 0)
+	for _, work in server.shared("Paintings").list do
+		data.paintings[work.id] = if work.id ~= "starry_night" then true else nil
+	end
+	local run = server.director.start({ ann }, 4242, { studio = true, mode = "quick" })
+	server.pass(1)
+	for _, room in run.world.rooms do
+		if room.plan.type == "rest" then
+			equal(room.mounts[1].canvas:GetAttribute("Painting"), "starry_night")
+		end
+	end
+	check(run.hung.starry_night, "and the climb remembers it for the floors above")
+end)
+
 test("A hidden gallery shows its own works", function()
 	local server = newServer()
 	local ann = server.join(1, "Ann", 25)
@@ -1015,6 +1048,15 @@ test("A hidden gallery shows its own works", function()
 			check(id and not once[id], "each work once")
 			once[id] = true
 			count += 1
+			-- On a wall, not over a doorway, hidden or not.
+			for _, portal in room.plan.portals do
+				local door, seam = run.world.doors[portal], run.world.seams[portal]
+				local at = if door then door.shut.Position elseif seam then seam.point else nil
+				if at then
+					local flat = Vector3.new(at.X - mount.position.X, 0, at.Z - mount.position.Z)
+					check(flat.Magnitude > 9, `{id} hangs over a doorway`)
+				end
+			end
 		end
 	end
 	check(count >= 3, `{count} works on this floor`)
@@ -1895,11 +1937,13 @@ test("The Founder's Pack comes once, wherever it was bought", function()
 	server.market.passBought.fire(ann, FOUNDER, true)
 	server.pass(1)
 	equal(data.glimmers, had, "and not again")
-	check(not profileOf(server, bo).founder, "nobody else")
+	server.market.passBought.fire(bo, 999, true)
+	server.market.passBought.fire(bo, FOUNDER, false)
+	server.pass(1)
+	check(not profileOf(server, bo).founder, "nobody else, nor for another pass or a purchase called off")
 	server.market.passBought.fire(bo, FOUNDER, true)
 	server.pass(1)
 	check(profileOf(server, bo).founder, "bought here, given here")
-	server.market.passBought.fire(bo, 999, true)
 end)
 
 test("Hearth Keeper gives each month paid for", function()
@@ -2063,6 +2107,10 @@ test("A gift never crosses to dearer prices, or where Roblox forbids it", functi
 	end
 	server.market.levels = { [1] = 50, [2] = 100 }
 	check(not try(), "from a cheaper region")
+	mine.glimmers = 1000
+	server.fire(ann, "Store", { op = "gift", to = 1, what = "item", id = offer.id })
+	server.pass(1)
+	check(not mine.owned[offer.id] and mine.glimmers == 1000, "nor to oneself")
 	server.market.levels = {}
 	server.market.noTrading[2] = true
 	check(not try(), "where paid items may not change hands")

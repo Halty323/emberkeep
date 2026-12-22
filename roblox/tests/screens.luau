@@ -1278,6 +1278,24 @@ test("Keepsakes lists the paintings found, and opens them again", function()
 	has(client, "Paintings · 1 of 10")
 end)
 
+-- Roblox draws a Ball as a true sphere, as wide as its shortest side. Anything
+-- longer has to be drawn another way, or its legs and tail come loose.
+test("No part of a look shrinks to a smaller ball", function()
+	local client = open()
+	local LookKit = client.shared("LookKit")
+	for _, c in client.shared("Cosmetics").list do
+		if c.slot == "lantern" or c.slot == "familiar" then
+			local model = if c.slot == "lantern" then LookKit.lantern(c.look, false) else (LookKit.familiar(c.look))
+			for _, p in model:GetDescendants() do
+				if p:IsA("Part") and p.Shape.Name == "Ball" then
+					local s = p.Size
+					assert(s.X == s.Y and s.Y == s.Z, `{c.id}: {p.Name} is {s}`)
+				end
+			end
+		end
+	end
+end)
+
 -- The courtyard is built from parts in code too.
 test("The Hearth stands, and each holiday dresses it", function()
 	local client = open()

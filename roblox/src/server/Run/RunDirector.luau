@@ -981,7 +981,8 @@ end
 
 -- Floors ----------------------------------------------------------------
 
-local function buildFloor(run)
+-- `players` are those the floor is for: on the first, nobody has joined yet.
+local function buildFloor(run, players: { Player })
 	if run.world then
 		run.world.folder:Destroy()
 	end
@@ -1023,7 +1024,7 @@ local function buildFloor(run)
 		climber.kindleCooling = (if run.wind then 1.8 else 1) * run.rules.kindleFade
 	end
 	Hazards.build(run)
-	Gallery.hang(run)
+	Gallery.hang(run, players)
 	for id, room in run.world.rooms do
 		local kind = room.plan.type
 		if
@@ -1094,7 +1095,11 @@ function RunDirector.toFloor(run, number: number)
 	Foes.clearAll(run)
 	Spells.clearAll(run)
 	Loot.clearAll(run)
-	buildFloor(run)
+	local players = {}
+	for _, climber in run.climbersList do
+		table.insert(players, climber.player)
+	end
+	buildFloor(run, players)
 	run.phase = "play"
 	for _, climber in run.climbersList do
 		if climber.downed then
@@ -1791,7 +1796,7 @@ function RunDirector.start(players: { Player }, seed: number, opts)
 	if raid then
 		Raid.begin(run, raid, opts.party or #players)
 	end
-	buildFloor(run)
+	buildFloor(run, players)
 	runState:SetAttribute("Active", true)
 	runState:SetAttribute("Phase", "play")
 	runState:SetAttribute("Mode", mode.id)

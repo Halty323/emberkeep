@@ -28,7 +28,14 @@ local function piece(
 	p.CFrame = offset
 	p.Color = color
 	p.Material = material
-	p.Shape = shape or Enum.PartType.Block
+	if shape == Enum.PartType.Ball and (size.X ~= size.Y or size.Y ~= size.Z) then
+		-- A Ball is only as wide as its shortest side; this is an egg.
+		local egg = Instance.new("SpecialMesh")
+		egg.MeshType = Enum.MeshType.Sphere
+		egg.Parent = p
+	else
+		p.Shape = shape or Enum.PartType.Block
+	end
 	p.CanCollide = false
 	p.CanQuery = false
 	p.CanTouch = false
@@ -278,7 +285,7 @@ function LookKit.familiar(look: { [string]: any }): (Model, boolean)
 			wing:SetAttribute("Flap", side)
 			eye(model, Vector3.new(side * 0.12, 0.52, -0.42) * s, glow, if big then 0.2 else 0.1)
 			if big then
-				piece(model, "Tuft", Vector3.new(0.1, 0.25, 0.1), CFrame.new(side * 0.2 * s, 0.8 * s, -0.2 * s), body, material)
+				piece(model, "Tuft", Vector3.new(0.1, 0.25, 0.1), CFrame.new(side * 0.16 * s, 0.7 * s, -0.22 * s), body, material)
 			end
 		end
 	elseif shape == "pup" or shape == "cat" then
@@ -304,7 +311,7 @@ function LookKit.familiar(look: { [string]: any }): (Model, boolean)
 			model,
 			"Tail",
 			Vector3.new(0.12, 0.12, if cat then 0.8 else 0.5),
-			CFrame.new(0, if cat then 0.35 else 0.2, 0.8) * CFrame.Angles(math.rad(if cat then 40 else 25), 0, 0),
+			CFrame.new(0, if cat then 0.3 else 0.14, if cat then 0.75 else 0.7) * CFrame.Angles(math.rad(if cat then 40 else 25), 0, 0),
 			if cat then body else glow,
 			if cat then Enum.Material.SmoothPlastic else Enum.Material.Neon
 		)
