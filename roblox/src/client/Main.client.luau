@@ -72,6 +72,7 @@ end, function()
 end)
 SocialState.start()
 GuildPanel.start()
+ShopPanel.start()
 RaidPanel.start()
 GuildState.start()
 

@@ -113,6 +113,7 @@ Config.FOUNDER_ENDS = 1806537600
 -- first: private servers switched on, and rewarded video ads allowed.
 Config.PRIVATE_HEARTHS = false
 Config.REWARDED_ADS = false
+Config.ROBLOX_PLUS = true -- the offer of Roblox's own membership
 
 -- Studio testing: Robux purchases that have no id yet are given for free,
 -- so the shop can be tried. Published servers never do this.

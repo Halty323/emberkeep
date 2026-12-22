@@ -11,6 +11,7 @@ local Quests = require(Shared.Quests)
 local Season = require(Shared.Season)
 
 local MetaState = require(script.Parent.Parent.MetaState)
+local Purchases = require(script.Parent.Parent.Purchases)
 local Ui = require(script.Parent.Parent.Ui)
 local Panel = require(script.Parent.Panel)
 
@@ -48,7 +49,11 @@ local function questCard(body: ScrollingFrame, quest, index: number, weekly: boo
 		Font = Ui.bodyFont,
 	})
 	if not quest.done then
-		local label = if s.freeReroll then "Reroll (free)" else `Reroll ({Quests.REROLL_EMBERS} Embers)`
+		local tokens = s.rerollTokens or 0
+		local label = if s.freeReroll
+			then "Reroll (free)"
+			elseif tokens > 0 then `Reroll ({tokens} left)`
+			else `Reroll ({Quests.REROLL_EMBERS} Embers)`
 		Panel.button(bottom, label, function()
 			MetaState.reroll(weekly, index)
 		end, {
@@ -56,7 +61,33 @@ local function questCard(body: ScrollingFrame, quest, index: number, weekly: boo
 			Position = UDim2.fromScale(1, 0),
 			Size = UDim2.fromOffset(160, 28),
 			TextSize = 14,
-		}, s.freeReroll or (s.embers or 0) >= Quests.REROLL_EMBERS)
+		}, s.freeReroll or tokens > 0 or (s.embers or 0) >= Quests.REROLL_EMBERS)
+	end
+end
+
+-- More rerolls, once the day's free one is used: a video where Roblox has
+-- one, or the smallest thing in the shop.
+local function moreRerolls(body: ScrollingFrame, s)
+	if s.freeReroll or (s.rerollTokens or 0) > 0 then
+		return
+	end
+	local ready, price = Purchases.video(), Purchases.price("quest_reroll")
+	if not ready and not price then
+		return
+	end
+	local row = Panel.row(body, 34)
+	Ui.list(row, Enum.FillDirection.Horizontal, 8)
+	if ready then
+		Panel.button(row, "Watch a video for one quest reroll", Purchases.watch, {
+			Size = UDim2.fromOffset(300, 32),
+			TextSize = 15,
+			LayoutOrder = 1,
+		})
+	end
+	if price then
+		Panel.button(row, `One quest reroll · {price}`, function()
+			Purchases.buy("quest_reroll")
+		end, { Size = UDim2.fromOffset(260, 32), TextSize = 15, LayoutOrder = 2 })
 	end
 end
 
@@ -104,6 +135,7 @@ local function buildToday(body: ScrollingFrame)
 	for i, quest in s.daily do
 		questCard(body, quest, i, false, s)
 	end
+	moreRerolls(body, s)
 	Panel.para(body, `New quests in {Daily.countdown(Daily.untilTomorrow(now))}. One reroll a day is free.`)
 end
 
@@ -121,6 +153,7 @@ local function buildWeek(body: ScrollingFrame)
 	for i, quest in s.weekly do
 		questCard(body, quest, i, true, s)
 	end
+	moreRerolls(body, s)
 	Panel.para(body, `New weekly quests in {Daily.countdown(Daily.untilNextWeek(os.time()))}, on Monday.`)
 end
 

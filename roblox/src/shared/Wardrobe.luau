@@ -238,7 +238,7 @@ function Wardrobe.pedlarFor(hour: number): { Offer }
 end
 
 -- The Glimmer shop's four for a day. The shelf is shuffled and dealt out
--- four at a time, so everything comes round within a week or so and nobody
+-- four at a time, so everything comes round again within two weeks and nobody
 -- waits on luck for the one thing they want.
 function Wardrobe.glimmerFor(day: number): { Offer }
 	local shelf = pool("glimmer")

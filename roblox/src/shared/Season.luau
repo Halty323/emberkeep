@@ -43,8 +43,8 @@ Season.QUEST_LIGHT = 150
 Season.TIER_EMBERS = 40
 Season.OVER_EMBERS = 25 -- each tier past the last
 Season.PREMIUM_GLIMMERS = 480 -- what the premium track costs
-Season.PREMIUM_BACK = 50 -- Glimmers at every sixth tier from the fifth
-Season.PREMIUM_EMBERS = 60
+Season.PREMIUM_BACK = 16 -- Glimmers at each tier without a look. Never Embers: those are not sold.
+Season.PREMIUM_BACK_ALL = 0 -- all of them together, counted below
 
 local function ids(rows: { PaidLooks.Row }): { string }
 	local out = {}
@@ -144,12 +144,13 @@ function Season.premiumReward(def: Def, tier: number): Reward
 		r.cosmetic = def.premium[#def.premium]
 	elseif tier % 2 == 0 and tier / 2 + 1 < #def.premium then
 		r.cosmetic = def.premium[tier / 2 + 1]
-	elseif tier % 6 == 5 then
-		r.glimmers = Season.PREMIUM_BACK
 	else
-		r.embers = Season.PREMIUM_EMBERS
+		r.glimmers = Season.PREMIUM_BACK
 	end
 	return r
+end
+for tier = 1, Season.TIERS do
+	Season.PREMIUM_BACK_ALL += Season.premiumReward(Season.SEASONS[1], tier).glimmers
 end
 
 local function whole(v: any): number

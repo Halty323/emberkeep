@@ -800,6 +800,34 @@ function Cosmetics.kindText(c: Cosmetic): string
 	return `{string.upper(string.sub(c.rarity, 1, 1))}{string.sub(c.rarity, 2)} {string.lower(slot)}`
 end
 
+-- Where one comes from in a few words, for a locked tile.
+local SOURCES = {
+	calendar = "Ember Calendar",
+	journey = "The Journey",
+	welcome = "Welcome back",
+	shop = "Ember shop",
+	pedlar = "The Pedlar",
+	valor = "Valor shop",
+	daily = "Daily board",
+	gauntlet = "Gauntlet board",
+	glimmer = "Glimmer shop",
+	keeper = "Hearth Keeper",
+	founder = "Founder's Pack",
+	raid = "Raid board",
+}
+function Cosmetics.sourceName(c: Cosmetic): string
+	if c.source == "level" then
+		return `Level {c.level or 0}`
+	elseif c.source == "season" then
+		return `Lantern Pass, {c.from or ""}`
+	elseif c.source == "premium" then
+		return `Premium pass, {c.from or ""}`
+	elseif c.source == "holiday" then
+		return `{c.from or ""} shop`
+	end
+	return SOURCES[c.source] or ""
+end
+
 -- Exactly how to get one, for the Collection's locked cards.
 function Cosmetics.howToGet(c: Cosmetic): string
 	if c.source == "calendar" then

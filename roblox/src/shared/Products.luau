@@ -69,7 +69,7 @@ Products.list = {
 		"premium_pass",
 		"Premium Lantern Pass",
 		399,
-		"This season's premium track: 25 looks and 400 Glimmers as you climb the tiers. Tiers you have already reached are yours at once.",
+		"This season's premium track: 25 looks and 416 Glimmers as you climb the tiers. Tiers you have already reached are yours at once.",
 		{ premium = true }
 	),
 	product("quest_reroll", "Quest Reroll", 15, "Swap one daily or weekly quest you do not like for another.", { rerolls = 1 }),

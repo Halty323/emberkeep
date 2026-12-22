@@ -269,6 +269,31 @@ function Panel.button(parent: Instance, text: string, onClick: () -> (), props: 
 	return b
 end
 
+-- A button that spends something: the first tap asks, a second within a few
+-- seconds does it.
+function Panel.confirm(parent: Instance, text: string, onClick: () -> (), props: { [string]: any }?, enabled: boolean?): TextButton
+	local armed = 0
+	local b: TextButton
+	b = Panel.button(parent, text, function()
+		if armed > 0 then
+			armed = 0
+			b.Text = text
+			onClick()
+			return
+		end
+		local mine = os.clock()
+		armed = mine
+		b.Text = "Sure?"
+		task.delay(3, function()
+			if armed == mine and b.Parent then
+				armed = 0
+				b.Text = text
+			end
+		end)
+	end, props, enabled)
+	return b
+end
+
 -- A line with a name and note on the left, and buttons on the right.
 function Panel.person(parent: Instance, name: string, note: string, color: Color3?, width: number?): Frame
 	local room = width or 300

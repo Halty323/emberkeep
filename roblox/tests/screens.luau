@@ -81,6 +81,11 @@ end)
 
 -- One player's client -----------------------------------------------------------------
 
+local PRICES = { [101] = 219, [102] = 351, [201] = 599 }
+local prompted: { string } = {}
+local others: { any } = {} -- the other players here
+local studioClient, videoReady = false, false
+
 local function newClient(attributes: { [string]: any })
 	local root = Instance.new("Folder")
 	local function folder(name: string, class: string?)
@@ -134,7 +139,7 @@ local function newClient(attributes: { [string]: any })
 		Players = {
 			LocalPlayer = player,
 			GetPlayers = function()
-				return { player }
+				return { player, table.unpack(others) }
 			end,
 			PlayerAdded = signalOf(root, "added"),
 			PlayerRemoving = signalOf(root, "removing"),
@@ -162,7 +167,7 @@ local function newClient(attributes: { [string]: any })
 				return false
 			end,
 			IsStudio = function()
-				return false
+				return studioClient
 			end,
 			RenderStepped = signalOf(root, "rendered"),
 			Heartbeat = signalOf(root, "beat"),
@@ -198,6 +203,36 @@ local function newClient(attributes: { [string]: any })
 			InputEnded = signalOf(root, "inputEnded"),
 			TouchEnded = signalOf(root, "touchEnded"),
 			TouchPinch = signalOf(root, "touchPinch"),
+		},
+		-- Roblox's shop, with the prices it gives this player.
+		MarketplaceService = {
+			GetProductInfoAsync = function(_, id)
+				return { PriceInRobux = assert(PRICES[id], "no such product") }
+			end,
+			GetSubscriptionProductInfoAsync = function()
+				return { DisplayPrice = "\u{E002}399", DisplaySubscriptionPeriod = "month" }
+			end,
+			PromptProductPurchase = function(_, _, id)
+				table.insert(prompted, `product {id}`)
+			end,
+			PromptGamePassPurchase = function(_, _, id)
+				table.insert(prompted, `pass {id}`)
+			end,
+			PromptSubscriptionPurchase = function(_, _, id)
+				table.insert(prompted, `subscription {id}`)
+			end,
+			PromptVIPServerPurchase = function()
+				table.insert(prompted, "private server")
+			end,
+			PromptRobloxSubscriptionPurchase = function()
+				table.insert(prompted, "plus")
+			end,
+		},
+		AdService = {
+			GetAdAvailabilityNowAsync = function()
+				local result = roblox.Enum.AdAvailabilityResult
+				return { AdAvailabilityResult = if videoReady then result.IsAvailable else result.NoFill }
+			end,
 		},
 		-- What the Roblox app offers around the game.
 		ExperienceNotificationService = {
@@ -351,6 +386,9 @@ local passed, failures = 0, {}
 local function test(name: string, fn: () -> ())
 	clock = MONDAY + 12 * 3600
 	table.clear(sent)
+	table.clear(prompted)
+	table.clear(others)
+	studioClient, videoReady = false, false
 	local ok, err = pcall(fn)
 	if ok then
 		passed += 1
@@ -545,13 +583,208 @@ test("The other screens open", function()
 	local ctx = { heatUnlocked = 0 }
 	client.receive("Meta", stateOf(client, { daily = Quests.dailyFor(1, 1, ctx), weekly = Quests.weeklyFor(1, 1, ctx) }))
 	local Panel = client.module("Panel")
-	for name, tabs in { QuestsPanel = 4, ShopPanel = 2, FriendsPanel = 3 } do
+	for name, tabs in { QuestsPanel = 4, ShopPanel = 5, FriendsPanel = 3, SatchelPanel = 4 } do
 		for tab = 1, tabs do
 			client.module(name).open(tab)
 			assert(Panel.isOpen(), name)
 			Panel.close()
 		end
 	end
+end)
+
+-- The Robux side of the shop -----------------------------------------------------------------
+
+-- A shop whose products exist on Roblox, on one of its tabs.
+local function openShop(tab: number, attributes: { [string]: any }?, state: { [string]: any }?, before: ((any) -> ())?)
+	local mine = { Level = 12, Embers = 500, Glimmers = 300, Runs = 9, MayGift = true, MaySubscribe = true }
+	for key, value in attributes or {} do
+		mine[key] = value
+	end
+	local client = open(mine)
+	local ids = client.shared("AssetIds")
+	ids.products = { glimmers_240 = 101, premium_pass = 102, quest_reroll = 103 }
+	ids.passes = { founder = 201 }
+	client.shared("Config").KEEPER_SUBSCRIPTION = "EXP-1"
+	if before then
+		before(client)
+	end
+	client.module("ShopPanel").start()
+	client.receive("Meta", stateOf(client, state))
+	client.module("ShopPanel").open(tab)
+	task.wait() -- the prices arrive
+	client.module("Panel").refresh()
+	return client
+end
+
+local function lastSent(event: string): any
+	for i = #sent, 1, -1 do
+		if sent[i].event == event then
+			return sent[i].args[1]
+		end
+	end
+	return nil
+end
+
+test("The Glimmer shop: four for the day, the week's set, and a second tap to buy", function()
+	local client = openShop(3, { Glimmers = 5000 })
+	local Wardrobe, Cosmetics, Daily = client.shared("Wardrobe"), client.shared("Cosmetics"), client.shared("Daily")
+	local offers = Wardrobe.glimmerFor(clock // 86400)
+	for _, offer in offers do
+		has(client, Cosmetics.byId[offer.id].name)
+	end
+	local bundle = Wardrobe.bundleFor(Daily.weekOf(clock // 86400))
+	has(client, bundle.name)
+	local odd = offers[4] -- the only one at its price today
+	client.press(`{odd.price} Glimmers`)
+	assert(not lastSent("Satchel"), "one tap is not enough")
+	client.press("Sure?")
+	assert(lastSent("Satchel").where == "glimmer" and lastSent("Satchel").id == odd.id, "two are")
+	client.press(`{Wardrobe.bundlePrice(bundle, {})} Glimmers`)
+	client.press("Sure?")
+	assert(lastSent("Store").op == "bundle" and lastSent("Store").id == bundle.id, "the set")
+end)
+
+test("Short of Glimmers: the shop shows the pack that covers it", function()
+	local client = openShop(3, { Glimmers = 0 })
+	local offers = client.shared("Wardrobe").glimmerFor(clock // 86400)
+	client.press(`{offers[1].price} Glimmers`)
+	assert(not lastSent("Satchel"), "nothing is asked for")
+	has(client, "covers it")
+end)
+
+test("Glimmer packs: Roblox's price for this player, or nothing to press", function()
+	local client = openShop(4)
+	has(client, "\u{E002}219")
+	lacks(client, "\u{E002}79")
+	client.press("\u{E002}219")
+	assert(prompted[1] == "product 101", "Roblox asks")
+	lacks(client, "80 Glimmers") -- not made on Roblox yet
+end)
+
+test("Support: a subscription with its price and length, and the Founder's Pack in its time", function()
+	local client = openShop(5)
+	has(client, "\u{E002}399")
+	has(client, "every month until you cancel")
+	client.press("Subscribe")
+	client.press("\u{E002}599")
+	assert(prompted[1] == "subscription EXP-1" and prompted[2] == "pass 201", "both ask Roblox")
+	lacks(client, "Private Hearth")
+	clock = client.shared("Config").FOUNDER_ENDS + 1
+	client.module("Panel").refresh()
+	lacks(client, "Founder's Pack")
+	client = openShop(5, { Keeper = true }, { founder = true, keeper = { last = 1, months = 3 } })
+	has(client, "3 months")
+	lacks(client, "\u{E002}599")
+	client = openShop(5, { MaySubscribe = false })
+	lacks(client, "Hearth Keeper")
+end)
+
+test("Support: a Private Hearth once private servers are on", function()
+	local client = openShop(5, nil, nil, function(client)
+		client.shared("Config").PRIVATE_HEARTHS = true
+	end)
+	client.press("Get a Private Hearth")
+	assert(prompted[1] == "private server")
+end)
+
+test("Before the products exist, the shop says so and sells nothing", function()
+	local client = open({ Level = 12, Embers = 500, Glimmers = 0 })
+	client.module("ShopPanel").start()
+	client.receive("Meta", stateOf(client))
+	for _, tab in { 4, 5 } do
+		client.module("ShopPanel").open(tab)
+		task.wait()
+		client.module("Panel").refresh()
+		lacks(client, "\u{E002}")
+		lacks(client, "Subscribe")
+		has(client, "opens soon")
+		client.module("Panel").close()
+	end
+end)
+
+test("In Studio, what has no id yet is free to try", function()
+	studioClient = true
+	local client = open({ Level = 12, Embers = 500, Glimmers = 0 })
+	client.module("ShopPanel").start()
+	client.receive("Meta", stateOf(client))
+	client.module("ShopPanel").open(4)
+	has(client, "2,800 Glimmers")
+	client.press("Free in Studio")
+	assert(lastSent("Store").op == "free" and string.find(lastSent("Store").key, "^glimmers_"), "the server gives it")
+end)
+
+test("A gift: choose who, then send", function()
+	table.insert(others, { UserId = 7, DisplayName = "Bryn", Name = "Bryn", Parent = true })
+	local client = openShop(3, { Glimmers = 5000 })
+	local offers, Cosmetics = client.shared("Wardrobe").glimmerFor(clock // 86400), client.shared("Cosmetics")
+	client.press("Gift")
+	has(client, "Bryn")
+	local given
+	for _, offer in offers do
+		if string.find(client.text(), `A gift: {Cosmetics.byId[offer.id].name}`, 1, true) then
+			given = offer
+		end
+	end
+	client.press(`Send for {given.price}`)
+	client.press("Sure?")
+	local ask = lastSent("Store")
+	assert(ask.op == "gift" and ask.to == 7 and ask.what == "item" and ask.id == given.id, "sent")
+	lacks(client, "Send for")
+	client = openShop(3, { Glimmers = 5000, MayGift = false })
+	for _, item in client.gui:GetDescendants() do
+		assert(not (item:IsA("TextButton") and item.Text == "Gift"), "no gifts where Roblox forbids them")
+	end
+end)
+
+test("The premium track: what it holds, both ways to pay, and what is owed", function()
+	local client = openShop(3, { Glimmers = 500 })
+	client.module("Panel").close()
+	local Season = client.shared("Season")
+	local record = Season.clean({ number = 1, light = 1000, claimed = 10 }, 1)
+	client.receive("Meta", stateOf(client, { season = record, glimmers = 500 }))
+	client.module("EventsPanel").open(2)
+	task.wait()
+	client.module("Panel").refresh()
+	has(client, client.shared("Cosmetics").byId[Season.defOf(1).premium[2]].name)
+	has(client, "\u{E002}351")
+	client.press("480 Glimmers")
+	client.press("Sure?")
+	assert(lastSent("Store").op == "premium", "for Glimmers")
+	client.press("\u{E002}351")
+	assert(prompted[1] == "product 102", "or for Robux")
+	record.premium = true
+	client.receive("Meta", stateOf(client, { season = record }))
+	client.module("Panel").refresh()
+	lacks(client, "\u{E002}351")
+	client.press(`Collect {Season.waiting(record)} tiers`)
+end)
+
+test("A quest reroll: free, then bought ones, then Embers, or a video", function()
+	local client = openShop(3)
+	client.module("Panel").close()
+	local quests = client.shared("Quests").dailyFor(1, 1, { heatUnlocked = 0 })
+	local function show(changes: { [string]: any })
+		changes.daily = quests
+		client.receive("Meta", stateOf(client, changes))
+		client.module("QuestsPanel").open(1)
+		task.wait()
+		client.module("Panel").refresh()
+	end
+	show({})
+	has(client, "Reroll (free)")
+	client.module("Panel").close()
+	show({ freeReroll = false, rerollTokens = 2 })
+	has(client, "Reroll (2 left)")
+	client.module("Panel").close()
+	show({ freeReroll = false })
+	has(client, "Reroll (60 Embers)")
+	lacks(client, "Watch a video")
+	client.module("Panel").close()
+	client.shared("Config").REWARDED_ADS = true
+	videoReady = true
+	show({ freeReroll = false })
+	client.press("Watch a video for one quest reroll")
+	assert(lastSent("Store").op == "ad", "the server shows it")
 end)
 
 -- Raids -------------------------------------------------------------------------------------

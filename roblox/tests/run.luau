@@ -2918,7 +2918,8 @@ test("The premium track: twenty-five to wear, and most of its price back", funct
 		check(Cosmetics.byId[def.premium[1]], "one at once")
 		for tier = 1, Season.TIERS do
 			local r = Season.premiumReward(def, tier)
-			check(r.embers > 0 or r.glimmers > 0 or r.cosmetic, `season {index} tier {tier} holds something`)
+			check(r.glimmers > 0 or r.cosmetic, `season {index} tier {tier} holds something`)
+			equal(r.embers, 0, "Embers are never sold")
 			glimmers += r.glimmers
 			worn += if r.cosmetic then 1 else 0
 		end
@@ -2938,8 +2939,18 @@ test("The premium track: twenty-five to wear, and most of its price back", funct
 			check(slots[slot], `season {index} has a {slot}`)
 		end
 		equal(Cosmetics.byId[Season.premiumReward(def, 50).cosmetic].rarity, "legendary")
+		equal(glimmers, Season.PREMIUM_BACK_ALL, "what the shop says comes back")
+		check(string.find(load("Products").byKey.premium_pass.description, `{glimmers} Glimmers`, 1, true), "and the product")
 		check(glimmers < Season.PREMIUM_GLIMMERS and glimmers >= Season.PREMIUM_GLIMMERS * 0.75, `{glimmers} back`)
 		equal(Season.premiumReward(def, 51).embers, 0, "past the end the free track pays")
+	end
+end)
+
+test("Every cosmetic says where it comes from, briefly", function()
+	local Cosmetics = load("Cosmetics")
+	for _, c in Cosmetics.list do
+		local name = Cosmetics.sourceName(c)
+		check(#name >= 3 and #name <= 34, `{c.id}: "{name}"`)
 	end
 end)
 

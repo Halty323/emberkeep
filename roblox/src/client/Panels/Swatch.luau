@@ -55,6 +55,59 @@ local function viewport(parent: Instance, model: Model, distance: number): Viewp
 	return vp
 end
 
+-- A finisher, caught halfway: each style has its own shape.
+local function finisher(holder: Frame, style: string?, color: Color3)
+	local function at(x: number, y: number): { [string]: any }
+		return { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, x, 0.5, y), BackgroundColor3 = color }
+	end
+	if style == "wisps" then
+		for i, spot in { { -30, 18, 5 }, { -14, -8, 8 }, { 4, 22, 6 }, { 16, -20, 7 }, { 32, 6, 5 } } do
+			Ui.circle(holder, Vector2.zero, spot[3] + 5, color, {
+				Position = UDim2.new(0.5, spot[1], 0.5, spot[2]),
+				BackgroundTransparency = 0.7,
+			})
+			Ui.circle(holder, Vector2.zero, spot[3] - 1, color, { Position = UDim2.new(0.5, spot[1], 0.5, spot[2]), ZIndex = 1 + i })
+		end
+		return
+	elseif style == "wave" then
+		for i, radius in { 12, 24, 36 } do
+			local ring = Ui.circle(holder, Vector2.zero, radius, color, {
+				Position = UDim2.fromScale(0.5, 0.5),
+				BackgroundTransparency = 1,
+			})
+			Ui.stroke(ring, color, 5 - i)
+		end
+		return
+	elseif style == "runes" then
+		for i = 1, 5 do
+			local a = i / 5 * math.pi * 2 - math.pi / 2
+			local rune = Ui.frame(holder, at(math.cos(a) * 26, math.sin(a) * 26))
+			rune.Size = UDim2.fromOffset(12, 12)
+			rune.Rotation = 45
+			rune.BackgroundTransparency = 0.6
+			Ui.stroke(rune, color, 2)
+		end
+		Ui.circle(holder, Vector2.zero, 6, color, { Position = UDim2.fromScale(0.5, 0.5) })
+		return
+	elseif style == "shatter" then
+		for i, spot in { { -26, -14, 20 }, { -8, 16, 14 }, { 6, -20, 16 }, { 22, 10, 22 }, { -30, 14, 10 }, { 34, -16, 10 }, { 0, 0, 12 } } do
+			local shard = Ui.frame(holder, at(spot[1], spot[2]))
+			shard.Size = UDim2.fromOffset(spot[3], spot[3] * 0.55)
+			shard.Rotation = i * 53
+			shard.BackgroundTransparency = 0.15 + (i % 3) * 0.15
+		end
+		return
+	end
+	for i = 1, 8 do
+		local a = i / 8 * math.pi * 2
+		local ray = Ui.frame(holder, at(math.cos(a) * 22, math.sin(a) * 22))
+		ray.Size = UDim2.fromOffset(16, 4)
+		ray.Rotation = math.deg(a)
+		Ui.corner(ray, 2)
+	end
+	Ui.circle(holder, Vector2.zero, 10, color, { Position = UDim2.fromScale(0.5, 0.5) })
+end
+
 -- Draws `c` filling `parent` (a square frame).
 function Swatch.draw(parent: GuiObject, c: Cosmetics.Cosmetic, dim: boolean?)
 	local look = c.look
@@ -101,18 +154,7 @@ function Swatch.draw(parent: GuiObject, c: Cosmetics.Cosmetic, dim: boolean?)
 		end
 	elseif c.slot == "finisher" then
 		local color = Cosmetics.color(look.color, C.gold)
-		for i = 1, 8 do
-			local a = i / 8 * math.pi * 2
-			local ray = Ui.frame(holder, {
-				AnchorPoint = Vector2.new(0.5, 0.5),
-				Position = UDim2.new(0.5, math.cos(a) * 22, 0.5, math.sin(a) * 22),
-				Size = UDim2.fromOffset(16, 4),
-				Rotation = math.deg(a),
-				BackgroundColor3 = color,
-			})
-			Ui.corner(ray, 2)
-		end
-		Ui.circle(holder, Vector2.zero, 10, color, { Position = UDim2.fromScale(0.5, 0.5) })
+		finisher(holder, look.style, color)
 	elseif c.slot == "nameplate" then
 		local plate = Ui.frame(holder, {
 			AnchorPoint = Vector2.new(0.5, 0.5),
