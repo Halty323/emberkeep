@@ -22,6 +22,7 @@
 -- A station's ProximityPrompt carries "Opens" (and "Tab"): the client opens
 -- that screen when the prompt is used.
 
+local Lighting = game:GetService("Lighting")
 local Workspace = game:GetService("Workspace")
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
@@ -50,6 +51,7 @@ local STONE = Color3.fromHex("5c5852")
 local DARK_STONE = Color3.fromHex("3f3d39")
 local WOOD = Color3.fromHex("5a3f2a")
 local DARK_WOOD = Color3.fromHex("3f2c1e")
+local CREAM = Color3.fromHex("ffe1b0")
 
 local function part(parent: Instance, name: string, size: Vector3, cframe: CFrame, color: Color3, material: Enum.Material): Part
 	local p = Instance.new("Part")
@@ -98,39 +100,123 @@ local function light(parent: Instance, color: Color3, range: number, brightness:
 	return l
 end
 
--- A station's name floating over it.
-local function sign(parent: BasePart, text: string, sub: string?, color: Color3?, height: number?)
-	local board = Instance.new("BillboardGui")
-	board.Name = "StationSign"
-	board.Size = UDim2.fromOffset(240, if sub then 58 else 34)
-	board.StudsOffsetWorldSpace = Vector3.new(0, height or 6, 0)
-	board.LightInfluence = 0
-	board.MaxDistance = 90
-	local title = Instance.new("TextLabel")
-	title.BackgroundTransparency = 1
-	title.Size = UDim2.new(1, 0, 0, 32)
-	title.Font = Enum.Font.FredokaOne
-	title.TextScaled = true
-	title.TextColor3 = color or Color3.fromHex("ffe1b0")
-	title.TextStrokeTransparency = 0.3
-	title.Text = text
-	title.Parent = board
-	if sub then
-		local line = Instance.new("TextLabel")
-		line.BackgroundTransparency = 1
-		line.Position = UDim2.fromOffset(0, 32)
-		line.Size = UDim2.new(1, 0, 0, 22)
-		line.Font = Enum.Font.SourceSansSemibold
-		line.TextScaled = true
-		line.TextColor3 = Color3.fromHex("d9c9a0")
-		line.TextStrokeTransparency = 0.4
-		line.Text = sub
-		line.Parent = board
+local function facing(at: Vector3, to: Vector3): CFrame
+	return CFrame.lookAt(at, Vector3.new(to.X, at.Y, to.Z))
+end
+
+-- A line of text painted on a board's front or back.
+local function paint(board: BasePart, face: Enum.NormalId): SurfaceGui
+	local gui = Instance.new("SurfaceGui")
+	gui.Name = "StationSign"
+	gui.Face = face
+	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	gui.PixelsPerStud = 40
+	gui.LightInfluence = 0 -- readable by night
+	gui.Parent = board
+	return gui
+end
+
+local function line(gui: SurfaceGui, text: string, font: Enum.Font, color: Color3, top: number, height: number): TextLabel
+	local label = Instance.new("TextLabel")
+	label.BackgroundTransparency = 1
+	label.Position = UDim2.fromScale(0.04, top)
+	label.Size = UDim2.fromScale(0.92, height)
+	label.Font = font
+	label.TextScaled = true
+	label.TextColor3 = color
+	label.Text = text
+	label.Parent = gui
+	return label
+end
+
+-- A wooden board with brass edges, `at` its middle, its front along the
+-- look vector. It stands in the world, so it shrinks with distance and
+-- what is nearer hides it: names that float (a BillboardGui sized in
+-- pixels) all showed at once and covered each other on a phone.
+local function plank(parent: Instance, at: CFrame, size: Vector3): BasePart
+	local board = part(parent, "SignBoard", size, at, Color3.fromHex("33251a"), Enum.Material.Wood)
+	board.CanCollide = false
+	for _, y in { -1, 1 } do
+		local edge = part(
+			parent,
+			"SignEdge",
+			Vector3.new(size.X + 0.3, 0.25, size.Z + 0.15),
+			at * CFrame.new(0, y * size.Y / 2, 0),
+			Color3.fromHex("a18c62"),
+			Enum.Material.Wood
+		)
+		edge.CanCollide = false
 	end
-	board.Parent = parent
+	return board
+end
+
+-- A station's name on a board of its own. `legs` stands it on two posts;
+-- without them it rests on something the caller built.
+local function sign(parent: Instance, at: CFrame, text: string, sub: string?, color: Color3?, width: number?, legs: boolean?)
+	local wide = width or 10
+	local size = Vector3.new(wide, if sub then math.max(2.8, wide * 0.21) else 1.9, 0.4)
+	local board = plank(parent, at, size)
+	for _, face in { Enum.NormalId.Front, Enum.NormalId.Back } do
+		local gui = paint(board, face)
+		line(gui, text, Enum.Font.Merriweather, color or CREAM, if sub then 0.08 else 0.12, if sub then 0.52 else 0.76)
+		if sub then
+			line(gui, sub, Enum.Font.SourceSansSemibold, Color3.fromHex("e3d6b4"), 0.62, 0.3)
+		end
+	end
+	if legs then
+		local tall = at.Position.Y + size.Y / 2 + 0.4
+		for _, side in { -1, 1 } do
+			local x = side * (size.X / 2 - 0.4)
+			local foot = at * CFrame.new(x, tall / 2 - at.Position.Y, 0.35)
+			part(parent, "SignPost", Vector3.new(0.5, tall, 0.5), foot, DARK_WOOD, Enum.Material.Wood)
+		end
+	end
 	return board
 end
 Hearth.sign = sign
+
+-- A climbing pad with an arch behind it, its name and who is on it written
+-- across the arch, toward the bonfire. Returns the pad and that writing.
+Hearth.PAD_RADIUS = 8
+function Hearth.pad(parent: Instance, at: Vector3, glow: Color3): (BasePart, TextLabel)
+	local radius = Hearth.PAD_RADIUS
+	local base =
+		cylinder(parent, "QueuePad", radius * 2, 0.6, at + Vector3.new(0, 0.3, 0), Color3.fromHex("5a4636"), Enum.Material.Concrete)
+	local ring = cylinder(parent, "PadRing", radius * 2 + 1, 0.3, at + Vector3.new(0, 0.2, 0), glow, Enum.Material.Neon)
+	ring.CanCollide = false
+	light(ring, glow, 16, 1.2)
+	local look = facing(at, Vector3.zero) * CFrame.new(0, 0, radius + 1)
+	part(parent, "PadArch", Vector3.new(radius * 2 + 2, 1.5, 1.5), look * CFrame.new(0, 13, 0), STONE, Enum.Material.Cobblestone)
+	for _, side in { -1, 1 } do
+		part(
+			parent,
+			"PadColumn",
+			Vector3.new(1.5, 13, 1.5),
+			look * CFrame.new(side * (radius + 0.5), 6.5, 0),
+			STONE,
+			Enum.Material.Cobblestone
+		)
+	end
+	local board = plank(parent, look * CFrame.new(0, 12.8, -1), Vector3.new(13, 3.8, 0.4))
+	local label = line(paint(board, Enum.NormalId.Front), "", Enum.Font.Merriweather, CREAM, 0.06, 0.88)
+	return base, label
+end
+
+-- The courtyard's night, moonlit: bright enough to see your own character
+-- in, with nothing that shines like wet metal. The project file's darker
+-- values are the climb's, which Decor.applyLighting puts back.
+function Hearth.night()
+	Lighting.Ambient = Color3.new(0.42, 0.42, 0.5)
+	Lighting.OutdoorAmbient = Color3.new(0.47, 0.49, 0.6)
+	Lighting.Brightness = 1.6
+	Lighting.EnvironmentSpecularScale = 0
+	Lighting.EnvironmentDiffuseScale = 0.5
+	Lighting.ExposureCompensation = 0.35
+	local atmosphere = Lighting:FindFirstChildOfClass("Atmosphere")
+	if atmosphere then
+		atmosphere.Color = Color3.new(0.2, 0.25, 0.38)
+	end
+end
 
 -- A prompt that opens one of the menu bar's screens.
 local function station(parent: BasePart, action: string, object: string, opens: string, tab: number?): ProximityPrompt
@@ -158,20 +244,27 @@ local function lamp(parent: Instance, at: Vector3)
 	light(flame, Color3.fromHex("ffc68a"), 26, 1.4, true)
 end
 
-local function facing(at: Vector3, to: Vector3): CFrame
-	return CFrame.lookAt(at, Vector3.new(to.X, at.Y, to.Z))
+-- Where the torches stand, in order round the courtyard. One makes way for
+-- a climbing pad's arch.
+Hearth.torches = {}
+for i = 0, 7 do
+	local angle = (i + 0.5) / 8 * math.pi * 2 + (if i == 5 then math.rad(6) else 0)
+	table.insert(Hearth.torches, Vector3.new(math.cos(angle) * 64, 0, math.sin(angle) * 64))
 end
 
 -- The ground and the ring wall ------------------------------------------------
 
 local function ground(model: Model)
-	cylinder(model, "Floor", RADIUS * 2 + 4, 2, Vector3.new(0, -1, 0), Color3.fromHex("4d4a44"), Enum.Material.Cobblestone)
-	cylinder(model, "Flagstones", 44, 0.2, Vector3.new(0, 0.1, 0), Color3.fromHex("6a645a"), Enum.Material.Slate)
+	-- Grass and worn stone: Slate and Cobblestone underfoot shine like wet
+	-- metal next to a fire.
+	cylinder(model, "Floor", RADIUS * 2 + 4, 2, Vector3.new(0, -1, 0), Color3.fromHex("5c6a48"), Enum.Material.Grass)
+	cylinder(model, "Flagstones", 44, 0.2, Vector3.new(0, 0.1, 0), Color3.fromHex("8f8675"), Enum.Material.Concrete)
 	-- Paths out to the stations.
 	for i = 0, 7 do
 		local angle = i / 8 * math.pi * 2
 		local mid = Vector3.new(math.cos(angle) * 44, 0.12, math.sin(angle) * 44)
-		local path = part(model, "Path", Vector3.new(7, 0.2, 48), facing(mid, Vector3.zero), Color3.fromHex("625d54"), Enum.Material.Slate)
+		local path =
+			part(model, "Path", Vector3.new(7, 0.2, 48), facing(mid, Vector3.zero), Color3.fromHex("857c6c"), Enum.Material.Concrete)
 		path.CanCollide = false
 	end
 	for i = 0, 31 do
@@ -188,9 +281,8 @@ local function ground(model: Model)
 		part(model, "WallBase", Vector3.new(16.5, 2, 1), facing(base, Vector3.new(0, 1, 0)), Color3.fromHex("2f3539"), Enum.Material.Slate)
 	end
 	-- Torches between the stations.
-	for i = 0, 7 do
-		local angle = (i + 0.5) / 8 * math.pi * 2
-		lamp(model, Vector3.new(math.cos(angle) * 64, 0, math.sin(angle) * 64))
+	for _, at in Hearth.torches do
+		lamp(model, at)
 	end
 end
 
@@ -264,19 +356,19 @@ local function gate(model: Model): { { at: Vector3, mode: string } }
 		)
 	end
 	part(model, "GateArch", Vector3.new(36, 6, 8), CFrame.new(arch + Vector3.new(0, 23, 0)), DARK_STONE, Enum.Material.Cobblestone)
-	local door = part(
-		model,
-		"GateDoor",
-		Vector3.new(20, 20, 1),
-		CFrame.new(arch + Vector3.new(0, 10, 2)),
-		Color3.fromHex("1a120c"),
-		Enum.Material.Wood
-	)
+	part(model, "GateDoor", Vector3.new(20, 20, 1), CFrame.new(arch + Vector3.new(0, 10, 2)), Color3.fromHex("1a120c"), Enum.Material.Wood)
 	local glow = part(model, "GateGlow", Vector3.new(18, 18, 0.2), CFrame.new(arch + Vector3.new(0, 10, 2.7)), WARM, Enum.Material.Neon)
 	glow.Transparency = 0.85
 	glow.CanCollide = false
 	light(glow, WARM, 30, 1)
-	sign(door, "THE CLIMB GATE", "Step on a pad, alone or with friends", WARM, 14)
+	sign(
+		model,
+		CFrame.new(arch + Vector3.new(0, 23, 4.3)) * CFrame.Angles(0, math.pi, 0),
+		"THE CLIMB GATE",
+		"Step on a pad, alone or with friends",
+		WARM,
+		22
+	)
 	-- The gate's lectern: the Climb screen, with heat and the saved climb.
 	local lectern = part(model, "GateLectern", Vector3.new(3, 4, 2), CFrame.new(0, 2, -36), DARK_WOOD, Enum.Material.Wood)
 	part(
@@ -288,13 +380,14 @@ local function gate(model: Model): { { at: Vector3, mode: string } }
 		Enum.Material.Fabric
 	)
 	station(lectern, "Climb options", "Climb Gate", "climb")
-	return {
-		{ at = Vector3.new(-47, 0, -44), mode = "gauntlet" },
-		{ at = Vector3.new(-27, 0, -46), mode = "climb" },
-		{ at = Vector3.new(-7, 0, -55), mode = "climb" },
-		{ at = Vector3.new(13, 0, -55), mode = "quick" },
-		{ at = Vector3.new(33, 0, -48), mode = "daily" },
-	}
+	-- The pads stand in an arc round the bonfire, so that from anywhere in
+	-- the middle each arch has its own piece of the view.
+	local pads = {}
+	for i, mode in { "gauntlet", "climb", "climb", "quick", "daily" } do
+		local angle = math.rad(-65.25 + i * 19.5) -- from north
+		table.insert(pads, { at = Vector3.new(math.sin(angle) * 56, 0, -math.cos(angle) * 56), mode = mode })
+	end
+	return pads
 end
 
 -- North-east: the Raid Portal and the Ember Tree ----------------------------------
@@ -321,7 +414,14 @@ local function portal(model: Model)
 	veil.Transparency = 0.45
 	veil.CanCollide = false
 	light(veil, Raids.COLOR, 30, 1.6)
-	sign(veil, "THE RAID PORTAL", `{Raids.NAME} · two to four climbers, from level {Raids.LEVEL}`, Raids.COLOR, 10)
+	sign(
+		model,
+		look * CFrame.new(0, 10.6, 0),
+		"THE RAID PORTAL",
+		`{Raids.NAME} · two to four climbers, from level {Raids.LEVEL}`,
+		Raids.COLOR,
+		13
+	)
 	-- Its lectern, out in front, opens the screen.
 	local front = facing(at + (Vector3.new(0, 0, 0) - at).Unit * 11 + Vector3.new(0, 2, 0), Vector3.new(0, 2, 0))
 	local lectern = part(model, "PortalLectern", Vector3.new(3, 4, 2), front, STONE, Enum.Material.Slate)
@@ -386,12 +486,19 @@ local function emberTree(model: Model)
 			"TreeLeaves",
 			c[2],
 			at + c[1],
-			if i == 1 then Color3.fromHex("ffb14e") else Color3.fromHex("ff8a3a"),
-			Enum.Material.Neon
+			if i % 2 == 1 then Color3.fromHex("e8963c") else Color3.fromHex("d9702c"),
+			Enum.Material.LeafyGrass
 		)
-		leaf.Transparency = 0.35
 		leaf.CanCollide = false
 		leaf.CastShadow = false
+	end
+	-- Embers among the leaves.
+	for i = 1, 14 do
+		local a, up = i * 2.4, (i % 5) / 5 * 1.2 - 0.2
+		local out = Vector3.new(math.cos(a) * math.cos(up), math.sin(up), math.sin(a) * math.cos(up))
+		local spark = ball(model, "TreeEmber", 0.9, at + Vector3.new(0, 19.5, 0) + out * 7.6, Color3.fromHex("ffd27a"), Enum.Material.Neon)
+		spark.CanCollide = false
+		spark.CastShadow = false
 	end
 	local heart = ball(model, "TreeHeart", 2, at + Vector3.new(0, 21, 0), Color3.fromHex("fff0c8"), Enum.Material.Neon)
 	heart.CanCollide = false
@@ -406,7 +513,8 @@ local function emberTree(model: Model)
 	drift.SpreadAngle = Vector2.new(180, 180)
 	drift.Acceleration = Vector3.new(0, -0.6, 0)
 	drift.Parent = heart
-	sign(trunk, "THE EMBER TREE", "Spend your points", Color3.fromHex("ffb14e"), 20)
+	local out = facing(at, Vector3.zero) * CFrame.new(0, 6, -11)
+	sign(model, out, "THE EMBER TREE", "Spend your points", Color3.fromHex("ffb14e"), 10, true)
 	station(trunk, "Open the tree", "Ember Tree", "tree", 1)
 	-- The mastery shrine at its roots.
 	local shrine =
@@ -444,7 +552,7 @@ local function yard(model: Model): Vector3
 	end
 	cylinder(model, "YardSand", 25, 0.2, centre + Vector3.new(0, 0.12, 0), Color3.fromHex("8a7a5a"), Enum.Material.Sand)
 	-- Straw dummies on posts.
-	for _, spot in { Vector3.new(7, 0, -8), Vector3.new(9, 0, 0), Vector3.new(7, 0, 8) } do
+	for _, spot in { Vector3.new(9, 0, -8), Vector3.new(10, 0, 0), Vector3.new(9, 0, 8) } do
 		local at = centre + spot
 		part(model, "DummyPost", Vector3.new(0.8, 6, 0.8), CFrame.new(at + Vector3.new(0, 3, 0)), DARK_WOOD, Enum.Material.Wood)
 		part(
@@ -458,10 +566,7 @@ local function yard(model: Model): Vector3
 		ball(model, "DummyHead", 1.6, at + Vector3.new(0, 6.4, 0), Color3.fromHex("c9a96a"), Enum.Material.Fabric)
 		part(model, "DummyArms", Vector3.new(4.6, 0.6, 0.6), CFrame.new(at + Vector3.new(0, 5, 0)), DARK_WOOD, Enum.Material.Wood)
 	end
-	local board =
-		part(model, "YardSign", Vector3.new(0.6, 5, 8), CFrame.new(centre + Vector3.new(-12, 4, -18)), DARK_WOOD, Enum.Material.Wood)
-	sign(board, "THE TRAINING YARD", "Stand on the pad to try your build", Color3.fromHex("e0c8a0"), 5)
-	return centre + Vector3.new(-3, 0, 0)
+	return centre + Vector3.new(-5, 0, 0)
 end
 
 -- South-east: the Market ----------------------------------------------------------------
@@ -491,11 +596,11 @@ local function market(model: Model): CFrame
 	part(model, "Shopkeeper", Vector3.new(2, 4, 1.4), look * CFrame.new(0, 3.5, 2.6), Color3.fromHex("6a4a3a"), Enum.Material.Fabric)
 	ball(model, "ShopkeeperHead", 1.6, (look * CFrame.new(0, 6.3, 2.6)).Position, Color3.fromHex("e8c8a0"), Enum.Material.SmoothPlastic)
 	local counter = model:FindFirstChild("ShopCounter") :: BasePart
-	sign(counter, "THE EMBER SHOP", "New stock every day", Color3.fromHex("ffb14e"), 9)
+	sign(model, look * CFrame.new(0, 11.2, -1.5), "THE EMBER SHOP", "New stock every day", Color3.fromHex("ffb14e"), 12)
 	station(counter, "Browse", "Ember Shop", "shop", 1)
 	light(awning, WARM, 18, 1)
-	-- The Lantern Pass board, between the stall and the bonfire.
-	local passLook = facing(Vector3.new(24, 0, 38), Vector3.zero)
+	-- The Lantern Pass board, between the stall and the Pedlar.
+	local passLook = facing(Vector3.new(38.8, 0, 43.1), Vector3.zero)
 	local pass = part(model, "PassBoard", Vector3.new(6, 6, 0.6), passLook * CFrame.new(0, 4.5, 0), DARK_WOOD, Enum.Material.Wood)
 	for _, x in { -2.8, 2.8 } do
 		part(model, "PassPost", Vector3.new(0.6, 8, 0.6), passLook * CFrame.new(x, 4, 0.4), DARK_WOOD, Enum.Material.Wood)
@@ -511,7 +616,7 @@ local function market(model: Model): CFrame
 		)
 		lit.CanCollide = false
 	end
-	sign(pass, "THE LANTERN PASS", "Fifty free rewards a season", Color3.fromHex("9fc8ff"), 5)
+	sign(model, passLook * CFrame.new(0, 9.1, 0), "THE LANTERN PASS", "Fifty free rewards a season", Color3.fromHex("9fc8ff"), 9)
 	station(pass, "Look", "Lantern Pass", "events", 2)
 	-- The Pedlar parks a little nearer the bonfire.
 	return facing(Vector3.new(48, 0, 36), Vector3.zero)
@@ -593,7 +698,8 @@ local function south(model: Model)
 		Color3.fromHex("b8863b"),
 		Enum.Material.Metal
 	)
-	sign(chest, "THE EMBER CALENDAR", "A box every day", Color3.fromHex("ffcf6e"), 4)
+	local behind = facing(chestAt, Vector3.zero) * CFrame.new(0, 5.4, 3)
+	sign(model, behind, "THE EMBER CALENDAR", "A box every day", Color3.fromHex("ffcf6e"), 9, true)
 	station(chest, "Open today's box", "Ember Calendar", "quests", 3)
 	-- The notice board.
 	local boardAt = Vector3.new(12, 0, 56)
@@ -618,7 +724,7 @@ local function south(model: Model)
 			Enum.Material.SmoothPlastic
 		)
 	end
-	sign(board, "NOTICE BOARD", "Quests and what's on", nil, 5)
+	sign(model, board.CFrame * CFrame.new(0, 4.1, 0), "NOTICE BOARD", "Quests and what's on", nil, 9)
 	station(board, "Read", "Notice Board", "events")
 	-- Spawn, facing the bonfire.
 	local spawn = Instance.new("SpawnLocation")
@@ -671,7 +777,7 @@ local function records(model: Model): BasePart
 			Enum.Material.Metal
 		)
 	end
-	sign(case, "HALL OF RECORDS", "Badges, boss trophies and paintings", Color3.fromHex("da9b80"), 6)
+	sign(model, look * CFrame.new(6.8, 8.5, 1), "HALL OF RECORDS", "Badges, boss trophies and paintings", Color3.fromHex("da9b80"), 9)
 	station(case, "Look", "Trophy Case", "satchel", 4)
 	light(case, Color3.fromHex("ffe1b0"), 14, 0.8)
 	return face
@@ -692,7 +798,7 @@ local function guilds(model: Model): { CFrame }
 		table.insert(halls, pole)
 	end
 	local plinth = part(model, "GuildBoard", Vector3.new(6, 4, 1), look * CFrame.new(0, 2, -5), DARK_WOOD, Enum.Material.Wood)
-	sign(plinth, "THE GUILD HALLS", "Find a guild, or found one", Color3.fromHex("e0c8a0"), 6)
+	sign(model, look * CFrame.new(0, 5.5, -5), "THE GUILD HALLS", "Find a guild, or found one", Color3.fromHex("e0c8a0"), 10)
 	station(plinth, "Enter", "Guild Halls", "guild")
 	return halls
 end
@@ -719,29 +825,29 @@ local function mirror(model: Model)
 		ball(model, "MirrorCrest", 1.6, (frame.CFrame * CFrame.new(0, 7.4, -0.2)).Position, Color3.fromHex("cdb6ef"), Enum.Material.Neon)
 	crest.CanCollide = false
 	light(crest, Color3.fromHex("e8d0ff"), 18, 1)
-	sign(frame, "THE MIRROR", "Your wardrobe", Color3.fromHex("e0c8a0"), 9)
+	sign(model, look * CFrame.new(9, 5, -2), "THE MIRROR", "Your wardrobe", Color3.fromHex("e0c8a0"), 7, true)
 	station(frame, "Dress up", "Mirror", "satchel", 1)
 end
 
 -- North, before the pads: the Quick Join board ---------------------------------------------
 
 local function quickJoin(model: Model): BasePart
-	local at = Vector3.new(-26, 0, -30)
+	local at = Vector3.new(-11, 0, -32) -- between the ways to two pads
 	local look = facing(at, Vector3.zero)
-	local board = part(model, "QuickJoin", Vector3.new(11, 7, 0.6), look * CFrame.new(0, 5.5, 0), DARK_WOOD, Enum.Material.Wood)
+	local board = part(model, "QuickJoin", Vector3.new(11, 5.4, 0.6), look * CFrame.new(0, 3.4, 0), DARK_WOOD, Enum.Material.Wood)
 	for _, x in { -5, 5 } do
-		part(model, "QuickJoinPost", Vector3.new(0.7, 9, 0.7), look * CFrame.new(x, 4.5, 0.4), DARK_WOOD, Enum.Material.Wood)
+		part(model, "QuickJoinPost", Vector3.new(0.7, 8.6, 0.7), look * CFrame.new(x, 4.3, 0.4), DARK_WOOD, Enum.Material.Wood)
 	end
 	local face = part(
 		model,
 		"QuickJoinFace",
-		Vector3.new(10.4, 6.4, 0.1),
-		look * CFrame.new(0, 5.5, -0.36),
+		Vector3.new(10.4, 4.9, 0.1),
+		look * CFrame.new(0, 3.4, -0.36),
 		Color3.fromHex("2a1d14"),
 		Enum.Material.SmoothPlastic
 	)
 	face.CanCollide = false
-	sign(board, "QUICK JOIN", "Open parties, everywhere", Color3.fromHex("b7ddc0"), 6)
+	sign(model, look * CFrame.new(0, 7.4, 0), "QUICK JOIN", "Open parties, everywhere", Color3.fromHex("b7ddc0"), 10)
 	station(board, "Look for a party", "Quick Join", "friends", 3)
 	return face
 end
@@ -821,7 +927,7 @@ function Hearth.cart(parent: Instance, at: CFrame): Model
 	local glow = ball(model, "PedlarLantern", 0.8, (at * CFrame.new(1.6, 3, -4.6)).Position, Color3.fromHex("e8d0ff"), Enum.Material.Neon)
 	glow.CanCollide = false
 	light(glow, Color3.fromHex("e8d0ff"), 20, 1.4)
-	sign(body, "THE WANDERING PEDLAR", "Three rare things, ten minutes only", Color3.fromHex("cdb6ef"), 6)
+	sign(model, at * CFrame.new(0, 10.3, 0), "THE WANDERING PEDLAR", "Three rare things, ten minutes only", Color3.fromHex("cdb6ef"), 11)
 	station(body, "Browse", "Wandering Pedlar", "shop", 2)
 	station(bed, "Browse", "Wandering Pedlar", "shop", 2)
 	model.Parent = parent

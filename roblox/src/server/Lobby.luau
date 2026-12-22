@@ -4,7 +4,6 @@
 -- fills for 15 seconds, or launches at once when someone on it presses
 -- Climb now. The Training Yard's pad waits only 5 seconds.
 
-local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 
@@ -45,66 +44,10 @@ local resume: (Player) -> ()
 local notify = Net.event("Notify")
 local onLaunch: ((players: { Player }, seed: number, opts: LaunchOptions) -> boolean)? = nil
 
-local PAD_RADIUS = 8
-local part = Hearth.part
-local cylinder = Hearth.cylinder
-
--- The courtyard's night: what a climb's floor changed, put back (Studio
--- runs climbs in this same server).
-local HEARTH_AMBIENT = Color3.new(0.31, 0.33, 0.38)
-local function hearthLighting()
-	Lighting.Ambient = HEARTH_AMBIENT
-	Lighting.OutdoorAmbient = Color3.new(0.23, 0.25, 0.29)
-	local atmosphere = Lighting:FindFirstChildOfClass("Atmosphere")
-	if atmosphere then
-		atmosphere.Color = Color3.new(0.106, 0.133, 0.169)
-	end
-end
+local PAD_RADIUS = Hearth.PAD_RADIUS
 
 local function buildPad(model: Model, index: number, at: Vector3, mode: string): Pad
-	local base =
-		cylinder(model, "QueuePad", PAD_RADIUS * 2, 0.6, at + Vector3.new(0, 0.3, 0), Color3.fromHex("3a2a1e"), Enum.Material.Slate)
-	local glow = Climbs.mode(mode).color
-	local ring = cylinder(model, "PadRing", PAD_RADIUS * 2 + 1, 0.3, at + Vector3.new(0, 0.2, 0), glow, Enum.Material.Neon)
-	ring.CanCollide = false
-	local light = Instance.new("PointLight")
-	light.Color = glow
-	light.Range = 16
-	light.Brightness = 1.2
-	light.Parent = ring
-	local arch = part(
-		model,
-		"PadArch",
-		Vector3.new(PAD_RADIUS * 2 + 2, 1.5, 1.5),
-		CFrame.new(at + Vector3.new(0, 13, PAD_RADIUS + 1)),
-		Color3.fromHex("4a4540"),
-		Enum.Material.Cobblestone
-	)
-	for _, side in { -1, 1 } do
-		part(
-			model,
-			"PadColumn",
-			Vector3.new(1.5, 13, 1.5),
-			CFrame.new(at + Vector3.new(side * (PAD_RADIUS + 0.5), 6.5, PAD_RADIUS + 1)),
-			Color3.fromHex("4a4540"),
-			Enum.Material.Cobblestone
-		)
-	end
-	local board = Instance.new("BillboardGui")
-	board.Size = UDim2.fromOffset(260, 90)
-	board.StudsOffset = Vector3.new(0, 3, 0)
-	board.LightInfluence = 0
-	board.MaxDistance = 120
-	local label = Instance.new("TextLabel")
-	label.Size = UDim2.fromScale(1, 1)
-	label.BackgroundTransparency = 1
-	label.Font = Enum.Font.FredokaOne
-	label.TextScaled = true
-	label.TextColor3 = Color3.fromHex("ffe1b0")
-	label.TextStrokeTransparency = 0.3
-	label.Text = "CLIMB\n0/4"
-	label.Parent = board
-	board.Parent = arch
+	local base, label = Hearth.pad(model, at, Climbs.mode(mode).color)
 	return { index = index, mode = mode, part = base, label = label, members = {}, countdown = nil, launching = false }
 end
 
@@ -378,7 +321,7 @@ function Lobby.returnPlayer(player: Player)
 	if not player.Parent then
 		return
 	end
-	hearthLighting()
+	Hearth.night()
 	task.spawn(function()
 		-- LoadCharacterAsync is the current API; older Studio builds only
 		-- have LoadCharacter.
@@ -457,7 +400,7 @@ end
 local function buildQuickJoin(face: BasePart)
 	local gui = Instance.new("SurfaceGui")
 	gui.Face = Enum.NormalId.Front
-	gui.CanvasSize = Vector2.new(420, 260)
+	gui.CanvasSize = Vector2.new(480, 226)
 	gui.LightInfluence = 0
 	gui.Parent = face
 	local text = Instance.new("TextLabel")
@@ -497,7 +440,7 @@ function Lobby.start(launcher: (players: { Player }, seed: number, opts: LaunchO
 		table.insert(pads, buildPad(built.model, i, spot.at, spot.mode))
 	end
 	buildBoard(built.board)
-	hearthLighting()
+	Hearth.night()
 	Happenings.start(built)
 	GuildBanners.start(built.model, built.halls)
 	buildQuickJoin(built.quickJoin)
