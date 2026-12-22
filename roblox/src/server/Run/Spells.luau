@@ -276,7 +276,7 @@ function Spells.fireProjectiles(run, climber, origin: Vector3, dir: Vector3, opt
 			table.insert(shots, shot)
 		end
 	end
-	broadcastShots("p", shots, { f = book.form, wv = weave })
+	broadcastShots("p", shots, { f = book.form, wv = weave, e = book.element })
 	broadcastShots("p", rear, { f = book.form, wv = weave })
 end
 
@@ -470,7 +470,15 @@ function Spells.lightning(run, climber, origin: Vector3, dir: Vector3, damage: n
 		end
 		segs = { { origin, stop } }
 	end
-	spellEvent:FireAllClients({ k = "ray", o = climber.player.UserId, c = color, w = 0.35 * stats.size, segs = segs, z = true })
+	spellEvent:FireAllClients({
+		k = "ray",
+		o = climber.player.UserId,
+		c = color,
+		w = 0.35 * stats.size,
+		segs = segs,
+		z = true,
+		e = climber.book.element,
+	})
 end
 
 -- An eruption: the floor bursts where you aim (beneath the nearest foe,
@@ -500,7 +508,7 @@ function Spells.eruption(run, climber, origin: Vector3, dir: Vector3, damage: nu
 		if not run.alive or run.phase ~= "play" then
 			return
 		end
-		Spells.fx(run, { t = "rise", p = at, r = radius, c = color })
+		Spells.fx(run, { t = "rise", p = at, r = radius, c = color, e = climber.book and climber.book.element })
 		Spells.makeNoise(run, at, 1.5)
 		for _, foe in table.clone(run.foes) do
 			if foe.alive and foe.targetable then
@@ -532,7 +540,7 @@ function Spells.eruption(run, climber, origin: Vector3, dir: Vector3, damage: nu
 			end
 		end
 	end
-	Spells.fx(run, { t = "warn", p = at, r = radius, d = 0.3, c = color })
+	Spells.fx(run, { t = "warn", p = at, r = radius, d = 0.3, c = color, s = "conjure" })
 	task.delay(0.3, rise)
 	if (stats.linger or 0) > 0 then
 		task.delay(0.95, rise)
@@ -602,7 +610,14 @@ function Spells.ray(run, climber, origin: Vector3, dir: Vector3, damage: number,
 		p = wall.Position + n * 0.3
 	end
 	Spells.makeNoise(run, origin, 1.2)
-	spellEvent:FireAllClients({ k = "ray", o = climber.player.UserId, c = color, w = 0.5 * stats.size, segs = segments })
+	spellEvent:FireAllClients({
+		k = "ray",
+		o = climber.player.UserId,
+		c = color,
+		w = 0.5 * stats.size,
+		segs = segments,
+		e = climber.book.element,
+	})
 end
 
 -- Dead lanterns relit and crates broken along a spell's path.

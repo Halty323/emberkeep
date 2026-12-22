@@ -380,6 +380,7 @@ function Retention.claimBox(player: Player, data: Progression.Profile, now: numb
 	notify:FireClient(player, {
 		title = `Box {box.day} of {Login.BOXES}`,
 		line = table.concat(parts, " and ") .. ". Tomorrow's box waits.",
+		sound = "gift",
 		color = CALENDAR,
 		kind = "banner",
 	})
@@ -398,6 +399,7 @@ function Retention.collectPass(player: Player, data: Progression.Profile): boole
 	notify:FireClient(player, {
 		title = if #rewards == 1 then `Lantern Pass, tier {last}` else `Lantern Pass, tiers {rewards[1].tier} to {last}`,
 		line = `{got}.`,
+		sound = "gift",
 		color = def.color,
 		kind = "banner",
 	})
@@ -520,6 +522,7 @@ function Retention.live(player: Player, data: Progression.Profile, numbers: { [s
 				seen[key .. ":half"] = true
 				notify:FireClient(player, {
 					title = "Quest done",
+					sound = "quest",
 					line = `{Quests.text(p.quest)}. It pays when the climb ends.`,
 					color = QUEST,
 					kind = "small",
@@ -815,6 +818,9 @@ Retention.SETTINGS = {
 		return if type(v) == "boolean" then v else nil
 	end,
 	volume = function(v: any)
+		return if type(v) == "number" and v == v then math.clamp(v, 0, 1) else nil
+	end,
+	music = function(v: any)
 		return if type(v) == "number" and v == v then math.clamp(v, 0, 1) else nil
 	end,
 	sensitivity = function(v: any)

@@ -836,7 +836,7 @@ function Foes.kill(run, foe, killer)
 	if not foe.inert then
 		-- k: who gets the kill, for their finisher.
 		local by = if credit and credit.player then credit.player.UserId else nil
-		Spells.fx(run, { t = "burst", p = at, c = foe.def.color, n = if foe.boss then 24 else 12, k = by })
+		Spells.fx(run, { t = "burst", p = at, c = foe.def.color, n = if foe.boss then 24 else 12, k = by, s = "kill" })
 		Spells.makeNoise(run, at, 1.5)
 	end
 	if not foe.inert then

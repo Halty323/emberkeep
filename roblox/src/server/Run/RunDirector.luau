@@ -96,7 +96,7 @@ function RunDirector.relight(run, _room, lantern, climber)
 	if run.boss and run.boss.alive and run.boss.spec.onRelight then
 		run.boss.spec.onRelight(run, run.boss)
 	end
-	Spells.fx(run, { t = "ring", p = lantern.position + Vector3.new(0, 8, 0), r = 4, c = Color3.fromHex("ffcf7a") })
+	Spells.fx(run, { t = "ring", p = lantern.position + Vector3.new(0, 8, 0), r = 4, c = Color3.fromHex("ffcf7a"), s = "lantern" })
 	if climber then
 		climber.summary.relights += 1
 	end

@@ -123,7 +123,7 @@ local function card(parent: Instance, option, order: number, onPick: () -> (), n
 		if option.full then
 			return
 		end
-		Sounds.play("click", 0.5, 1)
+		Sounds.play("click")
 		onPick()
 	end)
 	return b
@@ -152,7 +152,7 @@ local function bargainCard(parent: Instance, option, order: number, onPay: (stri
 		local pay = Ui.button(f, price[3], Color3.fromHex("3a2a3e"), { LayoutOrder = 3 + i * 2, Size = UDim2.new(1, 0, 0, 34) })
 		pay.TextSize = 16
 		pay.Activated:Connect(function()
-			Sounds.play("click", 0.5, 0.8)
+			Sounds.play("curse")
 			onPay(price[1])
 		end)
 	end
@@ -321,7 +321,7 @@ local function partyCard(parent: Instance, member, order: number)
 	local add = Ui.button(slab, "Add Friend", Color3.fromHex("3a4a3a"), { Size = UDim2.new(1, 0, 0, 28), LayoutOrder = 4, Visible = false })
 	add.TextSize = 15
 	add.Activated:Connect(function()
-		Sounds.play("click", 0.5, 1)
+		Sounds.play("click")
 		pcall(function()
 			StarterGui:SetCore("PromptSendFriendRequest", other)
 		end)
@@ -352,8 +352,9 @@ function Menus.results(message)
 		else "Your light went out"
 	local _, panel = overlay(title)
 	staysOpen = message.left == true
-	if message.won then
-		Sounds.play("victory", 0.6, 1)
+	Sounds.play(if message.won then "victory" else "defeat")
+	if message.levelAfter > message.levelBefore then
+		task.delay(2.2, Sounds.play, "levelup")
 	end
 	local minutes = math.floor(message.seconds / 60)
 	local seconds = message.seconds % 60

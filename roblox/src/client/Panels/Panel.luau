@@ -124,7 +124,7 @@ local function drawTabs()
 		end
 		b.Activated:Connect(function()
 			if tabIndex ~= i then
-				Sounds.play("click", 0.4, 1.1)
+				Sounds.play("tab")
 				tabIndex = i
 				drawTabs()
 				Panel.refresh(true)
@@ -262,7 +262,7 @@ function Panel.button(parent: Instance, text: string, onClick: () -> (), props: 
 	end
 	b.Activated:Connect(function()
 		if on then
-			Sounds.play("click", 0.5, 1)
+			Sounds.play("click")
 			onClick()
 		end
 	end)
@@ -366,7 +366,7 @@ function Panel.start()
 	Ui.diamond(close, Vector2.new(20, 20), 16, C.ring)
 	Ui.text(close, "X", 18, C.text, { Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center })
 	close.Activated:Connect(function()
-		Sounds.play("click", 0.4, 0.9)
+		Sounds.play("close")
 		Panel.close()
 	end)
 

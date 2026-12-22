@@ -27,8 +27,8 @@ local function levelOf(data: Progression.Profile): number
 	return (Progression.levelOf(data.xp))
 end
 
-local function tell(player: Player, title: string, line: string, color: Color3?, kind: string?)
-	notify:FireClient(player, { title = title, line = line, color = color or GOLD, kind = kind or "small" })
+local function tell(player: Player, title: string, line: string, color: Color3?, kind: string?, sound: string?)
+	notify:FireClient(player, { title = title, line = line, color = color or GOLD, kind = kind or "small", sound = sound })
 end
 
 -- The title shown over the player's head.
@@ -177,7 +177,8 @@ function Satchel.buy(player: Player, data: Progression.Profile, where: string, i
 		`{c.name} is yours`,
 		`{Cosmetics.kindText(c)}, for {price} {money}.{if worn then " You're wearing it now." else " Wear it from the Satchel."}`,
 		Cosmetics.RARITY_COLOR[c.rarity],
-		"banner"
+		"banner",
+		"bought"
 	)
 	return true
 end
@@ -202,7 +203,7 @@ function Satchel.buyBundle(player: Player, data: Progression.Profile, id: string
 	for _, piece in bundle.items do
 		data.owned[piece] = true
 	end
-	tell(player, `{bundle.name} is yours`, `All of it, for {price} Glimmers. Wear it from the Satchel.`, GOLD, "banner")
+	tell(player, `{bundle.name} is yours`, `All of it, for {price} Glimmers. Wear it from the Satchel.`, GOLD, "banner", "bought")
 	return true
 end
 
@@ -236,7 +237,8 @@ function Satchel.levelGifts(player: Player, data: Progression.Profile, announce:
 							`Level {c.level} gift: {c.name}`,
 							`{Cosmetics.kindText(c)}. Find it in your Satchel.`,
 							Cosmetics.RARITY_COLOR[c.rarity],
-							"banner"
+							"banner",
+							"gift"
 						)
 					end
 				end)

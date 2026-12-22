@@ -47,7 +47,7 @@ local function small(text: string, order: number, color: Color3, fn: () -> ()): 
 	pad.PaddingRight = UDim.new(0, 12)
 	pad.Parent = b
 	b.Activated:Connect(function()
-		Sounds.play("click", 0.5, 1)
+		Sounds.play("click")
 		fn()
 	end)
 	return b
@@ -117,7 +117,7 @@ end
 
 local function answer(key: string, yes: boolean)
 	SocialState.answer(key, yes)
-	Sounds.play("click", 0.5, if yes then 1.2 else 0.8)
+	Sounds.play("click", 1, if yes then 1.2 else 0.8)
 	drop(key)
 end
 
@@ -164,7 +164,7 @@ local function show(prompt)
 		BackgroundColor3 = C.gold,
 	})
 	table.insert(prompts, { key = prompt.key, frame = frame, bar = bar, ends = os.clock() + prompt.seconds, seconds = prompt.seconds })
-	Sounds.play("relic", 0.35, 1.3)
+	Sounds.play("call")
 end
 
 -- The keys answer the oldest card, and do nothing when no card is up.

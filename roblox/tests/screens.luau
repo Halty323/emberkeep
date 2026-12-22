@@ -74,6 +74,15 @@ local sent: { { event: string, args: { any } } } = {}
 roblox.implementMethod("RemoteEvent", "FireServer", function(event, ...)
 	table.insert(sent, { event = event.Name, args = { ... } })
 end)
+-- A sound "plays" by being written down.
+local heard: { any } = {}
+roblox.implementMethod("Sound", "Play", function(sound)
+	table.insert(heard, sound)
+end)
+roblox.implementMethod("Sound", "Stop", function() end)
+roblox.implementProperty("Sound", "IsPlaying", function()
+	return false
+end)
 roblox.implementMethod("Model", "PivotTo", function() end)
 roblox.implementMethod("Model", "GetPivot", function()
 	return roblox.CFrame.new()
@@ -178,7 +187,7 @@ local function newClient(attributes: { [string]: any })
 			end,
 		},
 		ContextActionService = quiet,
-		SoundService = quiet,
+		SoundService = folder("SoundService"),
 		Debris = quiet,
 		TweenService = {
 			Create = function()
@@ -275,7 +284,19 @@ local function newClient(attributes: { [string]: any })
 	local server = scripts("src/server")
 	server.Run = scripts("src/server/Run")
 	server.Run.Parent = server
-	loaded[client.Sounds] = quiet
+	-- What the screens play is written down by name, and has to exist.
+	local cues: { string } = {}
+	local sounds
+	loaded[client.Sounds] = {
+		play = function(name)
+			assert(sounds.has(name), `no sound called {name}`)
+			table.insert(cues, name)
+		end,
+		at = function(name)
+			assert(sounds.has(name), `no sound called {name}`)
+			table.insert(cues, name)
+		end,
+	}
 	loaded[client.SpellFx] = quiet
 	loaded[client.CameraController] = quiet
 	loaded[client.Controls] = quiet
@@ -288,6 +309,11 @@ local function newClient(attributes: { [string]: any })
 					script = m,
 					require = load,
 					task = task,
+					TweenInfo = {
+						new = function()
+							return {}
+						end,
+					},
 					game = {
 						GetService = function(_, name)
 							return assert(services[name], `no stand-in for {name}`)
@@ -312,7 +338,8 @@ local function newClient(attributes: { [string]: any })
 		return loaded[m]
 	end
 
-	local self = { player = you, storage = storage, gui = gui, workspace = world }
+	sounds = load(module("src/client/Sounds.luau", client))
+	local self = { player = you, storage = storage, gui = gui, workspace = world, cues = cues, sounds = sounds }
 	function self.shared(name: string)
 		return load(assert(shared[name], name))
 	end
@@ -321,6 +348,11 @@ local function newClient(attributes: { [string]: any })
 	end
 	function self.server(name: string)
 		return load(assert(server[name], name))
+	end
+	-- The server changes something about the climb or the player.
+	function self.set(thing: any, name: string, value: any)
+		thing:SetAttribute(name, value)
+		signalOf(thing, `attribute:{name}`).fire()
 	end
 	function self.receive(remote: string, message: any)
 		signalOf(remotes:FindFirstChild(remote), "OnClientEvent").fire(message)
@@ -785,6 +817,120 @@ test("A quest reroll: free, then bought ones, then Embers, or a video", function
 	show({ freeReroll = false })
 	client.press("Watch a video for one quest reroll")
 	assert(lastSent("Store").op == "ad", "the server shows it")
+end)
+
+-- Sound -------------------------------------------------------------------------------------
+
+test("Every sound the code asks for exists, and every file it is in", function()
+	local client = open()
+	local asked = 0
+	local function scan(folder: string)
+		for _, entry in fs.readDir(folder) do
+			local path = `{folder}/{entry}`
+			if fs.isDir(path) then
+				scan(path)
+			elseif string.find(entry, "%.luau$") then
+				local source = fs.readFile(path)
+				for _, pattern in { 'Sounds%.play%("([%w_]+)"', 'Sounds%.at%("([%w_]+)"', '[%s,{]s = "([%a_]+)"', 'sound = "([%a_]+)"' } do
+					for name in string.gmatch(source, pattern) do
+						asked += 1
+						assert(client.sounds.has(name), `{path} asks for {name}`)
+					end
+				end
+			end
+		end
+	end
+	scan("src/client")
+	scan("src/server")
+	assert(asked > 40, `only {asked} found`)
+	for _, element in client.shared("Forge").ELEMENT_ORDER do
+		assert(client.sounds.has(`cast_{element}`) and client.sounds.has(`rise_{element}`), element)
+	end
+	local sheet = client.shared("SoundSheet")
+	assert(fs.isFile("assets/audio/effects.ogg"), "the sheet")
+	for name in sheet.MUSIC do
+		assert(fs.isFile(`assets/audio/{name}.ogg`), name)
+	end
+	-- No region runs into the next.
+	local list = {}
+	for _, region in sheet.REGIONS do
+		table.insert(list, region)
+	end
+	table.sort(list, function(a, b)
+		return a[1] < b[1]
+	end)
+	for i = 2, #list do
+		assert(list[i][1] > list[i - 1][1] + list[i - 1][2] + 0.05, `region {i}`)
+	end
+end)
+
+test("Effects: a built-in sound stands in until the sheet is uploaded", function()
+	table.clear(heard)
+	local client = open()
+	client.sounds.play("cast_ember")
+	assert(string.find(heard[1].SoundId, "rbxasset://"), "built in")
+	client.sounds.play("stair") -- nothing of Roblox's is like it
+	assert(#heard == 1, "nothing")
+	client.shared("AssetIds").audio = { effects = 77 }
+	client.sounds.play("stair")
+	local region = client.shared("SoundSheet").REGIONS.stair
+	assert(heard[2].SoundId == "rbxassetid://77" and heard[2].PlaybackRegionsEnabled, "from the sheet")
+	assert(math.abs(heard[2].PlaybackRegion.Min - region[1]) < 1e-3, "at its place")
+	client.player:SetAttribute("Set_volume", 0)
+	client.sounds.play("stair")
+	assert(#heard == 2, "silent when sound is off")
+end)
+
+test("Music: a loop for each place", function()
+	local client = open()
+	local pick = client.module("Music").pick
+	local function at(changes: { [string]: any }): string?
+		local place = { inRun = true, mode = "climb", raid = false, boss = false, floor = 1, over = false }
+		for key, value in changes do
+			place[key] = value
+		end
+		return pick(place)
+	end
+	assert(at({ inRun = false }) == "hearth" and at({ mode = "yard" }) == "hearth")
+	assert(at({}) == "climb" and at({ floor = 4 }) == "climb" and at({ floor = 5 }) == "summit")
+	assert(at({ boss = true, floor = 6 }) == "boss" and at({ raid = true }) == "raid")
+	assert(at({ over = true }) == nil, "quiet for the results")
+	for _, name in { "hearth", "climb", "summit", "boss", "raid" } do
+		assert(client.shared("SoundSheet").MUSIC[name], name)
+	end
+	-- Uploaded: it plays, and changes with the climb.
+	table.clear(heard)
+	client.shared("AssetIds").audio = { hearth = 1, boss = 2 }
+	client.module("Music").start()
+	assert(heard[1].SoundId == "rbxassetid://1" and heard[1].Looped, "the Hearth's")
+	local runState = client.storage.RunState
+	client.set(client.player, "InRun", true)
+	client.set(runState, "BossName", "The Warden")
+	assert(heard[2].SoundId == "rbxassetid://2", "the boss's")
+end)
+
+test("The climb is heard: doors, wardens, floors, and lights going out", function()
+	local client = open({ Level = 4 })
+	client.module("Cues").start()
+	local runState = client.storage.RunState
+	client.set(runState, "Remaining", 5)
+	assert(#client.cues == 0, "not in the Hearth")
+	client.set(runState, "Remaining", nil)
+	client.player:SetAttribute("InRun", true)
+	client.set(runState, "FloorNumber", 1)
+	client.set(runState, "Remaining", 5)
+	client.set(runState, "Remaining", 4)
+	client.set(runState, "BossName", "The Warden")
+	client.set(runState, "BossName", nil)
+	client.set(runState, "Remaining", nil)
+	client.set(runState, "FloorNumber", 2)
+	client.set(client.player, "Downed", true)
+	client.set(client.player, "Downed", false)
+	local got = table.concat(client.cues, " ")
+	assert(got == "door_slam door_lock boss gate stair down relight", got)
+	client.player:SetAttribute("InRun", false)
+	client.set(client.player, "Level", 5)
+	assert(client.cues[#client.cues] == "levelup")
 end)
 
 -- Raids -------------------------------------------------------------------------------------

@@ -212,6 +212,22 @@ local function removeVisual(v, burst: boolean)
 	v.part:Destroy()
 end
 
+-- Your own spells are heard close; everyone else's come from where they are.
+-- (Shots that follow from another spell carry no element, and make no sound.)
+local function castSound(message, hostile: boolean, mine: boolean)
+	local first = message.shots[1]
+	local pitch = 0.95 + math.random() * 0.12
+	if hostile then
+		Sounds.at("cast_wax", first[2], 1, pitch * 0.8)
+	elseif not message.e then
+		return
+	elseif mine then
+		Sounds.play(`cast_{message.e}`, 1, pitch)
+	else
+		Sounds.at(`cast_{message.e}`, first[2], 0.8, pitch)
+	end
+end
+
 local function addShots(message)
 	local hostile = message.k == "h"
 	local mine = message.o == player.UserId
@@ -244,9 +260,7 @@ local function addShots(message)
 		part.CFrame = CFrame.lookAt(pos, pos + dir)
 		shots[id] = v
 	end
-	if mine and not hostile then
-		Sounds.play("cast", 0.35, 1 + math.random() * 0.15)
-	end
+	castSound(message, hostile, mine)
 end
 
 local runState = game:GetService("ReplicatedStorage"):WaitForChild("RunState")
@@ -593,7 +607,7 @@ function SpellFx.finisher(at: Vector3, look, big: boolean)
 		task.delay(0.15, function()
 			SpellFx.ring(at, 8 * scale, color, 0.5)
 		end)
-		Sounds.play("reaction", 0.3, 1.6)
+		Sounds.at("stair", at, 0.5, 1.5)
 	elseif style == "star" or style == "nova" then
 		local star = basePart("Nova", Vector3.one, color)
 		star.Shape = Enum.PartType.Ball
@@ -671,13 +685,12 @@ function SpellFx.beat(at: Vector3, color: Color3)
 	grade.TintColor = Color3.new(1, 1, 1)
 	TweenService:Create(grade, TweenInfo.new(0.12), { Saturation = -0.6, Brightness = 0.08 }):Play()
 	TweenService:Create(camera, TweenInfo.new(0.18, Enum.EasingStyle.Quad), { FieldOfView = fov - 9 }):Play()
-	Sounds.play("reaction", 0.7, 0.55)
+	Sounds.play("fallen")
 	SpellFx.ring(at, 30, color)
 	SpellFx.burst(at + Vector3.new(0, 3, 0), color, 30)
 	task.delay(0.9, function()
 		TweenService:Create(grade, TweenInfo.new(1.1), { Saturation = 0, Brightness = 0, TintColor = Color3.new(1, 1, 1) }):Play()
 		TweenService:Create(camera, TweenInfo.new(0.9, Enum.EasingStyle.Quad), { FieldOfView = fov }):Play()
-		Sounds.play("victory", 0.35, 1.1)
 	end)
 end
 
@@ -706,8 +719,11 @@ function SpellFx.start()
 			if skin and last then
 				SpellFx.impact(last[2], message.c, skin)
 			end
+			local sound, pitch = if message.z then "crack" else "ray", 0.95 + math.random() * 0.12
 			if message.o == player.UserId then
-				Sounds.play("ray", 0.35, 1 + math.random() * 0.1)
+				Sounds.play(sound, 1, pitch)
+			elseif message.segs[1] then
+				Sounds.at(sound, message.segs[1][1], 0.8, pitch)
 			end
 		else
 			addShots(message)
@@ -727,7 +743,7 @@ function SpellFx.start()
 		for _, hit in list do
 			if hit.r then
 				floatText(hit.p, hit.r, hit.c, 34, 5)
-				Sounds.play("reaction", 0.6, 1)
+				Sounds.play("reaction", 1, 0.92 + math.random() * 0.16)
 			elseif hit.d then
 				local shown = Settings.get("numbers") ~= false -- off: the hit still sounds
 				if shown and hit.g then
@@ -737,13 +753,16 @@ function SpellFx.start()
 				end
 				if os.clock() - hitSoundAt > 0.05 then
 					hitSoundAt = os.clock()
-					Sounds.play("hit", 0.25, 0.9 + math.random() * 0.3)
+					Sounds.play(if hit.x then "crit" else "hit", 1, 0.9 + math.random() * 0.25)
 				end
 			end
 		end
 	end)
 	Net.event("Fx").OnClientEvent:Connect(function(list)
 		for _, fx in list do
+			if fx.s and fx.p then
+				Sounds.at(fx.s, fx.p, 1, 0.94 + math.random() * 0.12)
+			end
 			if fx.t == "ring" then
 				SpellFx.ring(fx.p, fx.r, fx.c)
 			elseif fx.t == "burst" then
@@ -773,6 +792,9 @@ function SpellFx.start()
 					Transparency = 1,
 				}):Play()
 				Debris:AddItem(column, 0.4)
+				if fx.e then
+					Sounds.at(`rise_{fx.e}`, fx.p, 1, 0.94 + math.random() * 0.12)
+				end
 				SpellFx.burst(fx.p + Vector3.new(0, 2, 0), fx.c, 12)
 			elseif fx.t == "wave" then
 				SpellFx.wave(fx.p, fx.s, fx.r, fx.c, fx.g, fx.n)
@@ -817,7 +839,7 @@ function SpellFx.start()
 				SpellFx.beat(fx.p, fx.c)
 			elseif fx.t == "hurt" then
 				CameraController.shake(0.35)
-				Sounds.play("hurt", 0.6, 1)
+				Sounds.play("hurt")
 				if onHurt then
 					onHurt()
 				end

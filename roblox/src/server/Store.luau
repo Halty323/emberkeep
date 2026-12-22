@@ -40,9 +40,9 @@ local SOFT = Color3.fromHex("e0a18b")
 local RETRIES = { 5, 25, 120 } -- seconds before asking Roblox again
 
 local notify = Net.event("Notify")
-local function tell(player: Player, title: string, line: string, color: Color3?, kind: string?)
+local function tell(player: Player, title: string, line: string, color: Color3?, kind: string?, sound: string?)
 	if player.Parent then
-		notify:FireClient(player, { title = title, line = line, color = color or GLIMMER, kind = kind or "small" })
+		notify:FireClient(player, { title = title, line = line, color = color or GLIMMER, kind = kind or "small", sound = sound })
 	end
 end
 
@@ -85,7 +85,7 @@ local function give(player: Player, data: Progression.Profile, product: Products
 		log(player, true, Season.PREMIUM_GLIMMERS, data.glimmers, "IAP", product.key)
 	end
 	if #parts > 0 then
-		tell(player, "Thank you", `You have {table.concat(parts, ", ")}.`, GLIMMER, "banner")
+		tell(player, "Thank you", `You have {table.concat(parts, ", ")}.`, GLIMMER, "banner", "bought")
 	end
 end
 
@@ -107,9 +107,9 @@ end
 
 -- Asks Roblox something, and again a little later if it does not answer.
 local function ask(player: Player, what: string, question: () -> any): any
-	for i = 0, #RETRIES do
-		if i > 0 then
-			task.wait(RETRIES[i])
+	for try = 1, #RETRIES + 1 do
+		if try > 1 then
+			task.wait(RETRIES[try - 1])
 		end
 		if not player.Parent then
 			return nil
@@ -166,7 +166,8 @@ local function giveMonth(player: Player, data: Progression.Profile, start: numbe
 		`{Keeper.NAME}, month {data.keeper.months}`,
 		`{gift.glimmers} Glimmers{if lantern then ` and {lantern.name}` else ""}. Thank you for keeping the fire.`,
 		GLIMMER,
-		"banner"
+		"banner",
+		"gift"
 	)
 end
 
@@ -358,13 +359,14 @@ local function gift(from: Player, message: any)
 	Profiles.update(to, function(data)
 		thing.put(to, data)
 	end, true)
-	tell(from, "Gift sent", `{to.DisplayName} has {thing.name}, for {thing.price} Glimmers.`, GLIMMER, "banner")
+	tell(from, "Gift sent", `{to.DisplayName} has {thing.name}, for {thing.price} Glimmers.`, GLIMMER, "banner", "bought")
 	tell(
 		to,
 		`A gift from {from.DisplayName}`,
 		`{string.upper(string.sub(thing.name, 1, 1))}{string.sub(thing.name, 2)} is in your Satchel.`,
 		GLIMMER,
-		"banner"
+		"banner",
+		"gift"
 	)
 end
 

@@ -72,7 +72,7 @@ local function colorOf(node): Color3
 end
 
 local function send(message)
-	Sounds.play("click", 0.5, 1.15)
+	Sounds.play("tab", 1, 1.15)
 	treeEvent:FireServer(message)
 end
 
@@ -329,7 +329,7 @@ local function build()
 		nodeFrames[node.id] = { diamond = diamond, ring = ring }
 		button.Activated:Connect(function()
 			if not TreePanel.dragged then
-				Sounds.play("click", 0.35, 1.3)
+				Sounds.play("tab", 1, 1.3)
 				choose(node.id)
 			end
 		end)
