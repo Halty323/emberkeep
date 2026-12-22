@@ -493,7 +493,8 @@ function Decor.wallSide(
 	roomType: string,
 	rng: Rng.Rng,
 	look: Floors.Look,
-	hidden: boolean?
+	hidden: boolean?,
+	picture: boolean? -- a painting hangs in the middle
 )
 	local fight = roomType == "combat" or roomType == "boss"
 	if hidden then
@@ -502,7 +503,7 @@ function Decor.wallSide(
 		rng:chance(0.6)
 	elseif hasPortal then
 		doorFrame(parent, centre, d, look)
-	elseif rng:chance(0.6) then
+	elseif rng:chance(0.6) and not picture then
 		sconce(parent, centre, d, 0)
 	end
 	-- The two stretches between the doorway and the corner lanterns.

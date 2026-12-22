@@ -124,7 +124,7 @@ local function drawTabs()
 		end
 		b.Activated:Connect(function()
 			if tabIndex ~= i then
-				Sounds.play("click", 0.4, 1.1)
+				Sounds.play("tab")
 				tabIndex = i
 				drawTabs()
 				Panel.refresh(true)
@@ -262,10 +262,35 @@ function Panel.button(parent: Instance, text: string, onClick: () -> (), props: 
 	end
 	b.Activated:Connect(function()
 		if on then
-			Sounds.play("click", 0.5, 1)
+			Sounds.play("click")
 			onClick()
 		end
 	end)
+	return b
+end
+
+-- A button that spends something: the first tap asks, a second within a few
+-- seconds does it.
+function Panel.confirm(parent: Instance, text: string, onClick: () -> (), props: { [string]: any }?, enabled: boolean?): TextButton
+	local armed = 0
+	local b: TextButton
+	b = Panel.button(parent, text, function()
+		if armed > 0 then
+			armed = 0
+			b.Text = text
+			onClick()
+			return
+		end
+		local mine = os.clock()
+		armed = mine
+		b.Text = "Sure?"
+		task.delay(3, function()
+			if armed == mine and b.Parent then
+				armed = 0
+				b.Text = text
+			end
+		end)
+	end, props, enabled)
 	return b
 end
 
@@ -341,7 +366,7 @@ function Panel.start()
 	Ui.diamond(close, Vector2.new(20, 20), 16, C.ring)
 	Ui.text(close, "X", 18, C.text, { Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center })
 	close.Activated:Connect(function()
-		Sounds.play("click", 0.4, 0.9)
+		Sounds.play("close")
 		Panel.close()
 	end)
 

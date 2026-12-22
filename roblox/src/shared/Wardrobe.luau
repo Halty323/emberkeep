@@ -1,7 +1,8 @@
 --!strict
 -- The Satchel's rules, with no Instances so the tests can check them: what
 -- a player may wear, saved outfits, the Ember shop's daily six, the
--- Wandering Pedlar's three, and the Hearth's hourly clock.
+-- Wandering Pedlar's three, the Glimmer shop's four and weekly bundle, and
+-- the Hearth's hourly clock.
 --
 -- The clock runs on UTC like the rest of the game:
 --   on the hour     the Ember Shower, 2 minutes
@@ -15,6 +16,7 @@ local Rng = require(script.Parent.Rng)
 export type Equipped = { [string]: string }
 export type Outfit = { name: string, equipped: Equipped }
 export type Offer = { id: string, price: number, deal: boolean }
+export type Bundle = { id: string, name: string, line: string, items: { string } }
 
 local Wardrobe = {}
 
@@ -22,6 +24,8 @@ Wardrobe.LEVEL = 5 -- the wardrobe opens (the plan's level gate)
 Wardrobe.OUTFITS = 3
 Wardrobe.SHOP_SIZE = 6
 Wardrobe.PEDLAR_SIZE = 3
+Wardrobe.GLIMMER_SIZE = 4
+Wardrobe.BUNDLE_DISCOUNT = 0.7 -- of what its pieces cost one by one
 Wardrobe.PEDLAR_DISCOUNT = 0.75 -- what the Pedlar charges for a shop item
 Wardrobe.SHOWER_SECONDS = 120
 Wardrobe.PEDLAR_AT = 1800 -- seconds past the hour
@@ -233,11 +237,84 @@ function Wardrobe.pedlarFor(hour: number): { Offer }
 	return out
 end
 
+-- The Glimmer shop's four for a day. The shelf is shuffled and dealt out
+-- four at a time, so everything comes round again within two weeks and nobody
+-- waits on luck for the one thing they want.
+function Wardrobe.glimmerFor(day: number): { Offer }
+	local shelf = pool("glimmer")
+	local days = math.max(1, math.ceil(#shelf / Wardrobe.GLIMMER_SIZE))
+	local list = Rng.derive("glimmer-shop", day // days):shuffle(shelf)
+	local out: { Offer } = {}
+	for i = 1, math.min(Wardrobe.GLIMMER_SIZE, #list) do
+		local c = list[((day % days) * Wardrobe.GLIMMER_SIZE + i - 1) % #list + 1]
+		table.insert(out, { id = c.id, price = c.glimmers or 0, deal = false })
+	end
+	return out
+end
+
+-- Sets sold together, a new one each Monday.
+Wardrobe.BUNDLES = {
+	{
+		id = "stormcaller",
+		name = "The Stormcaller's Set",
+		line = "Weather, by appointment.",
+		items = { "lantern_thunderhead", "familiar_stormbat", "trail_lightning", "finisher_thunderclap" },
+	},
+	{
+		id = "deepwater",
+		name = "The Diver's Set",
+		line = "From the bottom of the Cistern, and then some.",
+		items = { "lantern_deepwater", "familiar_moonjelly", "trail_undertow", "finisher_breaker" },
+	},
+	{
+		id = "glazier",
+		name = "The Glazier's Set",
+		line = "Coloured glass, handled with care.",
+		items = { "lantern_rosewindow", "skin_prism", "nameplate_stained", "finisher_shatter" },
+	},
+	{
+		id = "sexton",
+		name = "The Sexton's Set",
+		line = "For those who keep the quiet company.",
+		items = { "lantern_cryptmoon", "familiar_gravecat", "trail_marigold", "finisher_souls" },
+	},
+	{
+		id = "clockmaker",
+		name = "The Clockmaker's Set",
+		line = "Everything in it runs on time.",
+		items = { "lantern_gearcage", "familiar_windup", "skin_clockwork", "nameplate_cogs" },
+	},
+	{
+		id = "beekeeper",
+		name = "The Beekeeper's Set",
+		line = "Sweet, golden, and a little loud.",
+		items = { "lantern_hive", "familiar_honeybee", "trail_honey", "nameplate_honeycomb" },
+	},
+} :: { Bundle }
+
+function Wardrobe.bundleFor(week: number): Bundle
+	return Wardrobe.BUNDLES[week % #Wardrobe.BUNDLES + 1]
+end
+
+-- A bundle's price counts only what the player does not have, so owning a
+-- piece already never wastes a Glimmer. nil when they have all of it.
+function Wardrobe.bundlePrice(bundle: Bundle, owned: { [string]: boolean }): number?
+	local full = 0
+	for _, id in bundle.items do
+		local c = Cosmetics.byId[id]
+		if c and not owned[id] then
+			full += c.glimmers or 0
+		end
+	end
+	return if full > 0 then math.floor(full * Wardrobe.BUNDLE_DISCOUNT / 10 + 0.5) * 10 else nil
+end
+
 -- What each shop takes: the profile field it is paid from, and its name.
 Wardrobe.CURRENCY = {
 	shop = { field = "embers", name = "Embers" },
 	pedlar = { field = "embers", name = "Embers" },
 	valor = { field = "marks", name = "Marks" },
+	glimmer = { field = "glimmers", name = "Glimmers" },
 	holiday = { field = "tokens", name = "tokens" }, -- kept in the holiday's own record
 }
 
@@ -250,6 +327,12 @@ function Wardrobe.priceNow(where: string, id: string, now: number): number?
 	elseif where == "holiday" then
 		local holiday = Calendar.holiday(now)
 		return if holiday then Holidays.price(holiday.def, id) else nil
+	elseif where == "glimmer" then
+		for _, offer in Wardrobe.glimmerFor(now // 86400) do
+			if offer.id == id then
+				return offer.price
+			end
+		end
 	elseif where == "shop" then
 		for _, offer in Wardrobe.shopFor(now // 86400) do
 			if offer.id == id then

@@ -475,7 +475,7 @@ function Actives.detonate(run, bomb)
 	if bomb.part then
 		bomb.part:Destroy()
 	end
-	run.Spells.fx(run, { t = "burst", p = at + Vector3.new(0, 2, 0), c = Color3.fromHex("ffb070"), n = 22 })
+	run.Spells.fx(run, { t = "burst", p = at + Vector3.new(0, 2, 0), c = Color3.fromHex("ffb070"), n = 22, s = "blast" })
 	run.Spells.fx(run, { t = "ring", p = at, r = radius, c = Color3.fromHex("e88a64") })
 	run.Spells.fx(run, { t = "shake", m = 0.4, p = at })
 	run.Spells.makeNoise(run, at, 3)

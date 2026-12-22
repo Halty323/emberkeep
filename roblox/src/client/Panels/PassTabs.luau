@@ -10,6 +10,7 @@ local Holidays = require(Shared.Holidays)
 local Season = require(Shared.Season)
 
 local MetaState = require(script.Parent.Parent.MetaState)
+local Purchases = require(script.Parent.Parent.Purchases)
 local Ui = require(script.Parent.Parent.Ui)
 local Panel = require(script.Parent.Panel)
 local ShopPanel = require(script.Parent.ShopPanel)
@@ -18,6 +19,7 @@ local Swatch = require(script.Parent.Swatch)
 local PassTabs = {}
 
 local C = Ui.colors
+local PREMIUM = Color3.fromHex("a9d8ff")
 local TILE, GAP = 98, 6
 
 -- Where the track was scrolled to, so a redraw does not move it. It goes
@@ -43,24 +45,24 @@ local function questRow(card: Frame, text: string, have: number, need: number, p
 	Panel.bar(card, have / need, if done then C.ward else color)
 end
 
--- One tier of the track.
-local function tierTile(track: ScrollingFrame, def, tier: number, record)
-	local reward = Season.reward(def, tier)
-	local collected = tier <= record.claimed
-	local reached = tier <= Season.tier(record)
+-- One tier of a track: the free one, or the premium one under it.
+local function tierTile(track: ScrollingFrame, def, tier: number, record, premium: boolean)
+	local reward = if premium then Season.premiumReward(def, tier) else Season.reward(def, tier)
+	local collected = tier <= (if premium then record.claimedPremium else record.claimed)
+	local reached = tier <= Season.tier(record) and (record.premium or not premium)
 	local cosmetic = reward.cosmetic and Cosmetics.byId[reward.cosmetic]
 	local edge = if reached and not collected then C.gold elseif cosmetic then Cosmetics.RARITY_COLOR[cosmetic.rarity] else C.panelEdge
 	local tile = Ui.frame(track, {
-		Position = UDim2.fromOffset((tier - 1) * (TILE + GAP) + 2, 2),
+		Position = UDim2.fromOffset((tier - 1) * (TILE + GAP) + 2, if premium then 146 else 2),
 		Size = UDim2.fromOffset(TILE, 138),
 		BackgroundColor3 = if reached then C.ring else C.shadow,
 		BackgroundTransparency = if collected then 0.45 else 0.15,
 	})
 	Ui.corner(tile, 6)
 	Ui.stroke(tile, edge, if reached and not collected then 2.5 else 1)
-	Ui.text(tile, tostring(tier), 14, if reached then C.gold else C.muted, {
+	Ui.text(tile, if premium then `{tier} ◆` else tostring(tier), 14, if reached then C.gold else C.muted, {
 		Position = UDim2.fromOffset(6, 2),
-		Size = UDim2.fromOffset(30, 16),
+		Size = UDim2.fromOffset(40, 16),
 	})
 	local middle = Ui.frame(tile, {
 		BackgroundTransparency = 1,
@@ -94,6 +96,46 @@ local function tierTile(track: ScrollingFrame, def, tier: number, record)
 		TextYAlignment = Enum.TextYAlignment.Center,
 		Font = Ui.bodyFont,
 	})
+end
+
+-- The premium track: what it adds and how to open it, or that it is open.
+local function premiumCard(body: ScrollingFrame, def, record)
+	local card = Panel.card(body, PREMIUM)
+	Panel.heading(card, "Premium track ◆").TextColor3 = PREMIUM
+	if record.premium then
+		Panel.para(card, "It's yours this season. Its tiers are collected together with the free ones.", C.text)
+		return
+	end
+	local first = Cosmetics.byId[def.premium[1]]
+	local tier = Season.tier(record)
+	Panel.para(
+		card,
+		`Beside the free track: {#def.premium} looks made for {def.name}, and {Season.PREMIUM_BACK_ALL} Glimmers back along the way. <b>{first.name}</b> is yours at once{if tier
+				> 0
+			then `, with everything up to tier {math.min(tier, Season.TIERS)}`
+			else ""}. Looks only: it does not make Light come faster or a climb easier.`,
+		C.text
+	)
+	local left = Calendar.season(os.time()).ends - os.time()
+	if left < 21 * 86400 then
+		Panel.para(card, `This season ends in {Daily.countdown(left)}. Tiers you have not reached by then are not given.`, C.danger)
+	end
+	local row = Panel.row(card, 36)
+	Ui.list(row, Enum.FillDirection.Horizontal, 8)
+	ShopPanel.glimmerButton(row, "The premium Lantern Pass", Season.PREMIUM_GLIMMERS, function()
+		Purchases.ask("premium")
+	end, { Size = UDim2.fromOffset(170, 34), TextSize = 16, LayoutOrder = 1 })
+	if Purchases.has("premium_pass") then
+		local price = Purchases.price("premium_pass")
+		Panel.button(row, price or "...", function()
+			Purchases.buy("premium_pass")
+		end, { Size = UDim2.fromOffset(150, 34), TextSize = 16, LayoutOrder = 2 }, price ~= nil)
+	end
+	if ShopPanel.mayGift() then
+		Panel.button(row, "Gift it", function()
+			ShopPanel.give("premium", nil, "The premium Lantern Pass", Season.PREMIUM_GLIMMERS)
+		end, { Size = UDim2.fromOffset(100, 34), TextSize = 16, LayoutOrder = 3 })
+	end
 end
 
 function PassTabs.pass(body: ScrollingFrame)
@@ -132,7 +174,7 @@ function PassTabs.pass(body: ScrollingFrame)
 	local track = Instance.new("ScrollingFrame")
 	track.BackgroundTransparency = 1
 	track.BorderSizePixel = 0
-	track.Size = UDim2.new(1, 0, 0, 152)
+	track.Size = UDim2.new(1, 0, 0, 296)
 	track.CanvasSize = UDim2.fromOffset(Season.TIERS * (TILE + GAP) + 4, 0)
 	track.ScrollingDirection = Enum.ScrollingDirection.X
 	track.ScrollBarThickness = 6
@@ -140,9 +182,11 @@ function PassTabs.pass(body: ScrollingFrame)
 	track.LayoutOrder = Panel.nextOrder(card)
 	track.Parent = card
 	for n = 1, Season.TIERS do
-		tierTile(track, def, n, record)
+		tierTile(track, def, n, record, false)
+		tierTile(track, def, n, record, true)
 	end
-	local at = if waiting > 0 then record.claimed else tier
+	local behind = if record.premium then math.min(record.claimed, record.claimedPremium) else record.claimed
+	local at = if waiting > 0 then behind else tier
 	if not scrolled or scrolled.at ~= at then
 		scrolled = { at = at, x = math.max(0, math.min(at, Season.TIERS) - 2) * (TILE + GAP) }
 	end
@@ -160,8 +204,10 @@ function PassTabs.pass(body: ScrollingFrame)
 
 	Panel.para(
 		card,
-		`Everything here is free. Light comes from daily quests ({Season.DAILY_LIGHT}), weekly quests ({Season.WEEKLY_LIGHT}), season quests ({Season.QUEST_LIGHT}), the Gauntlet's chest and the community goal. Past tier {Season.TIERS}, each tier pays {Season.OVER_EMBERS} Embers. What you reach and forget to collect is handed over when the season ends.`
+		`The upper row is free for everyone. Light comes from daily quests ({Season.DAILY_LIGHT}), weekly quests ({Season.WEEKLY_LIGHT}), season quests ({Season.QUEST_LIGHT}), the Gauntlet's chest and the community goal. Past tier {Season.TIERS}, each tier pays {Season.OVER_EMBERS} Embers. What you reach and forget to collect is handed over when the season ends.`
 	)
+
+	premiumCard(body, def, record)
 
 	local quests = Panel.card(body, def.color)
 	Panel.heading(quests, "Season quests").TextColor3 = def.color

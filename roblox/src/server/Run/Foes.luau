@@ -91,8 +91,11 @@ local function buildBody(foe, def)
 		shell.Shape = Enum.PartType.Cylinder
 		shell.Size = Vector3.new(h, r * 1.8, r * 1.8)
 	elseif def.shape == "flat" then
+		-- Wider than it is tall: a Ball would only be as wide as its height.
 		shell = newPart(model, "Body", Vector3.new(r * 2.2, h, r * 2.2), def.color, Enum.Material.Glass, 0.35)
-		shell.Shape = Enum.PartType.Ball
+		local dome = Instance.new("SpecialMesh")
+		dome.MeshType = Enum.MeshType.Sphere
+		dome.Parent = shell
 	else
 		shell = newPart(model, "Body", Vector3.one * r * 2, def.color, Enum.Material.Glass, 0.35)
 		shell.Shape = Enum.PartType.Ball
@@ -836,7 +839,7 @@ function Foes.kill(run, foe, killer)
 	if not foe.inert then
 		-- k: who gets the kill, for their finisher.
 		local by = if credit and credit.player then credit.player.UserId else nil
-		Spells.fx(run, { t = "burst", p = at, c = foe.def.color, n = if foe.boss then 24 else 12, k = by })
+		Spells.fx(run, { t = "burst", p = at, c = foe.def.color, n = if foe.boss then 24 else 12, k = by, s = "kill" })
 		Spells.makeNoise(run, at, 1.5)
 	end
 	if not foe.inert then

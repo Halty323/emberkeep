@@ -1,6 +1,6 @@
 --!strict
 -- The Satchel on the server: wearing cosmetics, outfits, the Ember shop,
--- the Pedlar and the Valor shop, and the gifts every 10 levels. Profiles calls these with the
+-- the Pedlar, the Valor shop and the Glimmer shop, and the gifts every 10 levels. Profiles calls these with the
 -- player's profile and saves when one returns true.
 --
 -- What a player wears goes on the Player as Cos_<slot> attributes, which
@@ -10,6 +10,7 @@
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Cosmetics = require(Shared.Cosmetics)
+local Daily = require(Shared.Daily)
 local Holidays = require(Shared.Holidays)
 local Net = require(Shared.Net)
 local Progression = require(Shared.Progression)
@@ -26,8 +27,8 @@ local function levelOf(data: Progression.Profile): number
 	return (Progression.levelOf(data.xp))
 end
 
-local function tell(player: Player, title: string, line: string, color: Color3?, kind: string?)
-	notify:FireClient(player, { title = title, line = line, color = color or GOLD, kind = kind or "small" })
+local function tell(player: Player, title: string, line: string, color: Color3?, kind: string?, sound: string?)
+	notify:FireClient(player, { title = title, line = line, color = color or GOLD, kind = kind or "small", sound = sound })
 end
 
 -- The title shown over the player's head.
@@ -73,6 +74,8 @@ function Satchel.state(data: Progression.Profile, now: number): { [string]: any 
 		seen = seen,
 		titles = Wardrobe.titleOptions(data.owned, levelOf(data), Progression.TITLES),
 		shop = Wardrobe.shopFor(now // 86400),
+		glimmerShop = Wardrobe.glimmerFor(now // 86400),
+		bundle = Wardrobe.bundleFor(Daily.weekOf(now // 86400)).id,
 		pedlar = if here then Wardrobe.pedlarFor(hour) else nil,
 		pedlarLeft = if here then closes - now else 0,
 	}
@@ -127,10 +130,12 @@ end
 local EARN = {
 	embers = "Climbs, quests and the Ember Shower all pay Embers.",
 	marks = "Your guild's weekly contract pays Marks.",
+	glimmers = "The Ember Calendar and the Lantern Pass give some, and the Shop sells them.",
 	tokens = "Every climb finds some while the holiday is on, and its quests pay more.",
 }
 
--- Buys from the Ember shop, the Pedlar or the Valor shop, at today's (or
+-- Buys from the Ember shop, the Pedlar, the Valor shop or the Glimmer
+-- shop, at today's (or
 -- this visit's) price, and wears it at once if that slot is free.
 function Satchel.buy(player: Player, data: Progression.Profile, where: string, id: string, now: number): boolean
 	local c = Cosmetics.byId[id]
@@ -172,8 +177,33 @@ function Satchel.buy(player: Player, data: Progression.Profile, where: string, i
 		`{c.name} is yours`,
 		`{Cosmetics.kindText(c)}, for {price} {money}.{if worn then " You're wearing it now." else " Wear it from the Satchel."}`,
 		Cosmetics.RARITY_COLOR[c.rarity],
-		"banner"
+		"banner",
+		"bought"
 	)
+	return true
+end
+
+-- The week's bundle, for what the player does not have of it yet.
+function Satchel.buyBundle(player: Player, data: Progression.Profile, id: string, now: number): boolean
+	local bundle = Wardrobe.bundleFor(Daily.weekOf(now // 86400))
+	if bundle.id ~= id then
+		tell(player, "Not for sale now", "A new set came in on Monday.", SOFT)
+		return false
+	end
+	local price = Wardrobe.bundlePrice(bundle, data.owned)
+	if not price then
+		tell(player, "Already yours", `You have all of {bundle.name}.`, SOFT)
+		return false
+	end
+	if data.glimmers < price then
+		tell(player, "Not enough Glimmers", `{bundle.name} costs {price}. {EARN.glimmers}`, SOFT)
+		return false
+	end
+	data.glimmers -= price
+	for _, piece in bundle.items do
+		data.owned[piece] = true
+	end
+	tell(player, `{bundle.name} is yours`, `All of it, for {price} Glimmers. Wear it from the Satchel.`, GOLD, "banner", "bought")
 	return true
 end
 
@@ -207,7 +237,8 @@ function Satchel.levelGifts(player: Player, data: Progression.Profile, announce:
 							`Level {c.level} gift: {c.name}`,
 							`{Cosmetics.kindText(c)}. Find it in your Satchel.`,
 							Cosmetics.RARITY_COLOR[c.rarity],
-							"banner"
+							"banner",
+							"gift"
 						)
 					end
 				end)

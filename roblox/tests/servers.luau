@@ -554,6 +554,15 @@ end
 -- A world of Hearths, and the climbs they start --------------------------------------------
 
 local function newWorld()
+	-- The last test's servers still tick. Emptied, they have nobody left to
+	-- write into this world's stores (a climb server would go on saying that
+	-- player 3 is with it).
+	for _, server in servers do
+		for _, player in server.players do
+			player.Parent = nil
+		end
+		table.clear(server.players)
+	end
 	servers, reserved, stores, topics, friendships, saved, storesDown, readDelay = {}, {}, {}, {}, {}, {}, nil, 0
 	clock = 0
 	newWeb()

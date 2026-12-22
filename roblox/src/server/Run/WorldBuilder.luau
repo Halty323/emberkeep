@@ -39,7 +39,7 @@ export type RoomWorld = {
 	doors: { string },
 	center: Vector3,
 	anchor: Vector3, -- centre of the room's first cell
-	mounts: { Mount }, -- a gallery's paintings
+	mounts: { Mount }, -- where paintings hang
 	tiles: { Tile }, -- a floor that can fall (the raid's last hall)
 	shrink: number, -- how far its edges have fallen in, in studs
 }
@@ -62,6 +62,7 @@ export type World = {
 local WorldBuilder = {}
 
 local CELL = Config.CELL
+local SIDES = { { x = 1, z = 0 }, { x = -1, z = 0 }, { x = 0, z = 1 }, { x = 0, z = -1 } }
 local H = Config.WALL_HEIGHT
 local T = Config.WALL_THICKNESS
 
@@ -303,35 +304,48 @@ function WorldBuilder.hiddenSeam(world: World, roomId: string): Seam?
 	return nil
 end
 
--- A gallery's frames, one on each wall without a doorway. The paintings in
--- them are filled in by the collection.
-local function buildGallery(world: World, room: RoomWorld, centre: Vector3, rng: Rng.Rng)
-	for _, d in { { x = 1, z = 0 }, { x = -1, z = 0 }, { x = 0, z = 1 }, { x = 0, z = -1 } } do
-		local first = room.plan.cells[1]
-		if world.plan.portals[FloorGen.portalId(first, d)] then
+-- The walls of a room that hold a painting: each one without a doorway in a
+-- hidden gallery, and one of them where a floor rests.
+local function pictureWalls(plan: FloorGen.FloorPlan, room: FloorGen.Room): { [string]: boolean }
+	local walls = {}
+	local most = if room.type == "secret" and room.variant == "gallery" then 4 elseif room.type == "rest" then 1 else 0
+	local own = {}
+	for _, c in room.cells do
+		own[FloorGen.key(c.x, c.z)] = true
+	end
+	for _, c in room.cells do
+		for _, d in SIDES do
+			local id = FloorGen.portalId(c, d)
+			if most > 0 and not own[FloorGen.key(c.x + d.x, c.z + d.z)] and not plan.portals[id] then
+				walls[id] = true
+				most -= 1
+			end
+		end
+	end
+	return walls
+end
+
+-- The canvases on those walls. Run/Gallery frames a painting on each.
+local function buildMounts(world: World, room: RoomWorld, c: FloorGen.Cell, centre: Vector3, walls: { [string]: boolean })
+	for _, d in SIDES do
+		if not walls[FloorGen.portalId(c, d)] then
 			continue
 		end
 		local normal = Vector3.new(-d.x, 0, -d.z)
 		local face = centre - normal * (CELL / 2 - T / 2 - 0.3) + Vector3.new(0, 8.5, 0)
 		local look = CFrame.lookAt(face, face + normal)
-		local frame = part(world.geometry, "Frame", Vector3.new(11, 8, 0.5), look, Color3.fromHex("6b4a22"), Enum.Material.Wood)
-		frame.CanCollide = false
-		local canvas = part(
-			world.geometry,
-			"Canvas",
-			Vector3.new(9.6, 6.6, 0.2),
-			look * CFrame.new(0, 0, -0.3),
-			Color3.fromHSV(rng:next(), 0.25, 0.45),
-			Enum.Material.Fabric
-		)
+		local canvas = part(world.geometry, "Canvas", Vector3.new(9.6, 6.6, 0.2), look, Color3.fromHex("5c5348"), Enum.Material.Fabric)
 		canvas.CanCollide = false
-		local light = Instance.new("SpotLight")
-		light.Face = Enum.NormalId.Front
-		light.Angle = 70
-		light.Range = 12
-		light.Brightness = 1.2
-		light.Color = Color3.fromHex("ffe2b0")
-		light.Parent = canvas
+		-- A lamp a little way out, so the picture itself is lit.
+		local lamp = Instance.new("Attachment")
+		lamp.Name = "PictureLamp"
+		lamp.Position = Vector3.new(0, 2.5, -4)
+		lamp.Parent = canvas
+		local light = Instance.new("PointLight")
+		light.Range = 11
+		light.Brightness = 1.1
+		light.Color = Color3.fromHex("ffe9c8")
+		light.Parent = lamp
 		table.insert(room.mounts, { id = `{room.id}:m{#room.mounts}`, position = face, normal = normal, canvas = canvas })
 	end
 end
@@ -622,6 +636,7 @@ function WorldBuilder.build(plan: FloorGen.FloorPlan, origin: Vector3, parent: I
 		local decorRng = Rng.new(room.seed + 7919)
 		local calm = room.type ~= "combat" and room.type ~= "boss"
 		-- The boss room keeps an open well in its ceiling over the stair.
+		local pictures = pictureWalls(plan, room)
 		local hole: Decor.Hole? = if room.type == "boss" then { center = roomWorld.center, half = 6 } else nil
 		if hole then
 			Decor.lightWell(geometry, hole, look)
@@ -649,7 +664,7 @@ function WorldBuilder.build(plan: FloorGen.FloorPlan, origin: Vector3, parent: I
 				)
 			end
 			-- Walls on every edge this room does not share with itself.
-			for _, d in { { x = 1, z = 0 }, { x = -1, z = 0 }, { x = 0, z = 1 }, { x = 0, z = -1 } } do
+			for _, d in SIDES do
 				if cells[FloorGen.key(c.x + d.x, c.z + d.z)] then
 					continue
 				end
@@ -661,13 +676,24 @@ function WorldBuilder.build(plan: FloorGen.FloorPlan, origin: Vector3, parent: I
 				buildEdge(world, c, d, plan.portals[pid], look)
 			end
 			-- This room's side of each of its walls.
-			for _, d in { { x = 1, z = 0 }, { x = -1, z = 0 }, { x = 0, z = 1 }, { x = 0, z = -1 } } do
+			for _, d in SIDES do
 				if not cells[FloorGen.key(c.x + d.x, c.z + d.z)] then
 					local portal = plan.portals[FloorGen.portalId(c, d)]
 					local hidden = portal ~= nil and portal.concealed == true
-					Decor.wallSide(geometry, centre, d, portal ~= nil and not hidden, room.type, decorRng, look, hidden)
+					Decor.wallSide(
+						geometry,
+						centre,
+						d,
+						portal ~= nil and not hidden,
+						room.type,
+						decorRng,
+						look,
+						hidden,
+						pictures[FloorGen.portalId(c, d)]
+					)
 				end
 			end
+			buildMounts(world, roomWorld, c, centre, pictures)
 			Decor.ceiling(geometry, centre, look, hole)
 			if
 				not hole
@@ -740,9 +766,6 @@ function WorldBuilder.build(plan: FloorGen.FloorPlan, origin: Vector3, parent: I
 		end
 		if room.divided then
 			buildDivider(geometry, roomWorld.center, look)
-		end
-		if room.type == "secret" and room.variant == "gallery" then
-			buildGallery(world, roomWorld, roomWorld.anchor, decorRng)
 		end
 		buildMotes(geometry, roomWorld.center, Vector3.new(maxP.X - minP.X + CELL - 6, H - 2, maxP.Z - minP.Z + CELL - 6), look.motes)
 	end

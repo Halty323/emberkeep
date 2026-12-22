@@ -287,6 +287,64 @@ end
 
 local bots: { [any]: number } = {} -- which way round obstacles each bot goes
 
+-- Roblox's side of the shop: who owns which pass, who subscribes and has
+-- paid for what, and how prices compare between two players.
+local function newMarket()
+	local market = {
+		passes = {} :: { [string]: boolean }, -- "userId:passId"
+		subscribed = {} :: { [number]: boolean },
+		months = {} :: { [number]: { any } }, -- newest first, as Roblox sends them
+		levels = {} :: { [number]: number },
+		noTrading = {} :: { [number]: boolean },
+		down = false,
+		subscriptionChanged = newSignal(),
+		passBought = newSignal(),
+	}
+	local function up()
+		if market.down then
+			error("Marketplace is down")
+		end
+	end
+	market.service = {
+		ProcessReceipt = nil :: any,
+		PromptGamePassPurchaseFinished = market.passBought,
+		UserOwnsGamePassAsync = function(_, userId, passId)
+			up()
+			return market.passes[`{userId}:{passId}`] == true
+		end,
+		GetUserSubscriptionStatusAsync = function(_, player)
+			up()
+			return { IsSubscribed = market.subscribed[player.UserId] == true, IsRenewing = true }
+		end,
+		GetUserSubscriptionPaymentHistoryAsync = function(_, player)
+			up()
+			return market.months[player.UserId] or {}
+		end,
+		GetUsersPriceLevelsAsync = function(_, ids)
+			up()
+			local out = {}
+			for _, id in ids do
+				table.insert(out, { UserId = id, PriceLevel = market.levels[id] or 100 })
+			end
+			return out
+		end,
+	}
+	function market.buy(player: any, productId: number, purchaseId: string): any
+		return market.service.ProcessReceipt({ PlayerId = player.UserId, ProductId = productId, PurchaseId = purchaseId })
+	end
+	-- A month's payment that began `at` seconds after the epoch.
+	function market.month(player: any, at: number, status: any?)
+		local months = market.months[player.UserId] or {}
+		table.insert(months, 1, {
+			CycleStartTime = { UnixTimestamp = at },
+			CycleEndTime = { UnixTimestamp = at + 30 * 86400 },
+			PaymentStatus = status or roblox.Enum.SubscriptionPaymentStatus.Paid,
+		})
+		market.months[player.UserId] = months
+	end
+	return market
+end
+
 local function newServer(studio: boolean?)
 	now = 0
 	due = {}
@@ -308,6 +366,8 @@ local function newServer(studio: boolean?)
 	local saved: { [string]: { [string]: any } } = {}
 	local teleports: { { players: { any }, options: any } } = {}
 	local logged: { { name: string, value: number, fields: any } } = {}
+	local self: any
+	local market = newMarket()
 	local function store(name: string)
 		saved[name] = saved[name] or {}
 		local data = saved[name]
@@ -322,6 +382,9 @@ local function newServer(studio: boolean?)
 				data[key] = nil
 			end,
 			UpdateAsync = function(_, key, fn)
+				if self.storesDown then
+					error("DataStores are down")
+				end
 				local value = fn(deepCopy(data[key]))
 				if value ~= nil then
 					data[key] = deepCopy(value)
@@ -375,6 +438,17 @@ local function newServer(studio: boolean?)
 			end,
 			PlayerAdded = added,
 			PlayerRemoving = removing,
+			UserSubscriptionStatusChanged = market.subscriptionChanged,
+		},
+		MarketplaceService = market.service,
+		AdService = quiet,
+		PolicyService = {
+			GetPolicyInfoForPlayerAsync = function(_, player)
+				return {
+					IsPaidItemTradingAllowed = not market.noTrading[player.UserId],
+					IsEligibleToPurchaseSubscription = true,
+				}
+			end,
 		},
 		ReplicatedStorage = storage,
 		Workspace = workspace,
@@ -438,6 +512,7 @@ local function newServer(studio: boolean?)
 			LogCustomEvent = function(_, _player, name, value, fields)
 				table.insert(logged, { name = name, value = value, fields = fields })
 			end,
+			LogEconomyEvent = function() end,
 		},
 	}
 	local function module(path: string, name: string, parent: any)
@@ -474,7 +549,9 @@ local function newServer(studio: boolean?)
 						for _, word in { ... } do
 							table.insert(words, tostring(word))
 						end
-						table.insert(broken, `warned: {table.concat(words, " ")}`)
+						if not self.warningsExpected then
+							table.insert(broken, `warned: {table.concat(words, " ")}`)
+						end
 					end,
 					print = function() end,
 					workspace = workspace,
@@ -533,7 +610,10 @@ local function newServer(studio: boolean?)
 		return loaded[m]
 	end
 
-	local self = {
+	self = {
+		market = market,
+		storesDown = false,
+		warningsExpected = false, -- a test of something going wrong
 		players = everyone,
 		services = services,
 		workspace = workspace,
@@ -541,7 +621,7 @@ local function newServer(studio: boolean?)
 		logged = logged,
 		teleports = teleports,
 		runState = nil :: any,
-	}
+	} :: any
 	function self.shared(name: string)
 		return load(assert(services.shared[name], name))
 	end
@@ -633,6 +713,7 @@ local function newServer(studio: boolean?)
 		update = self.server("Profiles").update,
 		journey = self.server("Growth").journey,
 	})
+	self.server("Store").start()
 	self.director = self.run("RunDirector") :: any
 	self.returned = {} :: { [any]: boolean }
 	self.director.bindRemotes(function(player)
@@ -867,6 +948,118 @@ test("Spore clouds that set each other off", function()
 	for _, cloud in run.residue.clouds do
 		check(cloud.kind ~= "spores", "every spore cloud went off")
 	end
+end)
+
+test("A flat foe looks as wide as it is to hit", function()
+	local server = newServer()
+	local ann = server.join(1, "Ann", 25)
+	server.pass(1)
+	local run = server.director.start({ ann }, 7, { studio = true })
+	server.pass(1)
+	local start = run.world.rooms[run.world.plan.order[1]]
+	for _, kind in { "lurker", "sluice" } do
+		local foe = run.Foes.spawn(run, kind, start, start.center, nil)
+		local body = foe.model.PrimaryPart
+		check(body.Shape.Name ~= "Ball", `{kind}: a Ball would only be as wide as it is tall`)
+		equal(body:FindFirstChildOfClass("SpecialMesh").MeshType.Name, "Sphere")
+	end
+end)
+
+test("A painting hangs where each floor rests, and pays the first look", function()
+	local server = newServer()
+	local ann, bo = server.join(1, "Ann", 25), server.join(2, "Bo", 25)
+	server.pass(1)
+	local Paintings = server.shared("Paintings")
+	local run = server.director.start({ ann, bo }, 4242, { studio = true, mode = "quick" })
+	server.pass(1)
+	local rest
+	for _, room in run.world.rooms do
+		if room.plan.type == "rest" then
+			rest = room
+		elseif room.plan.type == "combat" then
+			equal(#room.mounts, 0, "none where foes are")
+		end
+	end
+	equal(#rest.mounts, 1)
+	local canvas = rest.mounts[1].canvas
+	local id = canvas:GetAttribute("Painting")
+	local work = Paintings.byId[id]
+	check(work, "a work of ours")
+	check(math.abs(canvas.Size.X / canvas.Size.Y - work.aspect) < 0.01, "in its own shape")
+	local prompt = canvas:FindFirstChildWhichIsA("ProximityPrompt", true)
+	local data = server.server("Profiles").get(ann, 0)
+	local had = data.embers
+	server.trigger(prompt, ann)
+	local shown = server.got(ann, "Painting")
+	equal(#shown, 1)
+	equal(shown[1].id, id)
+	equal(shown[1].embers, Paintings.EMBERS)
+	equal(shown[1].found, 1)
+	equal(data.embers, had + Paintings.EMBERS)
+	check(data.paintings[id], "kept")
+	server.trigger(prompt, ann)
+	shown = server.got(ann, "Painting")
+	equal(shown[2].embers, 0, "a second look is only a look")
+	equal(data.embers, had + Paintings.EMBERS)
+	equal(#server.got(bo, "Painting"), 0, "and only for the one looking")
+	-- Someone in a fight's way, or down, can't look.
+	run.climbers[bo].downed = true
+	server.trigger(prompt, bo)
+	equal(#server.got(bo, "Painting"), 0)
+end)
+
+test("The painting a climber has never seen hangs first", function()
+	local server = newServer()
+	local ann = server.join(1, "Ann", 25)
+	server.pass(1)
+	local data = server.server("Profiles").get(ann, 0)
+	for _, work in server.shared("Paintings").list do
+		data.paintings[work.id] = if work.id ~= "starry_night" then true else nil
+	end
+	local run = server.director.start({ ann }, 4242, { studio = true, mode = "quick" })
+	server.pass(1)
+	for _, room in run.world.rooms do
+		if room.plan.type == "rest" then
+			equal(room.mounts[1].canvas:GetAttribute("Painting"), "starry_night")
+		end
+	end
+	check(run.hung.starry_night, "and the climb remembers it for the floors above")
+end)
+
+test("A hidden gallery shows its own works", function()
+	local server = newServer()
+	local ann = server.join(1, "Ann", 25)
+	server.pass(1)
+	local FloorGen = server.shared("FloorGen")
+	local seed
+	for try = 1, 200 do
+		for _, room in FloorGen.generate(try, 1).rooms do
+			if room.type == "secret" and room.variant == "gallery" then
+				seed = seed or try
+			end
+		end
+	end
+	local run = server.director.start({ ann }, seed, { studio = true })
+	server.pass(1)
+	local once, count = {}, 0
+	for _, room in run.world.rooms do
+		for _, mount in room.mounts do
+			local id = mount.canvas:GetAttribute("Painting")
+			check(id and not once[id], "each work once")
+			once[id] = true
+			count += 1
+			-- On a wall, not over a doorway, hidden or not.
+			for _, portal in room.plan.portals do
+				local door, seam = run.world.doors[portal], run.world.seams[portal]
+				local at = if door then door.shut.Position elseif seam then seam.point else nil
+				if at then
+					local flat = Vector3.new(at.X - mount.position.X, 0, at.Z - mount.position.Z)
+					check(flat.Magnitude > 9, `{id} hangs over a doorway`)
+				end
+			end
+		end
+	end
+	check(count >= 3, `{count} works on this floor`)
 end)
 
 -- Raids -----------------------------------------------------------------------------------------
@@ -1639,6 +1832,344 @@ test("A raider's week, next goal and shop", function()
 	equal(boards[#boards].which, "raid", "the raid's own board")
 end)
 
+-- What Robux buys ------------------------------------------------------------------------------
+
+local GLIMMERS, PREMIUM, FOUNDER = 101, 102, 201
+local Granted = roblox.Enum.ProductPurchaseDecision.PurchaseGranted
+local NotYet = roblox.Enum.ProductPurchaseDecision.NotProcessedYet
+
+-- A published Hearth with ids for its products, and players in it.
+local function shopWith(count: number, before: ((any) -> ())?)
+	local server = newServer(false)
+	local ids = server.shared("AssetIds")
+	ids.products = { glimmers_240 = GLIMMERS, premium_pass = PREMIUM, quest_reroll = 103 }
+	ids.passes = { founder = FOUNDER }
+	server.shared("Config").KEEPER_SUBSCRIPTION = "EXP-1"
+	if before then
+		before(server)
+	end
+	for i = 1, count do
+		server.join(i, ({ "Ann", "Bo", "Cy" })[i], 20)
+	end
+	server.pass(3)
+	return server, server.players[1], server.players[2]
+end
+
+local function savedOf(server: any, player: any): any
+	return server.saved.EmberkeepProfiles_v1[`player_{player.UserId}`].profile
+end
+
+test("A purchase is given once, and only once it is saved", function()
+	local server, ann = shopWith(1)
+	local had = profileOf(server, ann).glimmers
+	equal(server.market.buy(ann, GLIMMERS, "one"), Granted)
+	equal(savedOf(server, ann).glimmers, had + 240, "saved before Roblox is told")
+	equal(server.market.buy(ann, GLIMMERS, "one"), Granted, "asked again")
+	equal(profileOf(server, ann).glimmers, had + 240, "not given again")
+	server.market.buy(ann, GLIMMERS, "two")
+	equal(profileOf(server, ann).glimmers, had + 480, "another purchase is another 240")
+	check(server.told(ann, "240 Glimmers"), "and the player hears of it")
+end)
+
+test("A purchase that could not be saved is tried again", function()
+	local server, ann = shopWith(1)
+	local had = profileOf(server, ann).glimmers
+	server.storesDown = true
+	server.warningsExpected = true
+	equal(server.market.buy(ann, GLIMMERS, "one"), NotYet)
+	server.storesDown = false
+	equal(server.market.buy(ann, GLIMMERS, "one"), Granted)
+	equal(savedOf(server, ann).glimmers, had + 240, "given once in the end")
+end)
+
+test("A purchase waits when the save belongs to another server", function()
+	local server, ann = shopWith(1)
+	server.saved.EmberkeepProfiles_v1[`player_1`].lock = { job = "elsewhere", at = EPOCH }
+	equal(server.market.buy(ann, GLIMMERS, "one"), NotYet)
+	equal(#savedOf(server, ann).receipts, 0)
+end)
+
+test("A purchase for nobody here, or of nothing known, is left alone", function()
+	local server, ann = shopWith(1)
+	equal(server.market.buy({ UserId = 99 }, GLIMMERS, "one"), NotYet)
+	server.warningsExpected = true
+	equal(server.market.buy(ann, 555, "two"), NotYet)
+end)
+
+test("The premium pass opens with its first look, and never twice", function()
+	local server, ann = shopWith(1)
+	local data = profileOf(server, ann)
+	local Season = server.shared("Season")
+	local def = Season.defOf(data.season.number)
+	equal(server.market.buy(ann, PREMIUM, "one"), Granted)
+	check(data.season.premium, "premium")
+	check(data.owned[def.premium[1]], "the first look at once")
+	local had = data.glimmers
+	server.market.buy(ann, PREMIUM, "two")
+	equal(data.glimmers, had + Season.PREMIUM_GLIMMERS, "a second one is worth its Glimmers")
+end)
+
+test("The premium pass can be bought with Glimmers", function()
+	local server, ann = shopWith(1)
+	local data = profileOf(server, ann)
+	data.glimmers = 479
+	server.fire(ann, "Store", { op = "premium" })
+	server.pass(1)
+	check(not data.season.premium, "one short")
+	check(server.told(ann, "Not enough Glimmers"), "and why")
+	data.glimmers = 500
+	server.fire(ann, "Store", { op = "premium" })
+	server.pass(1)
+	check(data.season.premium, "bought")
+	equal(data.glimmers, 20)
+	server.fire(ann, "Store", { op = "premium" })
+	server.pass(1)
+	equal(data.glimmers, 20, "not charged twice")
+end)
+
+test("The Founder's Pack comes once, wherever it was bought", function()
+	local server, ann, bo = shopWith(2, function(server)
+		server.market.passes["1:201"] = true
+	end)
+	local data = profileOf(server, ann)
+	check(data.founder and data.owned.title_founder and data.owned.lantern_founder, "bought on the web, given on arrival")
+	local had = data.glimmers
+	server.market.passBought.fire(ann, FOUNDER, true)
+	server.pass(1)
+	equal(data.glimmers, had, "and not again")
+	server.market.passBought.fire(bo, 999, true)
+	server.market.passBought.fire(bo, FOUNDER, false)
+	server.pass(1)
+	check(not profileOf(server, bo).founder, "nobody else, nor for another pass or a purchase called off")
+	server.market.passBought.fire(bo, FOUNDER, true)
+	server.pass(1)
+	check(profileOf(server, bo).founder, "bought here, given here")
+end)
+
+test("Hearth Keeper gives each month paid for", function()
+	local server, ann, bo = shopWith(2, function(server)
+		server.market.subscribed[1] = true
+		server.market.month({ UserId = 1 }, EPOCH - 40 * 86400)
+		server.market.month({ UserId = 1 }, EPOCH - 10 * 86400)
+	end)
+	local data = profileOf(server, ann)
+	equal(ann:GetAttribute("Keeper"), true)
+	equal(bo:GetAttribute("Keeper"), nil)
+	equal(data.glimmers, 600, "both months")
+	equal(data.keeper.months, 2)
+	server.market.subscriptionChanged.fire(ann, "EXP-1")
+	server.pass(1)
+	equal(data.glimmers, 600, "each once")
+	server.market.month(ann, EPOCH + 1, roblox.Enum.SubscriptionPaymentStatus.Refunded)
+	server.market.subscribed[1] = false
+	server.market.subscriptionChanged.fire(ann, "EXP-1")
+	server.pass(1)
+	equal(data.glimmers, 600, "a refunded month gives nothing")
+	equal(ann:GetAttribute("Keeper"), nil, "and it has ended")
+end)
+
+test("Hearth Keeper stands when Roblox does not answer", function()
+	local server, ann = shopWith(1, function(server)
+		server.market.subscribed[1] = true
+		server.market.down = true
+		server.warningsExpected = true
+	end)
+	equal(ann:GetAttribute("Keeper"), nil)
+	server.market.down = false
+	server.pass(40)
+	equal(ann:GetAttribute("Keeper"), true, "asked again a little later")
+	server.market.down = true
+	server.market.subscriptionChanged.fire(ann, "EXP-1")
+	server.pass(1)
+	equal(ann:GetAttribute("Keeper"), true, "a failed question takes nothing away")
+end)
+
+test("A Hearth Keeper earns more Embers and has two more build slots", function()
+	local server, ann, bo = shopWith(2, function(server)
+		server.market.subscribed[1] = true
+	end)
+	local Profiles = server.server("Profiles")
+	local paid = {}
+	for _, player in { ann, bo } do
+		local data = profileOf(server, player)
+		local had = data.embers
+		local reward = { xp = 100, embers = 200, lines = {} }
+		Profiles.grant(player, reward, function() end)
+		equal(data.embers - had, reward.embers, "the results say what was paid")
+		paid[player] = reward.embers
+	end
+	equal(paid[bo], 200)
+	equal(paid[ann], 220)
+	for i = 1, 6 do
+		server.fire(ann, "Tree", { op = "save", slot = i })
+		server.fire(bo, "Tree", { op = "save", slot = i })
+		server.pass(0.5)
+	end
+	equal(#profileOf(server, ann).builds, 5)
+	equal(#profileOf(server, bo).builds, 3)
+	server.market.subscribed[1] = false
+	server.market.subscriptionChanged.fire(ann, "EXP-1")
+	server.pass(1)
+	equal(#profileOf(server, ann).builds, 5, "builds stay after it ends")
+	server.fire(ann, "Tree", { op = "save", slot = 5 })
+	server.pass(1)
+	local saves = 0
+	for _, message in server.got(ann, "Notify") do
+		saves += if message.title == "Build 5 saved" then 1 else 0
+	end
+	equal(saves, 1, "but the extra slots only load")
+	server.fire(ann, "Tree", { op = "load", slot = 5 })
+	server.pass(1)
+	check(server.told(ann, "Build 5:"), "and they do")
+end)
+
+-- Something the Glimmer shop sells today, and something it does not.
+local function onSale(server: any): (any, any)
+	local Wardrobe, Cosmetics = server.shared("Wardrobe"), server.shared("Cosmetics")
+	local today = Wardrobe.glimmerFor(EPOCH // 86400)
+	local on = {}
+	for _, offer in today do
+		on[offer.id] = true
+	end
+	for _, c in Cosmetics.list do
+		if c.source == "glimmer" and not on[c.id] then
+			return today[1], c
+		end
+	end
+	error("nothing")
+end
+
+test("The Glimmer shop sells today's four and the week's set", function()
+	local server, ann = shopWith(1)
+	local data = profileOf(server, ann)
+	local offer, other = onSale(server)
+	data.glimmers = 5000
+	server.fire(ann, "Satchel", { op = "buy", where = "glimmer", id = other.id })
+	server.pass(1)
+	equal(data.glimmers, 5000, "not today")
+	server.fire(ann, "Satchel", { op = "buy", where = "glimmer", id = offer.id })
+	server.pass(1)
+	check(data.owned[offer.id], "bought")
+	equal(data.glimmers, 5000 - offer.price)
+	local Wardrobe, Daily = server.shared("Wardrobe"), server.shared("Daily")
+	local bundle = Wardrobe.bundleFor(Daily.weekOf(EPOCH // 86400))
+	local price = Wardrobe.bundlePrice(bundle, data.owned)
+	local had = data.glimmers
+	server.fire(ann, "Store", { op = "bundle", id = "nonsense" })
+	server.pass(1)
+	equal(data.glimmers, had, "only the set on the shelf")
+	server.fire(ann, "Store", { op = "bundle", id = bundle.id })
+	server.pass(1)
+	equal(data.glimmers, had - price)
+	for _, id in bundle.items do
+		check(data.owned[id], id)
+	end
+	server.fire(ann, "Store", { op = "bundle", id = bundle.id })
+	server.pass(1)
+	equal(data.glimmers, had - price, "nothing left to sell")
+end)
+
+test("A gift goes to someone in the same Hearth", function()
+	local server, ann, bo = shopWith(2)
+	local mine, theirs = profileOf(server, ann), profileOf(server, bo)
+	local offer = onSale(server)
+	mine.glimmers = 1000
+	server.fire(ann, "Store", { op = "gift", to = 2, what = "item", id = offer.id })
+	server.pass(1)
+	check(theirs.owned[offer.id], "theirs")
+	check(not mine.owned[offer.id], "not mine")
+	equal(mine.glimmers, 1000 - offer.price)
+	check(server.told(bo, "gift"), "they hear of it")
+	check(savedOf(server, bo).owned[offer.id], "saved")
+	equal(savedOf(server, ann).glimmers, 1000 - offer.price)
+	server.fire(ann, "Store", { op = "gift", to = 2, what = "item", id = offer.id })
+	server.pass(1)
+	equal(mine.glimmers, 1000 - offer.price, "nothing for what they already have")
+	server.fire(ann, "Store", { op = "gift", to = 2, what = "premium" })
+	server.pass(1)
+	check(theirs.season.premium, "the premium pass can be a gift too")
+	server.fire(ann, "Store", { op = "gift", to = 1, what = "item", id = offer.id })
+	server.fire(ann, "Store", { op = "gift", to = 77, what = "item", id = offer.id })
+	server.fire(ann, "Store", { op = "gift", to = 0 / 0, what = "item", id = {} })
+	server.pass(1)
+	check(not mine.owned[offer.id], "not to oneself")
+end)
+
+test("A gift never crosses to dearer prices, or where Roblox forbids it", function()
+	local server, ann, bo = shopWith(2)
+	local mine, theirs = profileOf(server, ann), profileOf(server, bo)
+	local offer = onSale(server)
+	local function try(): boolean
+		mine.glimmers = 1000
+		server.fire(ann, "Store", { op = "gift", to = 2, what = "item", id = offer.id })
+		server.pass(1)
+		return theirs.owned[offer.id] == true or mine.glimmers ~= 1000
+	end
+	server.market.levels = { [1] = 50, [2] = 100 }
+	check(not try(), "from a cheaper region")
+	mine.glimmers = 1000
+	server.fire(ann, "Store", { op = "gift", to = 1, what = "item", id = offer.id })
+	server.pass(1)
+	check(not mine.owned[offer.id] and mine.glimmers == 1000, "nor to oneself")
+	server.market.levels = {}
+	server.market.noTrading[2] = true
+	check(not try(), "where paid items may not change hands")
+	server.market.noTrading = {}
+	server.market.down = true
+	server.warningsExpected = true
+	check(not try(), "nor when Roblox cannot say")
+	server.market.down = false
+	check(try(), "otherwise yes")
+end)
+
+test("A gift that cannot be paid for is not given", function()
+	local server, ann, bo = shopWith(2)
+	local mine, theirs = profileOf(server, ann), profileOf(server, bo)
+	local offer = onSale(server)
+	mine.glimmers = 1000
+	server.storesDown = true
+	server.warningsExpected = true
+	server.fire(ann, "Store", { op = "gift", to = 2, what = "item", id = offer.id })
+	server.pass(1)
+	server.storesDown = false
+	equal(mine.glimmers, 1000, "given back")
+	check(not theirs.owned[offer.id], "and nothing sent")
+	server.pass(1)
+end)
+
+test("Rerolls bought are used before Embers", function()
+	local server, ann = shopWith(1)
+	local data = profileOf(server, ann)
+	server.market.buy(ann, 103, "one")
+	equal(data.rerollTokens, 1)
+	data.embers = 1000
+	for _, expected in { { 1, 1000 }, { 0, 1000 }, { 0, 940 } } do
+		server.fire(ann, "Meta", { op = "reroll", weekly = false, index = 1 })
+		server.pass(1)
+		equal(data.rerollTokens, expected[1], "tokens")
+		equal(data.embers, expected[2], "Embers")
+	end
+end)
+
+test("Only Studio gives the shop away", function()
+	local server, ann = shopWith(1)
+	server.shared("AssetIds").products = {}
+	local had = profileOf(server, ann).glimmers
+	server.fire(ann, "Store", { op = "free", key = "glimmers_240" })
+	server.pass(1)
+	equal(profileOf(server, ann).glimmers, had)
+	local studio = newServer(true)
+	local bo = studio.join(1, "Bo", 20)
+	studio.pass(3)
+	had = profileOf(studio, bo).glimmers
+	studio.fire(bo, "Store", { op = "free", key = "glimmers_240" })
+	studio.pass(1)
+	equal(profileOf(studio, bo).glimmers, had + 240)
+end)
+
+for _, failure in failures do
+	print(failure)
+end
 print(`{passed} passed, {#failures} failed`)
 if #failures > 0 then
 	process.exit(1)

@@ -41,6 +41,7 @@ local Actives = require(script.Parent.Actives)
 local TreePowers = require(script.Parent.TreePowers)
 local Altar = require(script.Parent.Altar)
 local Foes = require(script.Parent.Foes)
+local Gallery = require(script.Parent.Gallery)
 local Guests = require(script.Parent.Guests)
 local Hazards = require(script.Parent.Hazards)
 local Loot = require(script.Parent.Loot)
@@ -96,7 +97,7 @@ function RunDirector.relight(run, _room, lantern, climber)
 	if run.boss and run.boss.alive and run.boss.spec.onRelight then
 		run.boss.spec.onRelight(run, run.boss)
 	end
-	Spells.fx(run, { t = "ring", p = lantern.position + Vector3.new(0, 8, 0), r = 4, c = Color3.fromHex("ffcf7a") })
+	Spells.fx(run, { t = "ring", p = lantern.position + Vector3.new(0, 8, 0), r = 4, c = Color3.fromHex("ffcf7a"), s = "lantern" })
 	if climber then
 		climber.summary.relights += 1
 	end
@@ -980,7 +981,8 @@ end
 
 -- Floors ----------------------------------------------------------------
 
-local function buildFloor(run)
+-- `players` are those the floor is for: on the first, nobody has joined yet.
+local function buildFloor(run, players: { Player })
 	if run.world then
 		run.world.folder:Destroy()
 	end
@@ -1022,6 +1024,7 @@ local function buildFloor(run)
 		climber.kindleCooling = (if run.wind then 1.8 else 1) * run.rules.kindleFade
 	end
 	Hazards.build(run)
+	Gallery.hang(run, players)
 	for id, room in run.world.rooms do
 		local kind = room.plan.type
 		if
@@ -1092,7 +1095,11 @@ function RunDirector.toFloor(run, number: number)
 	Foes.clearAll(run)
 	Spells.clearAll(run)
 	Loot.clearAll(run)
-	buildFloor(run)
+	local players = {}
+	for _, climber in run.climbersList do
+		table.insert(players, climber.player)
+	end
+	buildFloor(run, players)
 	run.phase = "play"
 	for _, climber in run.climbersList do
 		if climber.downed then
@@ -1789,7 +1796,7 @@ function RunDirector.start(players: { Player }, seed: number, opts)
 	if raid then
 		Raid.begin(run, raid, opts.party or #players)
 	end
-	buildFloor(run)
+	buildFloor(run, players)
 	runState:SetAttribute("Active", true)
 	runState:SetAttribute("Phase", "play")
 	runState:SetAttribute("Mode", mode.id)

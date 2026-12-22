@@ -142,22 +142,27 @@ local function loadData(player: Player): (Progression.Profile, boolean)
 	return Progression.newProfile(os.time()), false
 end
 
-local function saveData(player: Player, entry: Entry, release: boolean)
+-- Returns true once the profile is safely written.
+local function saveData(player: Player, entry: Entry, release: boolean): boolean
 	if not entry.persistent then
-		return
+		return false
 	end
 	local ds = getStore()
 	if not ds then
-		return
+		return false
 	end
 	local data = entry.data
+	local written = false
 	local ok, err = pcall(function()
+		written = false
 		ds:UpdateAsync(keyFor(player), function(old: any)
 			local lock = if type(old) == "table" then old.lock else nil
 			-- Another server took the profile over: never overwrite its copy.
 			if type(lock) == "table" and lock.job ~= game.JobId then
+				written = false
 				return nil
 			end
+			written = true
 			return { profile = data, lock = if release then nil else { job = game.JobId, at = os.time() } }
 		end)
 	end)
@@ -166,6 +171,7 @@ local function saveData(player: Player, entry: Entry, release: boolean)
 	else
 		warn(`[Emberkeep] Saving {player.Name}'s profile failed:`, err)
 	end
+	return ok and written
 end
 
 function Profiles.get(player: Player, timeout: number?): Progression.Profile?
@@ -191,11 +197,31 @@ function Profiles.raidWing(players: { Player }, difficulty: string): number
 	return Raids.startWing(records, difficulty)
 end
 
-function Profiles.save(player: Player)
+-- Saves now and says whether it worked. Yields.
+function Profiles.save(player: Player): boolean
 	local entry = entries[player]
-	if entry then
-		saveData(player, entry, false)
+	return if entry then saveData(player, entry, false) else false
+end
+
+-- A purchase: `apply` changes the profile the first time this id is seen,
+-- and the answer is true only once that is saved, so Roblox asks again (and
+-- nothing is given twice) if it was not. Yields. A profile kept in memory
+-- only, after a failed load, takes no purchases except in Studio.
+function Profiles.receipt(player: Player, id: string, apply: (Progression.Profile) -> ()): boolean
+	if not Profiles.get(player, 20) then
+		return false
 	end
+	local entry = entries[player]
+	local studio = RunService:IsStudio()
+	if not entry or entry.released or not (entry.persistent or studio) then
+		return false
+	end
+	if Progression.newReceipt(entry.data, id) then
+		apply(entry.data)
+		entry.dirty = true
+		publish(player, entry.data)
+	end
+	return saveData(player, entry, false) or (studio and not entry.persistent)
 end
 
 -- Pays out a run and saves at once. Returns level before and after.
@@ -205,7 +231,7 @@ function Profiles.grant(player: Player, reward: Progression.Reward, apply: (Prog
 		return 1, 1
 	end
 	local before = Progression.levelOf(data.xp)
-	Retention.boost(data, reward, os.time())
+	Retention.boost(data, reward, os.time(), player:GetAttribute("Keeper") == true)
 	data.xp += reward.xp
 	data.embers += reward.embers
 	apply(data)

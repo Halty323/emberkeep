@@ -181,7 +181,7 @@ local function showPing(message)
 	})
 	pings[message.from] = board
 	Debris:AddItem(board, Callouts.PING_SECONDS)
-	Sounds.play("click", 0.45, if message.kind == "foe" then 0.7 else 1.3)
+	Sounds.play("call", 1, if message.kind == "foe" then 0.75 else 1)
 end
 
 local function showSay(message)
@@ -213,7 +213,7 @@ local function showSay(message)
 		})
 		Debris:AddItem(board, Callouts.SAY_SECONDS)
 	end
-	Sounds.play("click", 0.35, 1.6)
+	Sounds.play("tab", 1, 1.4)
 end
 
 -- Building ---------------------------------------------------------------------------

@@ -8,6 +8,7 @@
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Cosmetics = require(Shared.Cosmetics)
 local Journey = require(Shared.Journey)
+local Keeper = require(Shared.Keeper)
 local Mastery = require(Shared.Mastery)
 local Net = require(Shared.Net)
 local Progression = require(Shared.Progression)
@@ -193,8 +194,14 @@ local function buildsOpen(player: Player, data: Progression.Profile): boolean
 	return true
 end
 
+-- How many builds a player may save: a Hearth Keeper has two more. Builds
+-- in those two can still be loaded after the subscription ends.
+function Growth.buildSlots(player: Player, data: Progression.Profile): number
+	return data.buildSlots + (if player:GetAttribute("Keeper") == true then Keeper.BUILD_SLOTS else 0)
+end
+
 function Growth.saveBuild(player: Player, data: Progression.Profile, slot: number): boolean
-	if not buildsOpen(player, data) or slot < 1 or slot > data.buildSlots then
+	if not buildsOpen(player, data) or slot < 1 or slot > Growth.buildSlots(player, data) then
 		return false
 	end
 	local list = Tree.list(Growth.treeSet(data))

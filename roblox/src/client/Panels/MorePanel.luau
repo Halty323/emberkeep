@@ -192,7 +192,10 @@ local function stepper(
 end
 
 local function buildSettings(body: ScrollingFrame)
-	stepper(body, "volume", "Sound", "Every sound the game makes.", 0, 1, 0.1, function(v)
+	stepper(body, "volume", "Sound", "Spells, doors, bells and buttons.", 0, 1, 0.1, function(v)
+		return `{math.floor(v * 100 + 0.5)}%`
+	end)
+	stepper(body, "music", "Music", "The Hearth's, the tower's and the wardens'.", 0, 1, 0.1, function(v)
 		return `{math.floor(v * 100 + 0.5)}%`
 	end)
 	stepper(body, "sensitivity", "Camera speed", "How fast the camera turns, for mouse, touch and stick.", 0.4, 2.5, 0.1, function(v)

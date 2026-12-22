@@ -67,7 +67,8 @@ local function showNameplate(player: Player, character: Model)
 		player.DisplayName,
 		if type(title) == "string" then title else "",
 		if type(color) == "string" then Cosmetics.color(color, Color3.fromHex("d9c9a0")) else nil,
-		if type(tag) == "string" then tag else nil
+		if type(tag) == "string" then tag else nil,
+		player:GetAttribute("Keeper") == true
 	)
 	gui.PlayerToHideFrom = player
 	gui.Parent = head
@@ -164,7 +165,7 @@ local function watch(player: Player)
 		end
 	end
 	on({ "Cos_lantern" }, hangLantern)
-	on({ "Cos_nameplate", "Title", "TitleColor", "GuildTag" }, showNameplate)
+	on({ "Cos_nameplate", "Title", "TitleColor", "GuildTag", "Keeper" }, showNameplate)
 	on({ "Cos_trail" }, fitTrail)
 	if player.Character then
 		task.spawn(dress, player)

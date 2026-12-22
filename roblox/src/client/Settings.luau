@@ -16,6 +16,7 @@ Settings.DEFAULTS = {
 	shake = true,
 	numbers = true,
 	volume = 1,
+	music = 0.7,
 	sensitivity = 1,
 } :: { [string]: any }
 

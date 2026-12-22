@@ -11,6 +11,7 @@ local Daily = require(script.Parent.Daily)
 local Gauntlet = require(script.Parent.Gauntlet)
 local Guilds = require(script.Parent.Guilds)
 local Heat = require(script.Parent.Heat)
+local Keeper = require(script.Parent.Keeper)
 local Holidays = require(script.Parent.Holidays)
 local Mastery = require(script.Parent.Mastery)
 local Parties = require(script.Parent.Parties)
@@ -99,6 +100,14 @@ export type Profile = {
 	reminder: { id: string, day: number },
 	-- Raids: this week's wings, and the difficulties ever cleared.
 	raid: Raids.Record,
+	-- What Robux has bought: the last purchases handled (so none is given
+	-- twice), rerolls not used yet, Hearth Keeper's months, the Founder's
+	-- Pack, and the paintings found in the tower.
+	receipts: { string },
+	rerollTokens: number,
+	keeper: Keeper.Record,
+	founder: boolean,
+	paintings: { [string]: boolean },
 }
 
 -- A leaderboard this player is on that has not closed yet, or has closed
@@ -128,12 +137,13 @@ export type Reward = { xp: number, embers: number, lines: { { label: string, xp:
 
 local Progression = {}
 
-Progression.PROFILE_VERSION = 8
+Progression.PROFILE_VERSION = 9
 Progression.MAX_LEVEL = 100 -- levels past this are Rekindled levels
 Progression.REKINDLED_XP = 25000
 Progression.BUILD_SLOTS = 3
 Progression.MAX_BUILD_SLOTS = 5
 Progression.BUILD_SLOT_EMBERS = 2000
+Progression.RECEIPTS = 100 -- purchases a profile remembers
 Progression.STANDINGS = 12 -- boards a profile remembers at most
 
 function Progression.newProfile(now: number): Profile
@@ -197,7 +207,24 @@ function Progression.newProfile(now: number): Profile
 		standings = {},
 		reminder = { id = "", day = 0 },
 		raid = Raids.clean(nil, Daily.weekOf(Daily.dayOf(now))),
+		receipts = {},
+		rerollTokens = 0,
+		keeper = Keeper.clean(nil),
+		founder = false,
+		paintings = {},
 	}
+end
+
+-- Writes a purchase down. False if it was handled before.
+function Progression.newReceipt(data: Profile, id: string): boolean
+	if table.find(data.receipts, id) then
+		return false
+	end
+	table.insert(data.receipts, id)
+	while #data.receipts > Progression.RECEIPTS do
+		table.remove(data.receipts, 1)
+	end
+	return true
 end
 
 -- Fills in anything an older or damaged save is missing.
@@ -253,6 +280,15 @@ function Progression.migrate(data: any, now: number): Profile
 		end
 	end
 	data.standings = standings
+	local receipts = {}
+	for _, id in data.receipts do
+		if type(id) == "string" then
+			table.insert(receipts, id)
+		end
+	end
+	data.receipts = receipts
+	data.rerollTokens = math.max(0, math.floor(data.rerollTokens))
+	data.keeper = Keeper.clean(data.keeper)
 	if type(data.reminder.id) ~= "string" or type(data.reminder.day) ~= "number" then
 		data.reminder = { id = "", day = 0 }
 	end

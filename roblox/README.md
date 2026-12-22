@@ -24,6 +24,9 @@ What is in so far:
 - **Guilds.** Found or join one, climb for its level and its weekly contract, and see its banner hang in the Hearth. Contracts pay Marks for the Valor shop, which sells looks only.
 - **Events that run on the clock.** Weekend Kindling, a Weekly Twist, the Weekly Gauntlet, a community goal, eight-week seasons with a free Lantern Pass, two holidays a year and leaderboards in three leagues. The owner can steer them live from the chat.
 - **Raids.** The Hollow Crown: three wings for two to four climbers from level 20, at three difficulties. Each wing's boss takes teamwork, and pays Marks once a week. The Raid Finder matches players without a party.
+- **A shop that sells looks.** Robux buys Glimmers, the premium Lantern Pass, a quest reroll, the Founder's Pack and the Hearth Keeper subscription. Nothing in it makes a climb easier, nothing is random, and Embers are never sold.
+- **Its own sound.** Over fifty sound effects and five music loops (the Hearth, the climb, the summit, bosses and raids) made for this game. The knocks and slams start from Kenney's free recordings (CC0).
+- **Paintings.** Ten great paintings hang where floors rest and in hidden galleries. Look at each to keep it.
 - **Third-person camera.** It sits over your shoulder, and **V** switches to first person.
 
 ## Playtest on Fedora (Vinegar)
@@ -350,6 +353,33 @@ within seconds, need no new version, and nobody else's do anything.
 | `/live holiday thaw`, `none`, `auto` | Calls a holiday early, or ends one |
 | `/live news <text>`, `/live news off` | A line at the top of Events for three days |
 
+### The Glimmer shop, gifts and the premium pass
+
+In Studio the shop is free: anything that would cost Robux is given at once
+(`Config.STUDIO_FREE_SHOP`). A published game never does this, and hides whatever
+has not been made on Roblox yet.
+
+- **Shop > Glimmers.** Four looks a day and one weekly set, which costs less than
+  its pieces. Buy one and wear it from the Satchel.
+- **Shop > Get Glimmers.** Five packs. The game shows Roblox's own price for you.
+- **Shop > Support.** Hearth Keeper, the Founder's Pack (until 1 April 2027), and
+  offers that appear once you switch them on (below).
+- **Gifts.** With another player in the same Hearth, press **Gift** on a look. It
+  needs a published game, because Roblox decides who may gift.
+- **Events > Lantern Pass.** The premium track: 25 looks, and Glimmers on the other tiers.
+- **Quests.** A bought reroll is used before Embers.
+
+### Sounds and paintings
+
+- Until the sounds are uploaded you hear Roblox's built-in ones and no music.
+  Afterwards, every element, door, boss and reward has its own sound, and the music
+  follows you from the Hearth to the climb, the boss and the summit. **More > Settings**
+  has separate volumes for sound and music.
+- Every floor's rest room has a painting, and hidden galleries have more. Press
+  **Look**. The first look pays 15 Embers. All ten give the Gilt Frame nameplate, and
+  **Satchel > Keepsakes** lists those you have found. Before the pictures are uploaded
+  they hang under a dust cloth.
+
 ## Publishing (real teleports)
 
 Teleports only work in a published game. You can publish with **File > Publish
@@ -406,6 +436,44 @@ These still need Creator Hub or Studio, because the API does not set them:
 - *(optional)* **reminders**, described next
 - *(optional)* **events on the game's page** (Creator Hub > Engagement > Events): post one for each season and holiday. The Events screen lists the next three with a "Notify me" button
 
+### Shop, sounds and paintings
+
+The workflow `.github/workflows/roblox-assets.yml` makes the seven products, the
+Founder's Pack and the badges on Roblox, and uploads the sounds and the paintings.
+You do not have to copy a single id by hand.
+
+1. **Give the API key more permissions.** On [Creator Hub > API Keys](https://create.roblox.com/dashboard/credentials),
+   edit the key you publish with. For the Emberkeep experience, add read and write for
+   **developer products** (`developer-product`) and **game passes** (`game-pass`), and
+   **badges** (`legacy-universe.badge:manage-and-spend-robux`). For your account, add
+   **assets** read and write (`asset`). The key itself stays the same, so the GitHub
+   secret does too.
+2. In GitHub, open **Actions > Roblox shop, sounds and pictures > Run workflow**.
+3. It opens a pull request with the new ids. Merge it, then run **Roblox build and publish**.
+   If it could not open one, its summary has a link that does.
+4. **Badges.** Roblox gives a few free ones a day, and the workflow never pays for
+   one. Run it once a day until its summary says all 18 are ready, about four days.
+
+The workflow is safe to run again. It only makes what is missing, and never changes or
+deletes anything, so a price you set in Creator Hub stays. Roblox lets an account
+that is not ID-verified upload ten sounds a month, and the game has six. If it turns a file down, the summary
+says which.
+
+These need Creator Hub:
+
+- **Hearth Keeper.** Under **Monetization > Subscriptions**, create one priced in Robux.
+  399 a month is a good start. It gives 300 Glimmers and a new lantern colour each month,
+  10% more Embers, a nameplate sigil and 2 extra build slots; put that in its
+  description. Copy its id (`EXP-...`) into `Config.KEEPER_SUBSCRIPTION`. Once it has subscribers, Roblox does not
+  let a game take a benefit away.
+- **Private Hearths.** After turning on private servers, set `Config.PRIVATE_HEARTHS = true`
+  to offer them in the shop.
+- **Rewarded videos** (one quest reroll for watching). Roblox allows them once a public game has about 2,000
+  visitors a month. Turn them on under **Monetization > Ads**, then set
+  `Config.REWARDED_ADS = true`.
+- **The Founder's Pack** leaves the shop on 1 April 2027 (`Config.FOUNDER_ENDS`). Take
+  the pass off sale in Creator Hub then too.
+
 ### Reminders (optional)
 
 Players who ask for it can get one Roblox notification a day: their streak is about
@@ -454,13 +522,17 @@ roblox/
     Guilds, GuildKit     guild rules: ranks, joining, levels, the weekly contract; drawing an emblem
     Raids, RaidWings     raid rules: difficulties, the week's books and rewards, the Raid Finder's
                          matching; the hand-drawn halls of the Hollow Crown
-    Cosmetics, LookKit   the cosmetic catalog (90, each with its build recipe), and the
+    Cosmetics, LookKit   the cosmetic catalog (180, each with its build recipe), and the
                          builder that turns a recipe into a lantern, familiar or nameplate
     Wardrobe             what can be worn, outfits, the Ember shop's day, the Pedlar, the hourly clock
     Tree                 the Ember Tree: 361 nodes, gates, Oaths, caps, paths, build codes
     Mastery, Journey     spellbook, floor, boss and journal masteries; first-session steps
     Climbs               climb modes (Climb, Quick Climb, Daily, Gauntlet, Training Yard), the gentle start, saved climbs
     Parties              party rules: codes, the leader, ready checks, bonuses, joining a climb
+    Products, AssetIds   everything Robux buys; the ids of what is on Roblox (written by the workflow)
+    PaidLooks, Keeper    the looks Glimmers and Robux buy; the Hearth Keeper subscription
+    Paintings            the ten paintings: what hangs where, the first look, the set's prize
+    SoundSheet           where each effect sits in the sound sheet, and the loops' lengths
     Goals, Callouts      the results' Next goal card; ping kinds and quick chat lines
     Foes, Net            every foe's numbers, remote events
   src/server/            ServerScriptService.Server
@@ -481,6 +553,7 @@ roblox/
     Boards               leaderboards: posting, reading, closing, prizes
     CommunityGoal        every server's climbs added into one count
     Reminders            Roblox notifications through Open Cloud
+    Store                Robux purchases, gifts, Hearth Keeper, the Founder's Pack
     Growth               the tree (learn, forget, respec, builds), masteries, the Journey
     Run/                 one climb: RunDirector, WorldBuilder, Party, Spells, Foes, Loot,
                          Residue (what lies on the floor), Hazards (pools, vents, blades),
@@ -488,11 +561,14 @@ roblox/
                          TreePowers (the tree's named powers),
                          Actives (held items, bombs), Altar (Death), Yard (the Training Yard),
                          Guests (friends joining a climb in progress),
-                         Raid (the gate, second chances, the way home)
+                         Raid (the gate, second chances, the way home),
+                         Gallery (the paintings on a floor's walls)
     Run/Kinds/           how each foe behaves: Classic, Theme, Bosses, Raid, Yard (dummies)
   src/client/            StarterPlayerScripts.Client
     CameraController     over-the-shoulder camera, first-person toggle
-    Controls, Hud, Menus, SpellFx, Pickups, Sounds, Ui
+    Controls, Hud, Menus, SpellFx, Pickups, Ui
+    Sounds, Cues, Music  the sound sheet; doors, bosses and level-ups; a loop for each place
+    Purchases            Roblox's prices and purchase prompts
     MapView, Markers     the floor map, foe markers
     Callouts             pings and quick chat in a climb, and the feed of what teammates take
     PartyHud             the party strip and the cards that ask you something
@@ -507,11 +583,15 @@ roblox/
     Panels/              Panel (the shared frame) and one screen each: Climb, Tree,
                          Satchel, Quests, Events, Shop, Guild, Raid, Friends, More (Journal, Settings, Friends);
                          PassTabs (the Lantern Pass and holiday tabs of Events);
-                         Swatch draws a cosmetic's picture
+                         Swatch draws a cosmetic's picture; Painting shows one
+  assets/                the sounds, and the pictures of products and badges
+  tools/                 sync_roblox.py and catalog.luau (the shop workflow),
+                         sounds.py (makes every sound), icons.js (draws the pictures)
   tests/run.luau         unit tests for src/shared, run with Lune
   tests/servers.luau     several pretend servers at once: parties, invites, joining climbs, guilds, events
   tests/climb.luau       whole climbs and raids, played by bots on the real server code
   tests/screens.luau     builds the menu-bar screens and the Hearth with Lune's Roblox instances, to catch mistakes
+  tests/sync_test.py     the shop workflow's tool against a pretend Roblox
 ```
 
 The server owns all of combat. It simulates projectiles and hits, and clients
@@ -526,18 +606,15 @@ selene src                   # lint
 lune run tests/run.luau      # unit tests: seeds, floors, books, relics, reactions, rewards
 lune run tests/servers.luau  # parties, guilds, boards and events across several servers
 lune run tests/climb.luau    # bots play whole climbs and raids
+python3 -m unittest tests/sync_test.py  # the shop workflow's tool
 lune run tests/screens.luau  # every tab of the main screens opens, and the Hearth stands
 rojo build -o Emberkeep.rbxl
 ```
 
-`tests/servers.luau` and `tests/climb.luau` also take part of a test's name, or a
+GitHub runs the tests on every change too. `tests/servers.luau` and `tests/climb.luau` also take part of a test's name, or a
 share such as `2/4`, so that shares can run side by side.
 
 ## Not in yet
 
-- The paintings in galleries (their frames are in; the collection comes with the paintings).
-- Real sounds. The sounds are placeholders, and real audio needs uploaded assets.
-- Monetization: the premium Lantern Pass, the Glimmer shop and the Hearth Keeper
-  subscription (plan PR 9).
 - Banners and emotes (emotes need uploaded animations), spell skins from
   spellbook masteries, and the Mirror's photo spot.

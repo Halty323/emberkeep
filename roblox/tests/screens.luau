@@ -74,12 +74,26 @@ local sent: { { event: string, args: { any } } } = {}
 roblox.implementMethod("RemoteEvent", "FireServer", function(event, ...)
 	table.insert(sent, { event = event.Name, args = { ... } })
 end)
+-- A sound "plays" by being written down.
+local heard: { any } = {}
+roblox.implementMethod("Sound", "Play", function(sound)
+	table.insert(heard, sound)
+end)
+roblox.implementMethod("Sound", "Stop", function() end)
+roblox.implementProperty("Sound", "IsPlaying", function()
+	return false
+end)
 roblox.implementMethod("Model", "PivotTo", function() end)
 roblox.implementMethod("Model", "GetPivot", function()
 	return roblox.CFrame.new()
 end)
 
 -- One player's client -----------------------------------------------------------------
+
+local PRICES = { [101] = 219, [102] = 351, [201] = 599 }
+local prompted: { string } = {}
+local others: { any } = {} -- the other players here
+local studioClient, videoReady = false, false
 
 local function newClient(attributes: { [string]: any })
 	local root = Instance.new("Folder")
@@ -134,7 +148,7 @@ local function newClient(attributes: { [string]: any })
 		Players = {
 			LocalPlayer = player,
 			GetPlayers = function()
-				return { player }
+				return { player, table.unpack(others) }
 			end,
 			PlayerAdded = signalOf(root, "added"),
 			PlayerRemoving = signalOf(root, "removing"),
@@ -162,7 +176,7 @@ local function newClient(attributes: { [string]: any })
 				return false
 			end,
 			IsStudio = function()
-				return false
+				return studioClient
 			end,
 			RenderStepped = signalOf(root, "rendered"),
 			Heartbeat = signalOf(root, "beat"),
@@ -173,7 +187,7 @@ local function newClient(attributes: { [string]: any })
 			end,
 		},
 		ContextActionService = quiet,
-		SoundService = quiet,
+		SoundService = folder("SoundService"),
 		Debris = quiet,
 		TweenService = {
 			Create = function()
@@ -198,6 +212,36 @@ local function newClient(attributes: { [string]: any })
 			InputEnded = signalOf(root, "inputEnded"),
 			TouchEnded = signalOf(root, "touchEnded"),
 			TouchPinch = signalOf(root, "touchPinch"),
+		},
+		-- Roblox's shop, with the prices it gives this player.
+		MarketplaceService = {
+			GetProductInfoAsync = function(_, id)
+				return { PriceInRobux = assert(PRICES[id], "no such product") }
+			end,
+			GetSubscriptionProductInfoAsync = function()
+				return { DisplayPrice = "\u{E002}399", DisplaySubscriptionPeriod = "month" }
+			end,
+			PromptProductPurchase = function(_, _, id)
+				table.insert(prompted, `product {id}`)
+			end,
+			PromptGamePassPurchase = function(_, _, id)
+				table.insert(prompted, `pass {id}`)
+			end,
+			PromptSubscriptionPurchase = function(_, _, id)
+				table.insert(prompted, `subscription {id}`)
+			end,
+			PromptVIPServerPurchase = function()
+				table.insert(prompted, "private server")
+			end,
+			PromptRobloxSubscriptionPurchase = function()
+				table.insert(prompted, "plus")
+			end,
+		},
+		AdService = {
+			GetAdAvailabilityNowAsync = function()
+				local result = roblox.Enum.AdAvailabilityResult
+				return { AdAvailabilityResult = if videoReady then result.IsAvailable else result.NoFill }
+			end,
 		},
 		-- What the Roblox app offers around the game.
 		ExperienceNotificationService = {
@@ -240,7 +284,19 @@ local function newClient(attributes: { [string]: any })
 	local server = scripts("src/server")
 	server.Run = scripts("src/server/Run")
 	server.Run.Parent = server
-	loaded[client.Sounds] = quiet
+	-- What the screens play is written down by name, and has to exist.
+	local cues: { string } = {}
+	local sounds
+	loaded[client.Sounds] = {
+		play = function(name)
+			assert(sounds.has(name), `no sound called {name}`)
+			table.insert(cues, name)
+		end,
+		at = function(name)
+			assert(sounds.has(name), `no sound called {name}`)
+			table.insert(cues, name)
+		end,
+	}
 	loaded[client.SpellFx] = quiet
 	loaded[client.CameraController] = quiet
 	loaded[client.Controls] = quiet
@@ -253,6 +309,11 @@ local function newClient(attributes: { [string]: any })
 					script = m,
 					require = load,
 					task = task,
+					TweenInfo = {
+						new = function()
+							return {}
+						end,
+					},
 					game = {
 						GetService = function(_, name)
 							return assert(services[name], `no stand-in for {name}`)
@@ -277,7 +338,8 @@ local function newClient(attributes: { [string]: any })
 		return loaded[m]
 	end
 
-	local self = { player = you, storage = storage, gui = gui, workspace = world }
+	sounds = load(module("src/client/Sounds.luau", client))
+	local self = { player = you, storage = storage, gui = gui, workspace = world, cues = cues, sounds = sounds }
 	function self.shared(name: string)
 		return load(assert(shared[name], name))
 	end
@@ -286,6 +348,11 @@ local function newClient(attributes: { [string]: any })
 	end
 	function self.server(name: string)
 		return load(assert(server[name], name))
+	end
+	-- The server changes something about the climb or the player.
+	function self.set(thing: any, name: string, value: any)
+		thing:SetAttribute(name, value)
+		signalOf(thing, `attribute:{name}`).fire()
 	end
 	function self.receive(remote: string, message: any)
 		signalOf(remotes:FindFirstChild(remote), "OnClientEvent").fire(message)
@@ -351,6 +418,9 @@ local passed, failures = 0, {}
 local function test(name: string, fn: () -> ())
 	clock = MONDAY + 12 * 3600
 	table.clear(sent)
+	table.clear(prompted)
+	table.clear(others)
+	studioClient, videoReady = false, false
 	local ok, err = pcall(fn)
 	if ok then
 		passed += 1
@@ -545,13 +615,322 @@ test("The other screens open", function()
 	local ctx = { heatUnlocked = 0 }
 	client.receive("Meta", stateOf(client, { daily = Quests.dailyFor(1, 1, ctx), weekly = Quests.weeklyFor(1, 1, ctx) }))
 	local Panel = client.module("Panel")
-	for name, tabs in { QuestsPanel = 4, ShopPanel = 2, FriendsPanel = 3 } do
+	for name, tabs in { QuestsPanel = 4, ShopPanel = 5, FriendsPanel = 3, SatchelPanel = 4 } do
 		for tab = 1, tabs do
 			client.module(name).open(tab)
 			assert(Panel.isOpen(), name)
 			Panel.close()
 		end
 	end
+end)
+
+-- The Robux side of the shop -----------------------------------------------------------------
+
+-- A shop whose products exist on Roblox, on one of its tabs.
+local function openShop(tab: number, attributes: { [string]: any }?, state: { [string]: any }?, before: ((any) -> ())?)
+	local mine = { Level = 12, Embers = 500, Glimmers = 300, Runs = 9, MayGift = true, MaySubscribe = true }
+	for key, value in attributes or {} do
+		mine[key] = value
+	end
+	local client = open(mine)
+	local ids = client.shared("AssetIds")
+	ids.products = { glimmers_240 = 101, premium_pass = 102, quest_reroll = 103 }
+	ids.passes = { founder = 201 }
+	client.shared("Config").KEEPER_SUBSCRIPTION = "EXP-1"
+	if before then
+		before(client)
+	end
+	client.module("ShopPanel").start()
+	client.receive("Meta", stateOf(client, state))
+	client.module("ShopPanel").open(tab)
+	task.wait() -- the prices arrive
+	client.module("Panel").refresh()
+	return client
+end
+
+local function lastSent(event: string): any
+	for i = #sent, 1, -1 do
+		if sent[i].event == event then
+			return sent[i].args[1]
+		end
+	end
+	return nil
+end
+
+test("The Glimmer shop: four for the day, the week's set, and a second tap to buy", function()
+	local client = openShop(3, { Glimmers = 5000 })
+	local Wardrobe, Cosmetics, Daily = client.shared("Wardrobe"), client.shared("Cosmetics"), client.shared("Daily")
+	local offers = Wardrobe.glimmerFor(clock // 86400)
+	for _, offer in offers do
+		has(client, Cosmetics.byId[offer.id].name)
+	end
+	local bundle = Wardrobe.bundleFor(Daily.weekOf(clock // 86400))
+	has(client, bundle.name)
+	local odd = offers[4] -- the only one at its price today
+	client.press(`{odd.price} Glimmers`)
+	assert(not lastSent("Satchel"), "one tap is not enough")
+	client.press("Sure?")
+	assert(lastSent("Satchel").where == "glimmer" and lastSent("Satchel").id == odd.id, "two are")
+	client.press(`{Wardrobe.bundlePrice(bundle, {})} Glimmers`)
+	client.press("Sure?")
+	assert(lastSent("Store").op == "bundle" and lastSent("Store").id == bundle.id, "the set")
+end)
+
+test("Short of Glimmers: the shop shows the pack that covers it", function()
+	local client = openShop(3, { Glimmers = 0 })
+	local offers = client.shared("Wardrobe").glimmerFor(clock // 86400)
+	client.press(`{offers[1].price} Glimmers`)
+	assert(not lastSent("Satchel"), "nothing is asked for")
+	has(client, "covers it")
+end)
+
+test("Glimmer packs: Roblox's price for this player, or nothing to press", function()
+	local client = openShop(4)
+	has(client, "\u{E002}219")
+	lacks(client, "\u{E002}79")
+	client.press("\u{E002}219")
+	assert(prompted[1] == "product 101", "Roblox asks")
+	lacks(client, "80 Glimmers") -- not made on Roblox yet
+end)
+
+test("Support: a subscription with its price and length, and the Founder's Pack in its time", function()
+	local client = openShop(5)
+	has(client, "\u{E002}399")
+	has(client, "every month until you cancel")
+	client.press("Subscribe")
+	client.press("\u{E002}599")
+	assert(prompted[1] == "subscription EXP-1" and prompted[2] == "pass 201", "both ask Roblox")
+	lacks(client, "Private Hearth")
+	clock = client.shared("Config").FOUNDER_ENDS + 1
+	client.module("Panel").refresh()
+	lacks(client, "Founder's Pack")
+	client = openShop(5, { Keeper = true }, { founder = true, keeper = { last = 1, months = 3 } })
+	has(client, "3 months")
+	lacks(client, "\u{E002}599")
+	client = openShop(5, { MaySubscribe = false })
+	lacks(client, "Hearth Keeper")
+end)
+
+test("Support: a Private Hearth once private servers are on", function()
+	local client = openShop(5, nil, nil, function(client)
+		client.shared("Config").PRIVATE_HEARTHS = true
+	end)
+	client.press("Get a Private Hearth")
+	assert(prompted[1] == "private server")
+end)
+
+test("Before the products exist, the shop says so and sells nothing", function()
+	local client = open({ Level = 12, Embers = 500, Glimmers = 0 })
+	client.module("ShopPanel").start()
+	client.receive("Meta", stateOf(client))
+	for _, tab in { 4, 5 } do
+		client.module("ShopPanel").open(tab)
+		task.wait()
+		client.module("Panel").refresh()
+		lacks(client, "\u{E002}")
+		lacks(client, "Subscribe")
+		has(client, "opens soon")
+		client.module("Panel").close()
+	end
+end)
+
+test("In Studio, what has no id yet is free to try", function()
+	studioClient = true
+	local client = open({ Level = 12, Embers = 500, Glimmers = 0 })
+	client.module("ShopPanel").start()
+	client.receive("Meta", stateOf(client))
+	client.module("ShopPanel").open(4)
+	has(client, "2,800 Glimmers")
+	client.press("Free in Studio")
+	assert(lastSent("Store").op == "free" and string.find(lastSent("Store").key, "^glimmers_"), "the server gives it")
+end)
+
+test("A gift: choose who, then send", function()
+	table.insert(others, { UserId = 7, DisplayName = "Bryn", Name = "Bryn", Parent = true })
+	local client = openShop(3, { Glimmers = 5000 })
+	local offers, Cosmetics = client.shared("Wardrobe").glimmerFor(clock // 86400), client.shared("Cosmetics")
+	client.press("Gift")
+	has(client, "Bryn")
+	local given
+	for _, offer in offers do
+		if string.find(client.text(), `A gift: {Cosmetics.byId[offer.id].name}`, 1, true) then
+			given = offer
+		end
+	end
+	client.press(`Send for {given.price}`)
+	client.press("Sure?")
+	local ask = lastSent("Store")
+	assert(ask.op == "gift" and ask.to == 7 and ask.what == "item" and ask.id == given.id, "sent")
+	lacks(client, "Send for")
+	client = openShop(3, { Glimmers = 5000, MayGift = false })
+	for _, item in client.gui:GetDescendants() do
+		assert(not (item:IsA("TextButton") and item.Text == "Gift"), "no gifts where Roblox forbids them")
+	end
+end)
+
+test("The premium track: what it holds, both ways to pay, and what is owed", function()
+	local client = openShop(3, { Glimmers = 500 })
+	client.module("Panel").close()
+	local Season = client.shared("Season")
+	local record = Season.clean({ number = 1, light = 1000, claimed = 10 }, 1)
+	client.receive("Meta", stateOf(client, { season = record, glimmers = 500 }))
+	client.module("EventsPanel").open(2)
+	task.wait()
+	client.module("Panel").refresh()
+	has(client, client.shared("Cosmetics").byId[Season.defOf(1).premium[2]].name)
+	has(client, "\u{E002}351")
+	client.press("480 Glimmers")
+	client.press("Sure?")
+	assert(lastSent("Store").op == "premium", "for Glimmers")
+	client.press("\u{E002}351")
+	assert(prompted[1] == "product 102", "or for Robux")
+	record.premium = true
+	client.receive("Meta", stateOf(client, { season = record }))
+	client.module("Panel").refresh()
+	lacks(client, "\u{E002}351")
+	client.press(`Collect {Season.waiting(record)} tiers`)
+end)
+
+test("A quest reroll: free, then bought ones, then Embers, or a video", function()
+	local client = openShop(3)
+	client.module("Panel").close()
+	local quests = client.shared("Quests").dailyFor(1, 1, { heatUnlocked = 0 })
+	local function show(changes: { [string]: any })
+		changes.daily = quests
+		client.receive("Meta", stateOf(client, changes))
+		client.module("QuestsPanel").open(1)
+		task.wait()
+		client.module("Panel").refresh()
+	end
+	show({})
+	has(client, "Reroll (free)")
+	client.module("Panel").close()
+	show({ freeReroll = false, rerollTokens = 2 })
+	has(client, "Reroll (2 left)")
+	client.module("Panel").close()
+	show({ freeReroll = false })
+	has(client, "Reroll (60 Embers)")
+	lacks(client, "Watch a video")
+	client.module("Panel").close()
+	client.shared("Config").REWARDED_ADS = true
+	videoReady = true
+	show({ freeReroll = false })
+	client.press("Watch a video for one quest reroll")
+	assert(lastSent("Store").op == "ad", "the server shows it")
+end)
+
+-- Sound -------------------------------------------------------------------------------------
+
+test("Every sound the code asks for exists, and every file it is in", function()
+	local client = open()
+	local asked = 0
+	local function scan(folder: string)
+		for _, entry in fs.readDir(folder) do
+			local path = `{folder}/{entry}`
+			if fs.isDir(path) then
+				scan(path)
+			elseif string.find(entry, "%.luau$") then
+				local source = fs.readFile(path)
+				for _, pattern in { 'Sounds%.play%("([%w_]+)"', 'Sounds%.at%("([%w_]+)"', '[%s,{]s = "([%a_]+)"', 'sound = "([%a_]+)"' } do
+					for name in string.gmatch(source, pattern) do
+						asked += 1
+						assert(client.sounds.has(name), `{path} asks for {name}`)
+					end
+				end
+			end
+		end
+	end
+	scan("src/client")
+	scan("src/server")
+	assert(asked > 40, `only {asked} found`)
+	for _, element in client.shared("Forge").ELEMENT_ORDER do
+		assert(client.sounds.has(`cast_{element}`) and client.sounds.has(`rise_{element}`), element)
+	end
+	local sheet = client.shared("SoundSheet")
+	assert(fs.isFile("assets/audio/effects.ogg"), "the sheet")
+	for name in sheet.MUSIC do
+		assert(fs.isFile(`assets/audio/{name}.ogg`), name)
+	end
+	-- No region runs into the next.
+	local list = {}
+	for _, region in sheet.REGIONS do
+		table.insert(list, region)
+	end
+	table.sort(list, function(a, b)
+		return a[1] < b[1]
+	end)
+	for i = 2, #list do
+		assert(list[i][1] > list[i - 1][1] + list[i - 1][2] + 0.05, `region {i}`)
+	end
+end)
+
+test("Effects: a built-in sound stands in until the sheet is uploaded", function()
+	table.clear(heard)
+	local client = open()
+	client.sounds.play("cast_ember")
+	assert(string.find(heard[1].SoundId, "rbxasset://"), "built in")
+	client.sounds.play("stair") -- nothing of Roblox's is like it
+	assert(#heard == 1, "nothing")
+	client.shared("AssetIds").audio = { effects = 77 }
+	client.sounds.play("stair")
+	local region = client.shared("SoundSheet").REGIONS.stair
+	assert(heard[2].SoundId == "rbxassetid://77" and heard[2].PlaybackRegionsEnabled, "from the sheet")
+	assert(math.abs(heard[2].PlaybackRegion.Min - region[1]) < 1e-3, "at its place")
+	client.player:SetAttribute("Set_volume", 0)
+	client.sounds.play("stair")
+	assert(#heard == 2, "silent when sound is off")
+end)
+
+test("Music: a loop for each place", function()
+	local client = open()
+	local pick = client.module("Music").pick
+	local function at(changes: { [string]: any }): string?
+		local place = { inRun = true, mode = "climb", raid = false, boss = false, floor = 1, over = false }
+		for key, value in changes do
+			place[key] = value
+		end
+		return pick(place)
+	end
+	assert(at({ inRun = false }) == "hearth" and at({ mode = "yard" }) == "hearth")
+	assert(at({}) == "climb" and at({ floor = 4 }) == "climb" and at({ floor = 5 }) == "summit")
+	assert(at({ boss = true, floor = 6 }) == "boss" and at({ raid = true }) == "raid")
+	assert(at({ over = true }) == nil, "quiet for the results")
+	for _, name in { "hearth", "climb", "summit", "boss", "raid" } do
+		assert(client.shared("SoundSheet").MUSIC[name], name)
+	end
+	-- Uploaded: it plays, and changes with the climb.
+	table.clear(heard)
+	client.shared("AssetIds").audio = { hearth = 1, boss = 2 }
+	client.module("Music").start()
+	assert(heard[1].SoundId == "rbxassetid://1" and heard[1].Looped, "the Hearth's")
+	local runState = client.storage.RunState
+	client.set(client.player, "InRun", true)
+	client.set(runState, "BossName", "The Warden")
+	assert(heard[2].SoundId == "rbxassetid://2", "the boss's")
+end)
+
+test("The climb is heard: doors, wardens, floors, and lights going out", function()
+	local client = open({ Level = 4 })
+	client.module("Cues").start()
+	local runState = client.storage.RunState
+	client.set(runState, "Remaining", 5)
+	assert(#client.cues == 0, "not in the Hearth")
+	client.set(runState, "Remaining", nil)
+	client.player:SetAttribute("InRun", true)
+	client.set(runState, "FloorNumber", 1)
+	client.set(runState, "Remaining", 5)
+	client.set(runState, "Remaining", 4)
+	client.set(runState, "BossName", "The Warden")
+	client.set(runState, "BossName", nil)
+	client.set(runState, "Remaining", nil)
+	client.set(runState, "FloorNumber", 2)
+	client.set(client.player, "Downed", true)
+	client.set(client.player, "Downed", false)
+	local got = table.concat(client.cues, " ")
+	assert(got == "door_slam door_lock boss gate stair down relight", got)
+	client.player:SetAttribute("InRun", false)
+	client.set(client.player, "Level", 5)
+	assert(client.cues[#client.cues] == "levelup")
 end)
 
 -- Raids -------------------------------------------------------------------------------------
@@ -857,6 +1236,64 @@ test("A raid's books and drafts: who carries what, and no putting off", function
 	lacks(client, "Decide later")
 	client.receive("Offer", { kind = "relic", key = "3", title = "Choose", options = { relic, relic, relic } })
 	has(client, "Decide later")
+end)
+
+test("A painting opens to be looked at, picture and all", function()
+	local client = open()
+	client.shared("AssetIds").images = { starry_night = 77 }
+	client.module("PaintingPanel").start()
+	client.receive("Painting", { id = "starry_night", embers = 15, found = 3 })
+	has(client, "The Starry Night")
+	has(client, "Vincent van Gogh, 1889")
+	has(client, "A swirling night sky")
+	has(client, "The Museum of Modern Art")
+	has(client, "+15 Embers")
+	has(client, "3 of 10")
+	local picture
+	for _, item in client.gui:GetDescendants() do
+		if item:IsA("ImageLabel") and item.Image == "rbxassetid://77" then
+			picture = item
+		end
+	end
+	assert(picture, "the picture")
+	local size = picture.Size
+	assert(math.abs(size.X.Offset / size.Y.Offset - 1.263) < 0.01, "not stretched")
+	-- Another one, straight after: it takes the first one's place.
+	client.receive("Painting", { id = "mona_lisa", embers = 0, found = 3 })
+	has(client, "Mona Lisa")
+	lacks(client, "+15 Embers")
+	has(client, "under its dust cloth")
+end)
+
+test("Keepsakes lists the paintings found, and opens them again", function()
+	local client = open()
+	client.receive("Meta", stateOf(client, { paintings = { mona_lisa = true } }))
+	client.module("SatchelPanel").open(4)
+	has(client, "Paintings · 1 of 10")
+	has(client, "Mona Lisa")
+	lacks(client, "The Night Watch")
+	client.press("Look")
+	has(client, "Leonardo da Vinci, c. 1503")
+	client.press("Back")
+	has(client, "Paintings · 1 of 10")
+end)
+
+-- Roblox draws a Ball as a true sphere, as wide as its shortest side. Anything
+-- longer has to be drawn another way, or its legs and tail come loose.
+test("No part of a look shrinks to a smaller ball", function()
+	local client = open()
+	local LookKit = client.shared("LookKit")
+	for _, c in client.shared("Cosmetics").list do
+		if c.slot == "lantern" or c.slot == "familiar" then
+			local model = if c.slot == "lantern" then LookKit.lantern(c.look, false) else (LookKit.familiar(c.look))
+			for _, p in model:GetDescendants() do
+				if p:IsA("Part") and p.Shape.Name == "Ball" then
+					local s = p.Size
+					assert(s.X == s.Y and s.Y == s.Z, `{c.id}: {p.Name} is {s}`)
+				end
+			end
+		end
+	end
 end)
 
 -- The courtyard is built from parts in code too.

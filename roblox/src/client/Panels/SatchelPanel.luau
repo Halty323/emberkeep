@@ -4,7 +4,7 @@
 --   Wardrobe     wear cosmetics by slot, and three saved outfits
 --   Collection   every cosmetic in the game; locked ones say how to get them
 --   Currencies   what you hold and where each one comes from
---   Keepsakes    badges and boss trophies
+--   Keepsakes    badges, paintings and boss trophies
 -- Anything new carries a dot until you have looked at it.
 
 local Players = game:GetService("Players")
@@ -14,10 +14,12 @@ local Badges = require(Shared.Badges)
 local Cosmetics = require(Shared.Cosmetics)
 local Mastery = require(Shared.Mastery)
 local Net = require(Shared.Net)
+local Paintings = require(Shared.Paintings)
 local Wardrobe = require(Shared.Wardrobe)
 
 local MetaState = require(script.Parent.Parent.MetaState)
 local Ui = require(script.Parent.Parent.Ui)
+local PaintingPanel = require(script.Parent.PaintingPanel)
 local Panel = require(script.Parent.Panel)
 local Swatch = require(script.Parent.Swatch)
 
@@ -204,6 +206,10 @@ end
 
 -- Collection -------------------------------------------------------------
 
+-- One slot at a time: there are far too many lanterns and familiars to turn
+-- all at once on a phone.
+local shelf = Cosmetics.WEARABLE[1]
+
 local function buildCollection(body: ScrollingFrame)
 	local owned, seen = ownedSet(), seenSet()
 	local have = 0
@@ -215,33 +221,52 @@ local function buildCollection(body: ScrollingFrame)
 	Panel.para(body, `You have {have} of {#Cosmetics.list}. Tap a locked one to see how to get it.`, C.text)
 	local detail = Panel.para(body, "", C.gold)
 	local fresh = {}
-	for _, slot in Cosmetics.WEARABLE do
-		local card = Panel.card(body)
-		Panel.heading(card, Cosmetics.SLOTS[slot])
-		local grid = Swatch.grid(card, Panel.nextOrder(card), 120, 150)
-		for i, c in Cosmetics.list do
-			if c.slot ~= slot then
-				continue
-			end
-			local mine = owned[c.id] == true
-			local isNew = mine and not seen[c.id]
-			if isNew then
-				table.insert(fresh, c.id)
-			end
-			Swatch.tile(grid, c, {
-				width = 120,
-				height = 150,
-				order = i,
-				locked = not mine,
-				fresh = isNew,
-				sub = if mine then c.rarity else Cosmetics.howToGet(c),
-				onClick = function()
-					detail.Text =
-						`<b>{c.name}</b> · {Cosmetics.kindText(c)}. {c.line} {if mine then "It's yours." else Cosmetics.howToGet(c)}`
-				end,
-			})
-		end
+	local choices = Panel.row(body, 34)
+	Ui.list(choices, Enum.FillDirection.Horizontal, 6)
+	for i, slot in Cosmetics.WEARABLE do
+		local b = Panel.button(choices, Cosmetics.SLOTS[slot], function()
+			shelf = slot
+			Panel.refresh()
+		end, {
+			Size = UDim2.fromOffset(0, 32),
+			AutomaticSize = Enum.AutomaticSize.X,
+			TextSize = 15,
+			LayoutOrder = i,
+			TextColor3 = if slot == shelf then C.gold else C.muted,
+		})
+		local pad = Instance.new("UIPadding")
+		pad.PaddingLeft = UDim.new(0, 12)
+		pad.PaddingRight = UDim.new(0, 12)
+		pad.Parent = b
 	end
+	local card = Panel.card(body)
+	local heading = Panel.heading(card, "")
+	local grid = Swatch.grid(card, Panel.nextOrder(card), 120, 150)
+	local got, all = 0, 0
+	for i, c in Cosmetics.list do
+		if c.slot ~= shelf then
+			continue
+		end
+		local mine = owned[c.id] == true
+		local isNew = mine and not seen[c.id]
+		all += 1
+		got += if mine then 1 else 0
+		if isNew then
+			table.insert(fresh, c.id)
+		end
+		Swatch.tile(grid, c, {
+			width = 120,
+			height = 150,
+			order = i,
+			locked = not mine,
+			fresh = isNew,
+			sub = if mine then c.rarity else Cosmetics.sourceName(c),
+			onClick = function()
+				detail.Text = `<b>{c.name}</b> · {Cosmetics.kindText(c)}. {c.line} {if mine then "It's yours." else Cosmetics.howToGet(c)}`
+			end,
+		})
+	end
+	heading.Text = `{Cosmetics.SLOTS[shelf]} · {got} of {all}`
 	markSeen(fresh)
 end
 
@@ -266,7 +291,11 @@ local function buildCurrencies(body: ScrollingFrame)
 	)
 	local glimmers = Panel.card(body, Color3.fromHex("cdb6ef"))
 	Panel.heading(glimmers, `Glimmers · {s.glimmers or 0}`).TextColor3 = Color3.fromHex("cdb6ef")
-	Panel.para(glimmers, "A rarer currency. The Ember Calendar gives a few. The Glimmer shop opens soon.", C.text)
+	Panel.para(
+		glimmers,
+		"The Ember Calendar and the Lantern Pass give some, and the Shop sells them. They buy looks in the Glimmer shop, sets, gifts and the premium Lantern Pass: never anything that makes a climb easier.",
+		C.text
+	)
 end
 
 -- Keepsakes --------------------------------------------------------------
@@ -295,6 +324,23 @@ local function buildKeepsakes(body: ScrollingFrame)
 			Font = Ui.bodyFont,
 			TextTruncate = Enum.TextTruncate.AtEnd,
 		})
+	end
+	local seen = s.paintings or {}
+	local gallery = Panel.card(body, Color3.fromHex("c9a04a"))
+	Panel.heading(gallery, `Paintings · {Paintings.found(seen)} of {#Paintings.list}`)
+	Panel.para(gallery, "One hangs in each floor's resting room, and more in the hidden galleries. All ten earn the Gilt Frame nameplate.")
+	for _, work in Paintings.list do
+		if seen[work.id] then
+			local row = Panel.person(gallery, work.title, `{work.artist}, {work.date}`, nil, 100)
+			Panel.button(row, "Look", function()
+				PaintingPanel.open({
+					id = work.id,
+					back = function()
+						SatchelPanel.open(4)
+					end,
+				})
+			end, { Size = UDim2.fromOffset(90, 32) })
+		end
 	end
 	local m = s.mastery or { b = {} }
 	local trophies = Panel.card(body, Color3.fromHex("da9b80"))

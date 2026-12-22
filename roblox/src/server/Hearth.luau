@@ -671,7 +671,7 @@ local function records(model: Model): BasePart
 			Enum.Material.Metal
 		)
 	end
-	sign(case, "HALL OF RECORDS", "Badges and boss trophies", Color3.fromHex("da9b80"), 6)
+	sign(case, "HALL OF RECORDS", "Badges, boss trophies and paintings", Color3.fromHex("da9b80"), 6)
 	station(case, "Look", "Trophy Case", "satchel", 4)
 	light(case, Color3.fromHex("ffe1b0"), 14, 0.8)
 	return face

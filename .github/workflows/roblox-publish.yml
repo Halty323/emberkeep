@@ -38,8 +38,42 @@ env:
   ROJO_VERSION: 7.8.0
   # SHA-256 of rojo-7.8.0-linux-x86_64.zip from the official v7.8.0 release.
   ROJO_SHA256: a49c4ea3e0ec04eef8c15a3549e2b601ba4f9225b161729b163f291690931681
+  LUNE_VERSION: 0.11.2
+  # SHA-256 of lune-0.11.2-linux-x86_64.zip from the official v0.11.2 release.
+  LUNE_SHA256: 319d7ffaca3a0c18ce3bea918f05a9c4d92baec66b9dde4b497d528bdead6b7e
 
 jobs:
+  test:
+    name: Test the rules, the servers, the screens and whole climbs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Lune
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/lune"
+          mkdir -p "$dir"
+          curl --fail --location --retry 3 --connect-timeout 30 --max-time 300 \
+            "https://github.com/lune-org/lune/releases/download/v${LUNE_VERSION}/lune-${LUNE_VERSION}-linux-x86_64.zip" \
+            -o "$dir/lune.zip"
+          echo "${LUNE_SHA256}  $dir/lune.zip" | sha256sum --check
+          unzip -q "$dir/lune.zip" -d "$dir"
+          chmod +x "$dir/lune"
+          echo "$dir" >> "$GITHUB_PATH"
+      - name: Run the tests
+        working-directory: roblox
+        run: |
+          failed=0
+          for suite in run servers screens climb; do
+            echo "::group::${suite}"
+            lune run "tests/${suite}.luau" || failed=1
+            echo "::endgroup::"
+          done
+          python3 -m unittest tests/sync_test.py || failed=1
+          exit "${failed}"
+
   build:
     name: Build Emberkeep.rbxl
     runs-on: ubuntu-24.04
@@ -76,7 +110,7 @@ jobs:
 
   publish:
     name: Upload to Roblox (${{ inputs.mode }})
-    needs: build
+    needs: [test, build]
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 10

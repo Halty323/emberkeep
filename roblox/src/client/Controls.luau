@@ -97,7 +97,7 @@ function Controls.dash()
 		push:Destroy()
 	end)
 	SpellFx.ring(root.Position - Vector3.new(0, 2.8, 0), 4, Color3.fromHex("9a8f7a"), 0.3)
-	Sounds.play("dash", 0.4, 1.1)
+	Sounds.play("dash", 1, 0.95 + math.random() * 0.1)
 end
 
 -- Seconds until the dash is back, for the DASH ring.

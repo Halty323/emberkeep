@@ -10,6 +10,7 @@ local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local Keeper = require(Shared.Keeper)
 local Mastery = require(Shared.Mastery)
 local Net = require(Shared.Net)
 local Progression = require(Shared.Progression)
@@ -71,7 +72,7 @@ local function colorOf(node): Color3
 end
 
 local function send(message)
-	Sounds.play("click", 0.5, 1.15)
+	Sounds.play("tab", 1, 1.15)
 	treeEvent:FireServer(message)
 end
 
@@ -328,7 +329,7 @@ local function build()
 		nodeFrames[node.id] = { diamond = diamond, ring = ring }
 		button.Activated:Connect(function()
 			if not TreePanel.dragged then
-				Sounds.play("click", 0.35, 1.3)
+				Sounds.play("tab", 1, 1.3)
 				choose(node.id)
 			end
 		end)
@@ -515,8 +516,10 @@ local function buildBuilds(body: ScrollingFrame)
 		send({ op = "import", code = box.Text })
 	end, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0), Size = UDim2.fromOffset(160, 28), TextSize = 15 })
 
-	Panel.heading(body, `Saved builds · {#s.builds} of {s.buildSlots}`)
-	for slot = 1, s.buildSlots do
+	-- A Hearth Keeper has two more; what is saved there stays loadable after.
+	local slots = s.buildSlots + (if player:GetAttribute("Keeper") == true then Keeper.BUILD_SLOTS else 0)
+	Panel.heading(body, `Saved builds · {#s.builds} of {slots}`)
+	for slot = 1, math.max(slots, #s.builds) do
 		local b = s.builds[slot]
 		local card = Panel.card(body)
 		local line = Panel.row(card, 30)
@@ -536,7 +539,7 @@ local function buildBuilds(body: ScrollingFrame)
 				send({ op = "load", slot = slot })
 			end, { Size = UDim2.fromOffset(80, 28), TextSize = 15, LayoutOrder = 1 })
 		end
-		if slot <= #s.builds + 1 then
+		if slot <= #s.builds + 1 and slot <= slots then
 			Panel.button(buttons, if b then "Overwrite" else "Save here", function()
 				send({ op = "save", slot = slot })
 			end, { Size = UDim2.fromOffset(110, 28), TextSize = 15, LayoutOrder = 2 })

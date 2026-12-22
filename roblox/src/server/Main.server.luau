@@ -19,12 +19,14 @@ local Looks = require(script.Parent.Looks)
 local Profiles = require(script.Parent.Profiles)
 local RunDirector = require(script.Parent.Run.RunDirector) :: any
 local Social = require(script.Parent.Social)
+local Store = require(script.Parent.Store)
 local Teleport = require(script.Parent.Teleport)
 
 Players.CharacterAutoLoads = true
 Events.start()
 Profiles.start()
 Looks.start()
+Store.start()
 Links.start()
 GuildHall.start({ get = Profiles.get, update = Profiles.update, journey = Growth.journey })
 GuildChat.start()

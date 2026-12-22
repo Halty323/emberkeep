@@ -101,4 +101,22 @@ Config.NOTIFICATIONS = {
 	raid = "", -- "Your guild's raid begins in an hour." May stay empty on its own.
 }
 
+-- Hearth Keeper (README, "Shop"): the subscription's id from Creator Hub,
+-- which starts with EXP-. Empty leaves it out of the shop.
+Config.KEEPER_SUBSCRIPTION = ""
+
+-- The last moment the Founder's Pack is offered: 1 April 2027, 00:00 UTC.
+-- Take the pass off sale in Creator Hub around then too.
+Config.FOUNDER_ENDS = 1806537600
+
+-- Offers in the Shop's Support tab that need a setting in Creator Hub
+-- first: private servers switched on, and rewarded video ads allowed.
+Config.PRIVATE_HEARTHS = false
+Config.REWARDED_ADS = false
+Config.ROBLOX_PLUS = true -- the offer of Roblox's own membership
+
+-- Studio testing: Robux purchases that have no id yet are given for free,
+-- so the shop can be tried. Published servers never do this.
+Config.STUDIO_FREE_SHOP = true
+
 return Config

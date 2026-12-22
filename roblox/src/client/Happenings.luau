@@ -121,7 +121,7 @@ function Happenings.start()
 				remove(id, true)
 			end
 		elseif message.op == "caught" then
-			Sounds.play("coin", 0.5, 1.2)
+			Sounds.play("ember", 1, 0.94 + math.random() * 0.14)
 		elseif message.op == "pedlar" then
 			MetaState.ask("state")
 		end

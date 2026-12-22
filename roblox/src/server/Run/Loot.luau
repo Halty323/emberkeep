@@ -83,7 +83,13 @@ function Loot.breakProp(run, prop, climber)
 		return
 	end
 	prop.hp = 0
-	run.Spells.fx(run, { t = "burst", p = prop.position, c = Color3.fromHex("a08462"), n = 10 })
+	run.Spells.fx(run, {
+		t = "burst",
+		p = prop.position,
+		c = Color3.fromHex("a08462"),
+		n = 10,
+		s = "break_wood",
+	})
 	run.Spells.makeNoise(run, prop.position, 1)
 	prop.part:Destroy()
 	-- Broken for everyone; each climber gets their own drops from it.

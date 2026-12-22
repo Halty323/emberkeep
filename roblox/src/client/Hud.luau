@@ -326,6 +326,15 @@ local function showNextBanner()
 end
 
 function Hud.notify(item)
+	-- Good news says how it sounds; a plain banner in the Hearth gets a soft
+	-- bell, and one in the tower none, since the tower makes its own noises.
+	if item.sound then
+		Sounds.play(item.sound)
+	elseif item.kind == "relic" or item.kind == "item" then
+		Sounds.play("relic")
+	elseif item.kind == "banner" and player:GetAttribute("InRun") ~= true then
+		Sounds.play("notice")
+	end
 	if item.kind == "small" then
 		toast.Text = item.title .. (if item.line ~= "" then `  ·  {item.line}` else "")
 		toast.TextColor3 = item.color or C.text
@@ -335,9 +344,6 @@ function Hud.notify(item)
 			TweenService:Create(toast, TweenInfo.new(0.4), { TextTransparency = 1 }):Play()
 		end)
 		return
-	end
-	if item.kind == "relic" then
-		Sounds.play("relic", 0.5, 1)
 	end
 	table.insert(bannerQueue, item)
 	showNextBanner()
@@ -760,7 +766,7 @@ local function buildLobby()
 		Size = UDim2.fromOffset(200, 40),
 	})
 	go.Activated:Connect(function()
-		Sounds.play("click", 0.5, 1)
+		Sounds.play("click")
 		Net.event("Lobby"):FireServer("start")
 	end)
 end
@@ -814,7 +820,7 @@ function Hud.start()
 	player:GetAttributeChangedSignal("Coins"):Connect(function()
 		local coins = player:GetAttribute("Coins") or 0
 		if coins > lastCoins then
-			Sounds.play("coin", 0.35, 1.2)
+			Sounds.play("coin", 1, 0.96 + math.random() * 0.1)
 		end
 		lastCoins = coins
 	end)
