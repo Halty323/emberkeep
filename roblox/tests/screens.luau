@@ -134,7 +134,9 @@ local function newClient(attributes: { [string]: any })
 			return value
 		end,
 	})
-	local world = Instance.new("DataModel"):GetService("Workspace")
+	local place: any = Instance.new("DataModel")
+	local world, lighting = place:GetService("Workspace"), place:GetService("Lighting")
+	Instance.new("Atmosphere").Parent = lighting
 	local camera: any = world.CurrentCamera
 	camera.ViewportSize = roblox.Vector2.new(1280, 720)
 
@@ -169,7 +171,7 @@ local function newClient(attributes: { [string]: any })
 			end,
 		}),
 		Workspace = world,
-		Lighting = folder("Lighting"),
+		Lighting = lighting,
 		CollectionService = quiet,
 		RunService = {
 			IsServer = function()
@@ -339,7 +341,7 @@ local function newClient(attributes: { [string]: any })
 	end
 
 	sounds = load(module("src/client/Sounds.luau", client))
-	local self = { player = you, storage = storage, gui = gui, workspace = world, cues = cues, sounds = sounds }
+	local self = { player = you, storage = storage, gui = gui, workspace = world, cues = cues, sounds = sounds, lighting = lighting }
 	function self.shared(name: string)
 		return load(assert(shared[name], name))
 	end
@@ -347,7 +349,7 @@ local function newClient(attributes: { [string]: any })
 		return load(client[name] or client.Panels[name])
 	end
 	function self.server(name: string)
-		return load(assert(server[name], name))
+		return load(assert(server[name] or server.Run[name], name))
 	end
 	-- The server changes something about the climb or the player.
 	function self.set(thing: any, name: string, value: any)
@@ -1323,6 +1325,113 @@ test("The Hearth stands, and each holiday dresses it", function()
 	Calendar.live.holiday = "none"
 	Festival.refresh()
 	assert(not festival(), "taken down")
+end)
+
+-- The signs a player reads in the courtyard, each a board standing in it.
+local function signs(root: any): { any }
+	local list = {}
+	for _, item in root:GetDescendants() do
+		if item:IsA("SurfaceGui") and item.Name == "StationSign" and item.Face.Name == "Front" then
+			table.insert(list, item.Parent)
+		end
+	end
+	return list
+end
+
+-- Where a point lands on a phone's screen, seen from `eye`.
+local function onScreen(eye: any, at: any): (number, number, number)
+	local p = eye:PointToObjectSpace(at)
+	local focal = 360 / math.tan(math.rad(35))
+	return p.X / -p.Z * focal, p.Y / -p.Z * focal, -p.Z
+end
+
+local function fullHearth(client: any): any
+	local Hearth = client.server("Hearth")
+	local built = Hearth.build()
+	for _, pad in built.pads do
+		local _, label = Hearth.pad(built.model, pad.at, client.shared("Climbs").mode(pad.mode).color)
+		label.Text = `{pad.mode}\n0/4`
+	end
+	Hearth.cart(built.model, built.cartAt)
+	client.shared("Calendar").live.holiday = "midwinter"
+	client.server("Festival").refresh()
+	return built
+end
+
+test("The Hearth's names are boards in the world, never labels floating over everything", function()
+	local client = open()
+	fullHearth(client)
+	for _, item in client.workspace:GetDescendants() do
+		assert(not item:IsA("BillboardGui"), `{item:GetFullName()} floats`)
+	end
+	local boards = signs(client.workspace)
+	-- Every station has one close by that says what it is.
+	for _, item in client.workspace:GetDescendants() do
+		if item:IsA("ProximityPrompt") then
+			local near = math.huge
+			for _, board in boards do
+				local d = board.CFrame.Position - item.Parent.CFrame.Position
+				near = math.min(near, math.sqrt(d.X * d.X + d.Z * d.Z))
+			end
+			-- The gate's lectern and the shrine share their neighbour's.
+			assert(near < 16, `{item.ObjectText}: nearest sign {near} studs away`)
+		end
+	end
+end)
+
+test("From where players arrive, no sign covers another", function()
+	local client = open()
+	fullHearth(client)
+	local CFrame, Vector3 = roblox.CFrame, roblox.Vector3
+	for _, from in { Vector3.new(0, 8, 56), Vector3.new(0, 8, 30), Vector3.new(0, 8, -14) } do
+		local eye = CFrame.lookAt(from, from + Vector3.new(0, -0.1, -1))
+		local seen = {}
+		for _, board in signs(client.workspace) do
+			local x0, y0, x1, y1, ahead = math.huge, math.huge, -math.huge, -math.huge, true
+			for _, sx in { -0.5, 0.5 } do
+				for _, sy in { -0.5, 0.5 } do
+					local corner = (board.CFrame * CFrame.new(board.Size.X * sx, board.Size.Y * sy, 0)).Position
+					local x, y, depth = onScreen(eye, corner)
+					ahead = ahead and depth > 1
+					x0, y0, x1, y1 = math.min(x0, x), math.min(y0, y), math.max(x1, x), math.max(y1, y)
+				end
+			end
+			if ahead and x1 > -800 and x0 < 800 then
+				for _, other in seen do
+					local w = math.min(x1, other[3]) - math.max(x0, other[1])
+					local h = math.min(y1, other[4]) - math.max(y0, other[2])
+					if w > 0 and h > 0 then
+						local small = math.min((x1 - x0) * (y1 - y0), (other[3] - other[1]) * (other[4] - other[2]))
+						assert(w * h < small * 0.15, `from {from}: {board:GetFullName()} at {board.CFrame.Position} covers {other[5]}`)
+					end
+				end
+				table.insert(seen, { x0, y0, x1, y1, tostring(board.CFrame.Position) })
+			end
+		end
+		assert(#seen >= 3, `{#seen} signs in view from {from}`)
+	end
+end)
+
+test("The Hearth is a bright night on matt stone, and a climb keeps its own dark", function()
+	local client = open()
+	local Hearth = client.server("Hearth")
+	fullHearth(client)
+	for _, item in client.workspace:GetDescendants() do
+		if item:IsA("BasePart") and table.find({ "Floor", "Flagstones", "Path", "QueuePad" }, item.Name) then
+			local glossy = { "Slate", "Cobblestone", "Marble", "Metal", "SmoothPlastic", "Glass" }
+			assert(not table.find(glossy, item.Material.Name), `{item.Name} is {item.Material.Name}`)
+		end
+	end
+	local Lighting = client.lighting
+	Hearth.night()
+	assert(Lighting.Brightness >= 1 and Lighting.OutdoorAmbient.G > 0.4, "bright enough to see your own character")
+	assert(Lighting.EnvironmentSpecularScale <= 0.1, "nothing shines like wet metal")
+	client.server("Decor").applyLighting(client.shared("Floors").byId.cellar.look)
+	-- Studio runs climbs in the same server: the project's own values.
+	local project = serde.decode("json", fs.readFile("default.project.json")).tree.Lighting["$properties"]
+	for _, name in { "Brightness", "EnvironmentSpecularScale", "EnvironmentDiffuseScale", "ExposureCompensation" } do
+		assert(math.abs(Lighting[name] - project[name]) < 1e-4, `{name} is {Lighting[name]}`)
+	end
 end)
 
 for _, failure in failures do

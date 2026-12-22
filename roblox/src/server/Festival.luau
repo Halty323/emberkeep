@@ -16,7 +16,6 @@ local Hearth = require(script.Parent.Hearth)
 local Festival = {}
 
 local TREE_AT = Vector3.new(-15, 0, 35)
-local TORCHES = 64 -- how far out the Hearth's torches stand
 local LIGHTS = 8 -- bulbs between two torches
 
 type Style = {
@@ -116,10 +115,9 @@ local function dress(def: Holidays.Def)
 	model.Name = "Festival"
 	local rng = Rng.derive("festival", def.id)
 	-- Strings of lights, sagging from torch to torch.
-	for i = 0, 7 do
-		local a, b = (i + 0.5) / 8 * math.pi * 2, (i + 1.5) / 8 * math.pi * 2
-		local from = Vector3.new(math.cos(a) * TORCHES, 10, math.sin(a) * TORCHES)
-		local to = Vector3.new(math.cos(b) * TORCHES, 10, math.sin(b) * TORCHES)
+	for i, torch in Hearth.torches do
+		local from = torch + Vector3.new(0, 10, 0)
+		local to = Hearth.torches[i % #Hearth.torches + 1] + Vector3.new(0, 10, 0)
 		for n = 1, LIGHTS do
 			local t = n / (LIGHTS + 1)
 			local sag = Vector3.new(0, -math.sin(t * math.pi) * 1.6, 0)
@@ -167,7 +165,8 @@ local function dress(def: Holidays.Def)
 	lamp.Range = 30
 	lamp.Brightness = 1.4
 	lamp.Parent = trunk
-	Hearth.sign(trunk, string.upper(def.name), `Quests, and a shop that takes {def.tokens}`, def.color, 9)
+	local before = CFrame.lookAt(TREE_AT, Vector3.new(0, 0, 44)) * CFrame.new(0, 4.6, -8)
+	Hearth.sign(model, before, string.upper(def.name), `Quests, and a shop that takes {def.tokens}`, def.color, 9, true)
 	Hearth.station(trunk, "Celebrate", def.name, "events", 5)
 	model.Parent = Workspace
 	up = model

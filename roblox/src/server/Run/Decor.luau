@@ -595,8 +595,18 @@ end
 
 -- The floor's ambient light and fog. Lighting is shared by the whole server
 -- (in Studio the lobby too), so this only nudges the values the project file
--- sets toward the floor's own tint.
+-- sets toward the floor's own tint. CLIMB is the project file's own values,
+-- which the Hearth's brighter night (Hearth.night) changes.
+local CLIMB: { [string]: number } = {
+	Brightness = 0,
+	EnvironmentDiffuseScale = 0.3,
+	EnvironmentSpecularScale = 0.5,
+	ExposureCompensation = 0.3,
+}
 function Decor.applyLighting(look: Floors.Look)
+	for name, value in CLIMB do
+		(Lighting :: any)[name] = value
+	end
 	Lighting.Ambient = look.ambient
 	Lighting.OutdoorAmbient = look.ambient:Lerp(Color3.new(0, 0, 0), 0.25)
 	local atmosphere = Lighting:FindFirstChildOfClass("Atmosphere")
