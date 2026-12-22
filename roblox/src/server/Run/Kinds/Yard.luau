@@ -82,7 +82,8 @@ return function(Foes, _Spells, _Party, _WorldBuilder)
 			label.Size = UDim2.fromScale(1, 1)
 			label.Font = Enum.Font.FredokaOne
 			label.TextScaled = true
-			label.TextStrokeTransparency = 0.3
+			label.TextStrokeColor3 = Color3.fromHex("0c0f0d")
+			label.TextStrokeTransparency = 0
 			label.Text = ""
 			label.Parent = gui
 			gui.Parent = foe.body

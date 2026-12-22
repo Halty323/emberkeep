@@ -35,6 +35,7 @@ local function close()
 	if current then
 		current:Destroy()
 		current = nil
+		Ui.blurWorld("choice", false)
 	end
 	staysOpen = false
 end
@@ -48,20 +49,20 @@ local function overlay(title: string): (Frame, Frame)
 		Position = UDim2.fromScale(0.5, 0.5),
 		Size = UDim2.fromOffset(880, 0),
 		AutomaticSize = Enum.AutomaticSize.Y,
-		BackgroundTransparency = 0.05,
+		BackgroundTransparency = 0.08,
 	})
 	local limit = Instance.new("UISizeConstraint")
 	limit.MaxSize = Vector2.new(math.huge, 640)
 	limit.Parent = panel
 	-- Scaled to fit the screen, never below the size a thumb can still tap.
-	Ui.fitTo(panel, 920, 660, 0.55)
-	Ui.corner(panel, 16)
-	Ui.stroke(panel, Ui.colors.warm, 2)
+	Ui.fitTo(panel, 920, 600, 0.55)
+	Ui.slab(panel, Ui.colors.gold)
 	Ui.padding(panel, 18)
 	Ui.list(panel, Enum.FillDirection.Vertical, 12, Enum.HorizontalAlignment.Center)
 	local heading = Ui.text(panel, title, 34, Ui.colors.gold, { TextXAlignment = Enum.TextXAlignment.Center, LayoutOrder = 1 })
-	heading.Font = Enum.Font.Fantasy
+	heading.Font = Ui.headFont
 	current = shade
+	Ui.blurWorld("choice", true)
 	return shade, panel
 end
 
@@ -69,11 +70,11 @@ local function card(parent: Instance, option, order: number, onPick: () -> (), n
 	local b = Instance.new("TextButton")
 	b.Text = ""
 	b.AutoButtonColor = true
-	b.BackgroundColor3 = Color3.fromHex("2a1f18")
+	b.BackgroundColor3 = Color3.fromHex("33372f")
+	b.BackgroundTransparency = 0.1
 	b.Size = if narrow then UDim2.fromOffset(158, 290) else UDim2.fromOffset(200, 250)
 	b.LayoutOrder = order
-	Ui.corner(b, 12)
-	Ui.stroke(b, option.color or Ui.colors.panelEdge, 2)
+	Ui.inset(b, option.color or Ui.colors.panelEdge, true)
 	Ui.padding(b, 12)
 	b.Parent = parent
 	Ui.list(b, Enum.FillDirection.Vertical, 6)
@@ -133,9 +134,8 @@ local DEATH = Color3.fromHex("cdb6ef")
 
 -- One of Death's offers: what you take, and the two ways to pay for it.
 local function bargainCard(parent: Instance, option, order: number, onPay: (string) -> ())
-	local f = Ui.frame(parent, { BackgroundColor3 = Color3.fromHex("1c1622"), Size = UDim2.fromOffset(260, 380), LayoutOrder = order })
-	Ui.corner(f, 12)
-	Ui.stroke(f, option.color or DEATH, 2)
+	local f = Ui.frame(parent, { BackgroundColor3 = Color3.fromHex("1c1622"), Size = UDim2.fromOffset(268, 354), LayoutOrder = order })
+	Ui.inset(f, option.color or DEATH, true)
 	Ui.padding(f, 12)
 	Ui.list(f, Enum.FillDirection.Vertical, 6)
 	local name =
@@ -150,7 +150,7 @@ local function bargainCard(parent: Instance, option, order: number, onPay: (stri
 		line.Font = Ui.bodyFont
 		line.TextYAlignment = Enum.TextYAlignment.Top
 		local pay = Ui.button(f, price[3], Color3.fromHex("3a2a3e"), { LayoutOrder = 3 + i * 2, Size = UDim2.new(1, 0, 0, 34) })
-		pay.TextSize = 16
+		Ui.sizeText(pay, 16)
 		pay.Activated:Connect(function()
 			Sounds.play("curse")
 			onPay(price[1])
@@ -174,7 +174,7 @@ function Menus.offer(message)
 			{ TextXAlignment = Enum.TextXAlignment.Center, TextWrapped = true, Size = UDim2.new(1, 0, 0, 40), LayoutOrder = 2 }
 		)
 		intro.Font = Ui.bodyFont
-		local row = Ui.frame(panel, { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 380), LayoutOrder = 3 })
+		local row = Ui.frame(panel, { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 354), LayoutOrder = 3 })
 		Ui.list(row, Enum.FillDirection.Horizontal, 12, Enum.HorizontalAlignment.Center)
 		for i, option in message.options do
 			bargainCard(row, option, i, function(price)
@@ -182,7 +182,7 @@ function Menus.offer(message)
 				close()
 			end)
 		end
-		local leave = Ui.button(panel, "Walk away", Color3.fromHex("3a2a1e"), { LayoutOrder = 4 })
+		local leave = Ui.button(panel, "Walk away", Ui.colors.button, { LayoutOrder = 4 })
 		leave.Activated:Connect(close)
 		return
 	end
@@ -199,7 +199,7 @@ function Menus.offer(message)
 	-- The gate of a raid waits for every draft, so a draft is not put off.
 	local draft = string.sub(tostring(message.key), 1, 6) == "draft:"
 	if message.kind == "relic" and not draft then
-		local later = Ui.button(panel, "Decide later", Color3.fromHex("3a2a1e"), { LayoutOrder = 3 })
+		local later = Ui.button(panel, "Decide later", Ui.colors.button, { LayoutOrder = 3 })
 		later.Activated:Connect(close)
 	else
 		local hint = Ui.text(
@@ -248,7 +248,7 @@ local function column(parent: Instance, order: number): Frame
 		BackgroundTransparency = 0.35,
 		LayoutOrder = order,
 	})
-	Ui.corner(col, 8)
+	Ui.inset(col)
 	Ui.padding(col, 12)
 	Ui.list(col, Enum.FillDirection.Vertical, 4)
 	return col
@@ -296,8 +296,7 @@ local function partyCard(parent: Instance, member, order: number)
 		BackgroundTransparency = 0.3,
 		LayoutOrder = order,
 	})
-	Ui.corner(slab, 8)
-	Ui.stroke(slab, member.color, 1.5)
+	Ui.inset(slab, member.color)
 	Ui.padding(slab, 8)
 	Ui.list(slab, Enum.FillDirection.Vertical, 2)
 	Ui.text(slab, member.name, 17, Ui.colors.text, { LayoutOrder = 1, TextTruncate = Enum.TextTruncate.AtEnd })
@@ -319,7 +318,7 @@ local function partyCard(parent: Instance, member, order: number)
 		return
 	end
 	local add = Ui.button(slab, "Add Friend", Color3.fromHex("3a4a3a"), { Size = UDim2.new(1, 0, 0, 28), LayoutOrder = 4, Visible = false })
-	add.TextSize = 15
+	Ui.sizeText(add, 15)
 	add.Activated:Connect(function()
 		Sounds.play("click")
 		pcall(function()
@@ -376,7 +375,7 @@ function Menus.results(message)
 	local body = Instance.new("ScrollingFrame")
 	body.BackgroundTransparency = 1
 	body.BorderSizePixel = 0
-	body.Size = UDim2.new(1, 0, 0, 400)
+	body.Size = UDim2.new(1, 0, 0, 340)
 	body.CanvasSize = UDim2.new()
 	body.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	body.ScrollBarThickness = 6
@@ -458,8 +457,7 @@ function Menus.results(message)
 			BackgroundTransparency = 0.25,
 			LayoutOrder = 3,
 		})
-		Ui.corner(goalCard, 8)
-		Ui.stroke(goalCard, color, 2)
+		Ui.inset(goalCard, color)
 		Ui.padding(goalCard, 10)
 		Ui.list(goalCard, Enum.FillDirection.Vertical, 2)
 		Ui.text(goalCard, "NEXT GOAL", 13, Ui.colors.muted, { LayoutOrder = 1 })
@@ -469,7 +467,7 @@ function Menus.results(message)
 
 	local buttons = Ui.frame(panel, { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 48), LayoutOrder = 7 })
 	Ui.list(buttons, Enum.FillDirection.Horizontal, 16, Enum.HorizontalAlignment.Center)
-	local back = Ui.button(buttons, "Back to the Hearth", Color3.fromHex("3a2a1e"))
+	local back = Ui.button(buttons, "Back to the Hearth", Ui.colors.button)
 	local again = Ui.button(buttons, if raid then "Raid again" elseif quick then "Quick Climb again" else "Climb again", nil)
 	if message.left then
 		again:Destroy() -- the others are still in there

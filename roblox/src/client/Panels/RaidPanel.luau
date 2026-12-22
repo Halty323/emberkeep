@@ -87,7 +87,7 @@ local function wingCell(row: Frame, r: Raids.Record, def: Raids.Difficulty, wing
 		BackgroundColor3 = if done then Color3.fromHex("26382c") else C.shadow,
 		BackgroundTransparency = 0.2,
 	})
-	Ui.corner(cell, 5)
+	Ui.inset(cell, if done then GOOD else nil)
 	Ui.diamond(cell, Vector2.new(15, 21), 9, if done then GOOD else C.heartEmpty)
 	Ui.text(cell, `Wing {wing} · {Raids.TRICKS[wing].boss}`, 14, if done then GOOD else C.text, {
 		Position = UDim2.fromOffset(30, 3),
@@ -253,7 +253,7 @@ local function buildRewards(body: ScrollingFrame)
 
 	local shop = Panel.card(body, Raids.COLOR)
 	Panel.heading(shop, `In the Valor shop · {player:GetAttribute("Marks") or 0} Marks`).TextColor3 = Raids.COLOR
-	local grid = Swatch.grid(shop, Panel.nextOrder(shop), 170, 214)
+	local grid = Swatch.grid(shop, Panel.nextOrder(shop), Swatch.SHOP.X, Swatch.SHOP.Y + 42)
 	local owned = ShopPanel.owned()
 	local order = 0
 	for _, c in Cosmetics.valor() do

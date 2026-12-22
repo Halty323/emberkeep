@@ -334,6 +334,15 @@ function Lobby.returnPlayer(player: Player)
 	end)
 end
 
+-- As large as `size`, and smaller only when a long list would not fit.
+local function fitted(text: TextLabel, size: number)
+	local limit = Instance.new("UITextSizeConstraint")
+	limit.MaxTextSize = size
+	limit.Parent = text
+	text.TextSize = size
+	text.TextScaled = true
+end
+
 -- The obelisk in the Hall of Records turns between three boards: the daily
 -- climb's and the Gauntlet's, league by league, and the season's heat.
 local BOARD_SECONDS = 12
@@ -348,7 +357,9 @@ local function buildBoard(board: BasePart)
 	text.BackgroundTransparency = 1
 	text.Font = Enum.Font.FredokaOne
 	text.TextColor3 = Color3.fromHex("ffe1b0")
-	text.TextSize = 18
+	fitted(text, 22)
+	text.TextStrokeColor3 = Color3.fromHex("0c0f0d")
+	text.TextStrokeTransparency = 0
 	text.TextWrapped = true
 	text.TextYAlignment = Enum.TextYAlignment.Top
 	text.Text = "HALL OF RECORDS"
@@ -408,7 +419,9 @@ local function buildQuickJoin(face: BasePart)
 	text.BackgroundTransparency = 1
 	text.Font = Enum.Font.FredokaOne
 	text.TextColor3 = Color3.fromHex("ffe1b0")
-	text.TextSize = 24
+	fitted(text, 28)
+	text.TextStrokeColor3 = Color3.fromHex("0c0f0d")
+	text.TextStrokeTransparency = 0
 	text.TextWrapped = true
 	text.Text = "QUICK JOIN"
 	text.Parent = gui

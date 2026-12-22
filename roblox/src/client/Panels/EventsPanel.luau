@@ -226,8 +226,7 @@ local function buildGauntlet(body: ScrollingFrame)
 			BackgroundTransparency = 0.2,
 			LayoutOrder = n,
 		})
-		Ui.corner(tile, 6)
-		Ui.stroke(tile, if paid then C.ward else C.panelEdge, if paid then 2 else 1)
+		Ui.inset(tile, if paid then C.ward else C.panelEdge, paid)
 		for i, line in { `Floor {n}`, if paid then "Paid" else `{gain.embers} Embers`, if paid then "" else `{gain.light} Light` } do
 			Ui.text(tile, line, if i == 1 then 16 else 14, if paid then C.ward elseif i == 1 then C.gold else C.text, {
 				Position = UDim2.fromOffset(0, 4 + (i - 1) * 19),
@@ -291,8 +290,7 @@ local function choices(card: Frame, list: { any }, chosen: string, pick: (number
 			Panel.refresh()
 		end, { Size = UDim2.fromOffset(170, 34), LayoutOrder = i })
 		if entry.id == chosen then
-			b.BackgroundColor3 = entry.color or C.gold
-			b.TextColor3 = C.shadow
+			Ui.choose(b, entry.color or C.gold)
 		end
 	end
 end

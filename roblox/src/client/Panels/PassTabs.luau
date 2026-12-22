@@ -20,7 +20,7 @@ local PassTabs = {}
 
 local C = Ui.colors
 local PREMIUM = Color3.fromHex("a9d8ff")
-local TILE, GAP = 98, 6
+local TILE, GAP = 110, 6
 
 -- Where the track was scrolled to, so a redraw does not move it. It goes
 -- back to the player's own tier when that changes or the screen reopens.
@@ -53,20 +53,19 @@ local function tierTile(track: ScrollingFrame, def, tier: number, record, premiu
 	local cosmetic = reward.cosmetic and Cosmetics.byId[reward.cosmetic]
 	local edge = if reached and not collected then C.gold elseif cosmetic then Cosmetics.RARITY_COLOR[cosmetic.rarity] else C.panelEdge
 	local tile = Ui.frame(track, {
-		Position = UDim2.fromOffset((tier - 1) * (TILE + GAP) + 2, if premium then 146 else 2),
-		Size = UDim2.fromOffset(TILE, 138),
+		Position = UDim2.fromOffset((tier - 1) * (TILE + GAP) + 2, if premium then 156 else 2),
+		Size = UDim2.fromOffset(TILE, 148),
 		BackgroundColor3 = if reached then C.ring else C.shadow,
 		BackgroundTransparency = if collected then 0.45 else 0.15,
 	})
-	Ui.corner(tile, 6)
-	Ui.stroke(tile, edge, if reached and not collected then 2.5 else 1)
+	Ui.inset(tile, edge, reached and not collected)
 	Ui.text(tile, if premium then `{tier} ◆` else tostring(tier), 14, if reached then C.gold else C.muted, {
-		Position = UDim2.fromOffset(6, 2),
-		Size = UDim2.fromOffset(40, 16),
+		Position = UDim2.fromOffset(8, 4),
+		Size = UDim2.fromOffset(50, 19),
 	})
 	local middle = Ui.frame(tile, {
 		BackgroundTransparency = 1,
-		Position = UDim2.fromOffset(8, 20),
+		Position = UDim2.fromOffset(8, 23),
 		Size = UDim2.new(1, -16, 0, 64),
 	})
 	local label
@@ -89,8 +88,8 @@ local function tierTile(track: ScrollingFrame, def, tier: number, record, premiu
 		label = if reward.glimmers > 0 then "Glimmers" else "Embers"
 	end
 	Ui.text(tile, if collected then "Collected" else label, 13, if collected then C.muted elseif cosmetic then edge else C.text, {
-		Position = UDim2.fromOffset(4, 88),
-		Size = UDim2.new(1, -8, 0, 46),
+		Position = UDim2.fromOffset(5, 89),
+		Size = UDim2.new(1, -10, 0, 54),
 		TextWrapped = true,
 		TextXAlignment = Enum.TextXAlignment.Center,
 		TextYAlignment = Enum.TextYAlignment.Center,
@@ -165,7 +164,7 @@ function PassTabs.pass(body: ScrollingFrame)
 			AnchorPoint = Vector2.new(1, 0),
 			Position = UDim2.fromScale(1, 0),
 			Size = UDim2.fromOffset(220, 36),
-			BackgroundColor3 = if waiting > 0 then Color3.fromHex("7a5a2e") else C.ring,
+			BackgroundColor3 = if waiting > 0 then C.primary else C.ring,
 		},
 		waiting > 0
 	)
@@ -174,7 +173,7 @@ function PassTabs.pass(body: ScrollingFrame)
 	local track = Instance.new("ScrollingFrame")
 	track.BackgroundTransparency = 1
 	track.BorderSizePixel = 0
-	track.Size = UDim2.new(1, 0, 0, 296)
+	track.Size = UDim2.new(1, 0, 0, 316)
 	track.CanvasSize = UDim2.fromOffset(Season.TIERS * (TILE + GAP) + 4, 0)
 	track.ScrollingDirection = Enum.ScrollingDirection.X
 	track.ScrollBarThickness = 6
@@ -253,7 +252,7 @@ function PassTabs.holiday(body: ScrollingFrame)
 
 	local shop = Panel.card(body, def.color)
 	Panel.heading(shop, `{def.name} shop`).TextColor3 = def.color
-	local grid = Swatch.grid(shop, Panel.nextOrder(shop), 170, 214)
+	local grid = Swatch.grid(shop, Panel.nextOrder(shop), Swatch.SHOP.X, Swatch.SHOP.Y + 42)
 	local mine = ShopPanel.owned()
 	for i, offer in def.shop do
 		ShopPanel.offerCard(grid, { id = offer.id, price = offer.tokens }, "holiday", i, mine)

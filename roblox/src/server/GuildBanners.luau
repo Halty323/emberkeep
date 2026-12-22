@@ -61,7 +61,8 @@ local function text(parent: Instance, value: string, y: number, height: number, 
 	label.Font = Enum.Font.FredokaOne
 	label.TextScaled = true
 	label.TextColor3 = color
-	label.TextStrokeTransparency = 0.6
+	label.TextStrokeColor3 = Color3.fromHex("0c0f0d")
+	label.TextStrokeTransparency = 0
 	label.Text = value
 	label.Parent = parent
 end

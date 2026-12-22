@@ -255,15 +255,15 @@ local function build()
 	box.Text = ""
 	box.ClearTextOnFocus = false
 	box.Font = Ui.bodyFont
-	box.TextSize = 15
 	box.TextColor3 = C.text
 	box.PlaceholderColor3 = C.muted
 	box.BackgroundColor3 = C.shadow
 	box.AnchorPoint = Vector2.new(1, 0)
 	box.Position = UDim2.new(1, -112, 0, 0)
 	box.Size = UDim2.fromOffset(200, 28)
+	Ui.sizeText(box, 15)
 	box.Parent = top
-	Ui.corner(box, 6)
+	Ui.inset(box)
 	box:GetPropertyChangedSignal("Text"):Connect(function()
 		search = box.Text
 		paint()
@@ -282,7 +282,7 @@ local function build()
 		ClipsDescendants = true,
 		Active = true,
 	})
-	Ui.corner(port, 8)
+	Ui.inset(port)
 	portFrame = port
 	canvas = Ui.frame(port, {
 		AnchorPoint = Vector2.new(0.5, 0.5),
@@ -373,13 +373,12 @@ local function build()
 		Size = UDim2.fromOffset(330, 0),
 		AutomaticSize = Enum.AutomaticSize.Y,
 		BackgroundColor3 = C.panel,
-		BackgroundTransparency = 0.05,
+		BackgroundTransparency = 0.08,
 		ZIndex = 6,
 		Visible = false,
 		Active = true,
 	})
-	Ui.corner(cardFrame, 8)
-	Ui.stroke(cardFrame, C.panelEdge, 1.5)
+	Ui.slab(cardFrame)
 	Ui.padding(cardFrame, 10)
 	Ui.list(cardFrame, Enum.FillDirection.Vertical, 4)
 
@@ -481,7 +480,6 @@ local function codeBox(parent: Instance, text: string, editable: boolean): TextB
 	box.ClearTextOnFocus = false
 	box.TextEditable = editable
 	box.Font = Enum.Font.Code
-	box.TextSize = 13
 	box.TextColor3 = C.gold
 	box.PlaceholderText = "Paste a build code (ET1...)"
 	box.PlaceholderColor3 = C.muted
@@ -489,8 +487,9 @@ local function codeBox(parent: Instance, text: string, editable: boolean): TextB
 	box.TextXAlignment = Enum.TextXAlignment.Left
 	box.TextTruncate = Enum.TextTruncate.AtEnd
 	box.Size = UDim2.new(1, -170, 0, 28)
+	Ui.sizeText(box, 13)
 	box.Parent = parent
-	Ui.corner(box, 6)
+	Ui.inset(box)
 	return box
 end
 

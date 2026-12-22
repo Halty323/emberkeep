@@ -158,7 +158,7 @@ local function toggle(body: ScrollingFrame, key: string, label: string, hint: st
 		Panel.refresh()
 	end, { Size = UDim2.fromOffset(90, 30) })
 	if on then
-		b.BackgroundColor3 = Color3.fromHex("7a5a2e")
+		Ui.choose(b)
 	end
 end
 

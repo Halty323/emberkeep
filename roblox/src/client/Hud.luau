@@ -92,8 +92,6 @@ local function label(parent: Instance, text: string, size: number, color: Color3
 		AnchorPoint = Vector2.new(0, 0.5),
 		Position = UDim2.fromOffset(at.X, at.Y),
 		Size = UDim2.fromOffset(120, size + 4),
-		TextStrokeTransparency = 0.75,
-		TextStrokeColor3 = Color3.fromHex("060908"),
 	})
 	if props then
 		for k, v in props do
@@ -339,9 +337,10 @@ function Hud.notify(item)
 		toast.Text = item.title .. (if item.line ~= "" then `  ·  {item.line}` else "")
 		toast.TextColor3 = item.color or C.text
 		toast.TextTransparency = 0
+		toast.TextStrokeTransparency = 0
 		toast.Visible = true
 		task.delay(2, function()
-			TweenService:Create(toast, TweenInfo.new(0.4), { TextTransparency = 1 }):Play()
+			TweenService:Create(toast, TweenInfo.new(0.4), { TextTransparency = 1, TextStrokeTransparency = 1 }):Play()
 		end)
 		return
 	end
@@ -360,6 +359,7 @@ local function ring(name: string, at: Vector2, r: number)
 	Ui.circle(touchGroup, at + Vector2.new(0, 4), r, Color3.fromHex("050807"), { BackgroundTransparency = 0.3 })
 	local b = Instance.new("TextButton")
 	b.Name = name
+	b:SetAttribute("Round", true)
 	b.Text = ""
 	b.AutoButtonColor = false
 	b.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -461,10 +461,11 @@ local function buildLeft()
 	leftGroup = Ui.frame(gui, {
 		BackgroundTransparency = 1,
 		Position = UDim2.fromOffset(12, topInset() + 6),
-		Size = UDim2.fromOffset(292, 170),
+		Size = UDim2.fromOffset(292, 176),
 	})
+	leftGroup.Name = "HudSlab"
 	Ui.fit(leftGroup)
-	local slab = Ui.frame(leftGroup, { Size = UDim2.fromOffset(292, 112), BackgroundTransparency = 0.12 })
+	local slab = Ui.frame(leftGroup, { Size = UDim2.fromOffset(292, 119), BackgroundTransparency = 0.12 })
 	Ui.slab(slab)
 	for i = 1, MAX_HEARTS do
 		local at = Vector2.new(20 + (i - 1) * 24, 22)
@@ -512,8 +513,8 @@ local function buildLeft()
 		AnchorPoint = Vector2.new(1, 0.5),
 		TextXAlignment = Enum.TextXAlignment.Right,
 	})
-	relicRow = Ui.frame(leftGroup, { BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 120), Size = UDim2.fromOffset(292, 16) })
-	cursesLabel = label(leftGroup, "", 12, C.curse, Vector2.new(6, 148), {
+	relicRow = Ui.frame(leftGroup, { BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 127), Size = UDim2.fromOffset(292, 16) })
+	cursesLabel = label(leftGroup, "", 12, C.curse, Vector2.new(6, 155), {
 		Size = UDim2.fromOffset(292, 16),
 		TextWrapped = true,
 		Visible = false,
@@ -535,7 +536,6 @@ local function buildMiddle()
 		local name = Ui.text(frame, "", 15, Color3.fromHex("efbd9f"), {
 			TextXAlignment = Enum.TextXAlignment.Center,
 			Size = UDim2.new(1, 0, 0, 20),
-			TextStrokeTransparency = 0.7,
 		})
 		local bar = Ui.frame(
 			frame,
@@ -550,7 +550,6 @@ local function buildMiddle()
 		Position = UDim2.new(0.5, 0, 0, inset + 22),
 		Size = UDim2.fromOffset(640, 22),
 		TextXAlignment = Enum.TextXAlignment.Center,
-		TextStrokeTransparency = 0.6,
 		Visible = false,
 	})
 	Ui.fit(trialLabel)
@@ -567,13 +566,11 @@ local function buildMiddle()
 	Ui.fit(group)
 	bannerTitle = Ui.text(group, "", 34, C.gold, {
 		TextXAlignment = Enum.TextXAlignment.Center,
-		TextStrokeTransparency = 0.6,
 		Size = UDim2.new(1, 0, 0, 44),
 		Font = Ui.headFont,
 	})
 	bannerLine = Ui.text(group, "", 18, C.text, {
 		TextXAlignment = Enum.TextXAlignment.Center,
-		TextStrokeTransparency = 0.6,
 		Position = UDim2.fromOffset(0, 48),
 		Size = UDim2.new(1, 0, 0, 24),
 		Font = Ui.bodyFont,
@@ -581,10 +578,9 @@ local function buildMiddle()
 
 	toast = Ui.text(gui, "", 18, C.text, {
 		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 1, -86),
+		Position = UDim2.new(0.5, 0, 1, -99),
 		Size = UDim2.fromOffset(560, 24),
 		TextXAlignment = Enum.TextXAlignment.Center,
-		TextStrokeTransparency = 0.5,
 		Visible = false,
 	})
 	Ui.fit(toast)
@@ -595,7 +591,6 @@ local function buildMiddle()
 		Position = UDim2.new(0.5, 0, 1, -10),
 		Size = UDim2.fromOffset(420, 20),
 		TextXAlignment = Enum.TextXAlignment.Center,
-		TextStrokeTransparency = 0.6,
 		Font = Ui.bodyFont,
 	})
 	Ui.fit(roomLabel)
@@ -626,13 +621,13 @@ local function buildMiddle()
 	downed = Ui.frame(gui, {
 		AnchorPoint = Vector2.new(0.5, 0),
 		Position = UDim2.new(0.5, 0, 0.62, 0),
-		Size = UDim2.fromOffset(420, 86),
+		Size = UDim2.fromOffset(440, 104),
 		BackgroundTransparency = 0.12,
 		Visible = false,
 	})
 	Ui.slab(downed, C.danger)
 	Ui.fit(downed)
-	Ui.padding(downed, 10)
+	Ui.padding(downed, 16)
 	Ui.text(downed, "Your light is out. A teammate standing beside you rekindles it.", 16, C.text, {
 		TextWrapped = true,
 		Size = UDim2.new(1, 0, 0, 34),
@@ -647,7 +642,7 @@ local function buildMiddle()
 	watchLabel.Position = UDim2.fromOffset(0, 46)
 	watchLabel.Size = UDim2.new(1, 0, 0, 20)
 	watchLabel.Font = Ui.font
-	watchLabel.TextSize = 15
+	Ui.sizeText(watchLabel, 15)
 	watchLabel.TextColor3 = C.gold
 	watchLabel.Text = ""
 	watchLabel.Parent = downed
@@ -674,17 +669,17 @@ local function buildTouch()
 	fire.text.Text = "CAST"
 	local jump = ring("jump", spot(1178, 660), 48)
 	jump.text.Text = "JUMP"
-	jump.text.TextSize = 15
+	Ui.sizeText(jump.text, 15)
 	ring("dash", spot(973, 610), 48)
 	local item = ring("item", spot(904, 510), 44)
-	item.text.TextSize = 15
+	Ui.sizeText(item.text, 15)
 	item.diamond = Ui.diamond(item.button, Vector2.new(44, 38), 13, C.gold, { Visible = false })
 	local bomb = ring("bomb", spot(1032, 486), 38)
-	bomb.text.TextSize = 15
+	Ui.sizeText(bomb.text, 15)
 	bomb.text.Position = UDim2.new(0.5, 0, 0.5, 14)
 	bombIcon(bomb.button, Vector2.new(38, 30))
 	local view = ring("view", spot(1240, 456), 24)
-	view.text.TextSize = 13
+	Ui.sizeText(view.text, 13)
 	view.text.TextColor3 = C.muted
 
 	-- CAST: hold to cast; the same thumb drags to turn while it casts. The
@@ -715,13 +710,13 @@ local function buildTouch()
 	bomb.button.Activated:Connect(Controls.bomb)
 	view.button.Activated:Connect(CameraController.toggleView)
 	-- Talking to the party: a ping and the quick chat lines.
-	local ping = ring("ping", spot(1240, 400), 24)
+	local ping = ring("ping", spot(1126, 436), 24)
 	ping.text.Text = "PING"
-	ping.text.TextSize = 12
+	Ui.sizeText(ping.text, 12)
 	ping.button.Activated:Connect(Callouts.ping)
 	local chat = ring("chat", spot(1186, 428), 24)
 	chat.text.Text = "CHAT"
-	chat.text.TextSize = 12
+	Ui.sizeText(chat.text, 12)
 	chat.button.Activated:Connect(Callouts.toggleChat)
 end
 
@@ -734,7 +729,7 @@ local function buildLobby()
 	})
 	Ui.slab(lobbyPanel)
 	Ui.fit(lobbyPanel)
-	Ui.padding(lobbyPanel, 12)
+	Ui.padding(lobbyPanel, 14)
 	Ui.list(lobbyPanel, Enum.FillDirection.Vertical, 4)
 	titleLabel = Ui.text(lobbyPanel, "Captive Spark", 15, C.muted, { LayoutOrder = 1, Font = Ui.bodyFont })
 	levelLabel = Ui.text(lobbyPanel, "Level 1", 24, C.gold, { LayoutOrder = 2, Font = Ui.headFont })
@@ -752,13 +747,13 @@ local function buildLobby()
 	padPanel = Ui.frame(gui, {
 		AnchorPoint = Vector2.new(0.5, 1),
 		Position = UDim2.new(0.5, 0, 1, -24),
-		Size = UDim2.fromOffset(380, 96),
+		Size = UDim2.fromOffset(380, 108),
 		BackgroundTransparency = 0.12,
 		Visible = false,
 	})
 	Ui.slab(padPanel, C.gold)
 	Ui.fit(padPanel)
-	Ui.padding(padPanel, 10)
+	Ui.padding(padPanel, 15)
 	padLabel = Ui.text(padPanel, "", 20, C.gold, { TextXAlignment = Enum.TextXAlignment.Center })
 	local go = Ui.button(padPanel, "Climb now", nil, {
 		AnchorPoint = Vector2.new(0.5, 1),

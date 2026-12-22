@@ -90,11 +90,11 @@ local function outfitsRow(body: ScrollingFrame)
 		local wear = Panel.button(row, `Wear {outfit.name}`, function()
 			ask("outfit", { index = i })
 		end, { Size = UDim2.fromOffset(140, 34), LayoutOrder = i * 2 }, filled)
-		wear.TextSize = 15
+		Ui.sizeText(wear, 15)
 		local save = Panel.button(row, "Save", function()
 			ask("save", { index = i })
 		end, { Size = UDim2.fromOffset(70, 34), LayoutOrder = i * 2 + 1 })
-		save.TextSize = 15
+		Ui.sizeText(save, 15)
 	end
 end
 
@@ -118,7 +118,7 @@ local function slotRow(body: ScrollingFrame, slot: string, owned, seen, fresh: {
 	end
 	Panel.heading(card, `{Cosmetics.SLOTS[slot]} · {name}`)
 	if slot == "title" then
-		local grid = Swatch.grid(card, Panel.nextOrder(card), 170, 34)
+		local grid = Swatch.grid(card, Panel.nextOrder(card), 194, 36)
 		local function choice(id: string?, text: string, color: Color3, order: number)
 			local on = wearing == id
 			local b = Panel.button(grid, text, function()
@@ -128,10 +128,10 @@ local function slotRow(body: ScrollingFrame, slot: string, owned, seen, fresh: {
 					ask("off", { slot = "title" })
 				end
 			end, { LayoutOrder = order })
-			b.TextSize = 15
+			Ui.sizeText(b, 15)
 			b.TextColor3 = color
 			if on then
-				Ui.stroke(b, C.gold, 2.5)
+				Ui.choose(b)
 			end
 		end
 		choice(nil, "Best level title", C.muted, 0)
@@ -143,18 +143,17 @@ local function slotRow(body: ScrollingFrame, slot: string, owned, seen, fresh: {
 		end
 		return
 	end
-	local grid = Swatch.grid(card, Panel.nextOrder(card), 120, 150)
+	local grid = Swatch.grid(card, Panel.nextOrder(card), 128, 166)
 	local none = Instance.new("TextButton")
 	none.Text = "None"
 	none.Font = Ui.font
-	none.TextSize = 16
+	Ui.sizeText(none, 16)
 	none.TextColor3 = C.muted
 	none.BackgroundColor3 = C.shadow
 	none.BackgroundTransparency = 0.25
 	none.LayoutOrder = 0
 	none.Parent = grid
-	Ui.corner(none, 6)
-	Ui.stroke(none, if wearing == nil then C.gold else C.ring, if wearing == nil then 2.5 else 1)
+	Ui.inset(none, if wearing == nil then C.gold else nil, wearing == nil)
 	none.Activated:Connect(function()
 		ask("off", { slot = slot })
 	end)
@@ -167,8 +166,8 @@ local function slotRow(body: ScrollingFrame, slot: string, owned, seen, fresh: {
 				table.insert(fresh, c.id)
 			end
 			Swatch.tile(grid, c, {
-				width = 120,
-				height = 150,
+				width = 128,
+				height = 166,
 				order = i,
 				selected = wearing == c.id,
 				fresh = isNew,
@@ -241,7 +240,7 @@ local function buildCollection(body: ScrollingFrame)
 	end
 	local card = Panel.card(body)
 	local heading = Panel.heading(card, "")
-	local grid = Swatch.grid(card, Panel.nextOrder(card), 120, 150)
+	local grid = Swatch.grid(card, Panel.nextOrder(card), 128, 166)
 	local got, all = 0, 0
 	for i, c in Cosmetics.list do
 		if c.slot ~= shelf then
@@ -255,8 +254,8 @@ local function buildCollection(body: ScrollingFrame)
 			table.insert(fresh, c.id)
 		end
 		Swatch.tile(grid, c, {
-			width = 120,
-			height = 150,
+			width = 128,
+			height = 166,
 			order = i,
 			locked = not mine,
 			fresh = isNew,

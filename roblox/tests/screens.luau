@@ -125,6 +125,9 @@ local function newClient(attributes: { [string]: any })
 	-- Folders do not have a player's fields, so the player is a thin cover.
 	local player = setmetatable({ UserId = 1, DisplayName = "Ash", Name = "Ash" }, {
 		__index = function(_, key)
+			if key == "Character" then
+				return nil -- not in the world yet
+			end
 			local value = (you :: any)[key]
 			if type(value) == "function" then
 				return function(_, ...)
@@ -1450,6 +1453,199 @@ test("The Hearth is a warm lit hall, and a climb keeps its own dark", function()
 	for _, name in { "Brightness", "EnvironmentSpecularScale", "EnvironmentDiffuseScale", "ExposureCompensation" } do
 		assert(math.abs(Lighting[name] - project[name]) < 1e-4, `{name} is {Lighting[name]}`)
 	end
+end)
+
+-- The look of the interface -----------------------------------------------------------------
+
+-- Every line of text a player can read, wherever it stands.
+local function eachText(root, fn: (any) -> ())
+	for _, item in root:GetDescendants() do
+		if (item:IsA("TextLabel") or item:IsA("TextButton") or item:IsA("TextBox")) and (item.Text ~= "" or item:IsA("TextBox")) then
+			fn(item)
+		end
+	end
+end
+
+local function outlined(root)
+	local seen = 0
+	eachText(root, function(item)
+		seen += 1
+		assert(item.TextStrokeTransparency == 0, `"{item.Text}" has no outline`)
+		local c = item.TextStrokeColor3
+		assert(c.R + c.G + c.B < 0.4, `"{item.Text}" has a pale outline`)
+		-- Dark ink in a dark outline is a blot.
+		local ink = item.TextColor3
+		assert(ink.R + ink.G + ink.B > 0.9, `"{item.Text}" is written in the dark`)
+	end)
+	assert(seen > 0, "no text at all")
+end
+
+local RUN = { Level = 45, InRun = true, HP = 6, MaxHP = 6, Coins = 14, Kindle = 2, Keys = 2, Bombs = 1, BookName = "Moss Folio" }
+local function climbing(w: number, h: number, changes: { [string]: any }?)
+	local attributes = table.clone(RUN) :: any
+	for key, value in changes or {} do
+		attributes[key] = value
+	end
+	local client = newClient(attributes)
+	client.workspace.CurrentCamera.ViewportSize = roblox.Vector2.new(w, h)
+	for _, name in { "Menus", "Panel", "Hud", "MapView" } do
+		client.module(name).start()
+	end
+	local MenuBar = client.module("MenuBar")
+	for i, label in { "Climb", "Tree", "Satchel", "Quests", "Events", "Shop", "Guild", "More" } do
+		MenuBar.add({ key = label, label = label, order = i, open = function() end })
+	end
+	MenuBar.start(function() end)
+	return client
+end
+
+test("Every line of text has a dark outline", function()
+	local client = climbing(1280, 720)
+	client.receive("Offer", {
+		kind = "relic",
+		key = "1",
+		title = "Choose a relic",
+		options = { { name = "Warm Wax", description = "Warm.", rarity = "common", tag = "fire" } },
+	})
+	outlined(client.gui)
+	client = open()
+	for _, name in { "ClimbPanel", "QuestsPanel", "EventsPanel", "MorePanel", "SatchelPanel", "ShopPanel", "TreePanel", "GuildPanel" } do
+		client.module("Panel").close()
+		client.module(name).open()
+		outlined(client.gui)
+	end
+end)
+
+test("Names and boards in the world are outlined too", function()
+	local client = open()
+	fullHearth(client)
+	outlined(client.workspace)
+	local LookKit = client.shared("LookKit")
+	local plate = LookKit.nameplate(nil, "Ash", "Captive Spark")
+	outlined(plate)
+	assert(plate:FindFirstChild("Name", true).TextSize == 22 and plate:FindFirstChild("Title", true).TextSize == 18)
+	for _, file in { "server/Lobby", "server/GuildBanners", "server/Run/Loot", "server/Run/Kinds/Yard", "client/SpellFx" } do
+		local source = fs.readFile(`src/{file}.luau`)
+		local _, labels = string.gsub(source, '"TextLabel"', "")
+		local _, inked = string.gsub(source, "TextStrokeTransparency = 0\n", "")
+		assert(labels == inked, `{file}: {labels} labels, {inked} outlined`)
+	end
+end)
+
+test("Text is four points above the size it is written with", function()
+	local client = newClient({ Level = 1 })
+	local Ui = client.module("Ui")
+	local holder = Ui.frame(client.gui)
+	assert(Ui.text(holder, "Hello", 18).TextSize == 22)
+	assert(Ui.button(holder, "Go").TextSize == 26)
+end)
+
+test("Slabs and buttons wear the original's frame", function()
+	local client = newClient({ Level = 1 })
+	local Ui = client.module("Ui")
+	local function strokes(item)
+		local n = 0
+		for _, child in item:GetChildren() do
+			if child:IsA("UIStroke") then
+				assert(child.ApplyStrokeMode == roblox.Enum.ApplyStrokeMode.Border, "a frame, not a text outline")
+				n += 1
+			end
+		end
+		return n
+	end
+	local slab = Ui.frame(client.gui, { Size = roblox.UDim2.fromOffset(300, 120) })
+	Ui.slab(slab)
+	assert(strokes(slab) >= 3, "a thick frame, its lit rim and the dark line inside it")
+	assert(slab:FindFirstChildOfClass("UIShadow"), "it casts a soft shadow")
+	assert(slab.BackgroundTransparency > 0 and slab.BackgroundTransparency < 0.3, "frosted: you can just see through it")
+	assert(strokes(Ui.button(client.gui, "Go")) >= 2, "buttons are little slabs")
+end)
+
+test("The world blurs behind an open screen, and clears when it closes", function()
+	local client = climbing(1280, 720)
+	local function blurred(): boolean
+		local blur = client.lighting:FindFirstChildOfClass("BlurEffect")
+		return blur ~= nil and blur.Enabled
+	end
+	assert(not blurred(), "clear while you play")
+	client.receive("Offer", { kind = "relic", key = "1", title = "Choose", options = {} })
+	assert(blurred(), "a choice")
+	client.receive("Offer", { kind = "close" })
+	assert(not blurred(), "the choice is made")
+	client.receive("Map", { op = "floor", cell = 40, origin = roblox.Vector3.zero, rooms = {}, portals = {} })
+	client.module("Panel").open({ key = "a", title = "A", tabs = { { name = "A", build = function() end } } })
+	client.module("MapView").toggle()
+	client.module("Panel").close()
+	assert(blurred(), "the map is still open")
+	client.module("MapView").toggle()
+	assert(not blurred(), "everything is closed")
+end)
+
+-- Where a hand-placed piece of the HUD lands on the screen: left, top, right, bottom.
+local function landing(item, w: number, h: number): (number, number, number, number, number)
+	local x, y, pw, ph, scale = 0, 0, w, h, 1
+	if item.Parent:IsA("GuiObject") then
+		local r, b
+		x, y, r, b, scale = landing(item.Parent, w, h)
+		pw, ph = r - x, b - y
+	end
+	local own = item:FindFirstChildOfClass("UIScale")
+	local mine = scale * if own then own.Scale else 1
+	local at, size, anchor = item.Position, item.Size, item.AnchorPoint
+	local wide = size.X.Scale * pw + size.X.Offset * mine
+	local high = size.Y.Scale * ph + size.Y.Offset * mine
+	local left = x + at.X.Scale * pw + at.X.Offset * scale - anchor.X * wide
+	local top = y + at.Y.Scale * ph + at.Y.Offset * scale - anchor.Y * high
+	return left, top, left + wide, top + high, mine
+end
+
+test("The HUD's pieces stay on the screen and off each other, on phones too", function()
+	for _, view in { { 1280, 720 }, { 1920, 1080 }, { 1024, 768 }, { 845, 376 }, { 800, 360 }, { 740, 360 } } do
+		local w, h = view[1], view[2]
+		local client = climbing(w, h)
+		local pieces = {}
+		for _, item in client.gui:GetDescendants() do
+			if
+				item:IsA("GuiObject")
+				and table.find(
+					{ "HudSlab", "MiniMap", "RunMenu", "fire", "jump", "dash", "item", "bomb", "view", "ping", "chat" },
+					item.Name
+				)
+			then
+				table.insert(pieces, item)
+			end
+		end
+		assert(#pieces == 11, `{#pieces} pieces`)
+		for i, a in pieces do
+			local l, t, r, b = landing(a, w, h)
+			assert(l >= 0 and t >= 0 and r <= w and b <= h, `{a.Name} leaves a {w}x{h} screen: {l} {t} {r} {b}`)
+			for j = i + 1, #pieces do
+				local other = pieces[j]
+				local l2, t2, r2, b2 = landing(other, w, h)
+				local apart
+				if a:GetAttribute("Round") and other:GetAttribute("Round") then
+					local dx, dy = (l + r - l2 - r2) / 2, (t + b - t2 - b2) / 2
+					apart = math.sqrt(dx * dx + dy * dy) >= (r - l + r2 - l2) / 2
+				else
+					apart = r <= l2 or r2 <= l or b <= t2 or b2 <= t
+				end
+				assert(apart, `{a.Name} and {other.Name} overlap at {w}x{h}`)
+			end
+		end
+	end
+end)
+
+test("The HUD and its buttons are 15% larger than the original's canvas", function()
+	local client = climbing(1280, 720)
+	local checked = 0
+	for _, item in client.gui:GetDescendants() do
+		if table.find({ "HudSlab", "MiniMap", "MenuBar" }, item.Name) then
+			checked += 1
+			local scale = item:FindFirstChildOfClass("UIScale").Scale
+			assert(math.abs(scale - 1.15) < 1e-3, `{item.Name} is drawn at {scale}`)
+		end
+	end
+	assert(checked == 3, `{checked} pieces`)
 end)
 
 for _, failure in failures do
