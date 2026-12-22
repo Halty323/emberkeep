@@ -9,7 +9,8 @@
 --                   Satchel (wear, outfits, buy, seen), Happening (an ember caught),
 --                   Yard (the Training Yard's lectern and exit),
 --                   Social (parties, friends, Quick Join, answers to prompts),
---                   Guild (founding, joining, ranks, the banner)
+--                   Guild (founding, joining, ranks, the banner),
+--                   Store (gifts, bundles, the premium pass for Glimmers)
 -- Server to client: Spell, ShotEnd, Hits, Fx, Notify, Offer, Results,
 --                   Pickups, Profile, Journal (answers), Map,
 --                   Meta (quests and calendar state, board, box opened),
@@ -50,6 +51,7 @@ Net.NAMES = {
 	"Yard",
 	"Social",
 	"Guild",
+	"Store",
 }
 
 local folder: Folder

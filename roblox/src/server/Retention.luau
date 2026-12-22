@@ -21,6 +21,7 @@ local Gauntlet = require(Shared.Gauntlet)
 local Goals = require(Shared.Goals)
 local Heat = require(Shared.Heat)
 local Holidays = require(Shared.Holidays)
+local Keeper = require(Shared.Keeper)
 local Leagues = require(Shared.Leagues)
 local Login = require(Shared.Login)
 local Net = require(Shared.Net)
@@ -259,6 +260,10 @@ function Retention.state(data: Progression.Profile, now: number): { [string]: an
 		daily = data.quests,
 		weekly = data.weekly,
 		freeReroll = data.rerollDay ~= today or data.rerolls == 0,
+		rerollTokens = data.rerollTokens,
+		founder = data.founder,
+		keeper = data.keeper,
+		paintings = data.paintings,
 		embers = data.embers,
 		glimmers = data.glimmers,
 		heatUnlocked = data.heatUnlocked,
@@ -399,15 +404,35 @@ function Retention.collectPass(player: Player, data: Progression.Profile): boole
 	return true
 end
 
+-- Opens this season's premium track, however it was paid for, and gives its
+-- first look. False if it is open already.
+function Retention.openPremium(player: Player, data: Progression.Profile, now: number): boolean
+	refreshEvents(player, data, now)
+	if not Season.buyPremium(data.season) then
+		return false
+	end
+	local def = Season.defOf(data.season.number)
+	local name = give(data, def.premium[1])
+	tell(
+		player,
+		0,
+		"The premium Lantern Pass is yours",
+		`{if name then `{name} is in your Satchel. ` else ""}{Season.waiting(data.season)} tiers wait in Events, under Lantern Pass.`,
+		def.color
+	)
+	return true
+end
+
 -- Swaps one unfinished quest. The first reroll each day is free; later
--- ones cost Embers. Returns true if it happened.
+-- ones use a reroll bought in the shop, or cost Embers. Returns true if it happened.
 function Retention.reroll(player: Player, data: Progression.Profile, weekly: boolean, index: number, now: number): boolean
 	local today = Daily.dayOf(now)
 	if data.rerollDay ~= today then
 		data.rerollDay = today
 		data.rerolls = 0
 	end
-	local cost = if data.rerolls == 0 then 0 else Quests.REROLL_EMBERS
+	local token = data.rerolls > 0 and data.rerollTokens > 0
+	local cost = if data.rerolls == 0 or token then 0 else Quests.REROLL_EMBERS
 	if data.embers < cost then
 		notify:FireClient(
 			player,
@@ -421,6 +446,7 @@ function Retention.reroll(player: Player, data: Progression.Profile, weekly: boo
 		return false
 	end
 	data.embers -= cost
+	data.rerollTokens -= if token then 1 else 0
 	data.rerolls += 1
 	return true
 end
@@ -521,7 +547,8 @@ end
 
 -- Before a climb's XP is added: First Light doubles the first climb each
 -- day, and so do the welcome-back days (they do not stack).
-function Retention.boost(data: Progression.Profile, reward: Progression.Reward, now: number)
+-- A Hearth Keeper's tenth more Embers goes on here too.
+function Retention.boost(data: Progression.Profile, reward: Progression.Reward, now: number, keeper: boolean?)
 	local today = Daily.dayOf(now)
 	local firstLight = data.firstLightDay ~= today
 	local boosted = data.boostUntil >= today
@@ -541,6 +568,13 @@ function Retention.boost(data: Progression.Profile, reward: Progression.Reward, 
 			{ label = if firstLight then "First Light: today's first climb" else "Welcome back: double XP", xp = extra }
 		)
 		reward.xp += extra
+	end
+	if keeper then
+		local more = Keeper.embers(reward.embers)
+		if more > 0 then
+			table.insert(reward.lines, { label = Keeper.NAME, xp = 0, embers = more })
+			reward.embers += more
+		end
 	end
 end
 
