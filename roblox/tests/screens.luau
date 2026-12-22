@@ -1383,7 +1383,7 @@ test("From where players arrive, no sign covers another", function()
 	local client = open()
 	fullHearth(client)
 	local CFrame, Vector3 = roblox.CFrame, roblox.Vector3
-	for _, from in { Vector3.new(0, 8, 56), Vector3.new(0, 8, 30), Vector3.new(0, 8, -14) } do
+	for _, from in { Vector3.new(0, 8, 40), Vector3.new(0, 8, 14), Vector3.new(0, 8, -14) } do
 		local eye = CFrame.lookAt(from, from + Vector3.new(0, -0.1, -1))
 		local seen = {}
 		for _, board in signs(client.workspace) do
@@ -1412,19 +1412,37 @@ test("From where players arrive, no sign covers another", function()
 	end
 end)
 
-test("The Hearth is a bright night on matt stone, and a climb keeps its own dark", function()
+test("Everything in the Hearth fits under its roof, a holiday's snow and tree too", function()
+	local client = open()
+	fullHearth(client)
+	local roof = client.workspace.Hearth:FindFirstChild("Roof", true)
+	assert(roof, "a roof")
+	local ceiling = roof.CFrame.Position.Y - 1
+	for _, item in client.workspace:GetDescendants() do
+		if item:IsA("BasePart") and item.Name ~= "Roof" and item.Name ~= "Wall" then
+			local cf, s = item.CFrame, item.Size
+			local half = (math.abs(cf.RightVector.Y) * s.X + math.abs(cf.UpVector.Y) * s.Y + math.abs(cf.LookVector.Y) * s.Z) / 2
+			assert(cf.Position.Y + half <= ceiling + 0.01, `{item.Name} reaches {cf.Position.Y + half}, the ceiling is {ceiling}`)
+		end
+	end
+end)
+
+test("The Hearth is a warm lit hall, and a climb keeps its own dark", function()
 	local client = open()
 	local Hearth = client.server("Hearth")
 	fullHearth(client)
 	for _, item in client.workspace:GetDescendants() do
-		if item:IsA("BasePart") and table.find({ "Floor", "Flagstones", "Path", "QueuePad" }, item.Name) then
+		if item:IsA("BasePart") and table.find({ "Floor", "Rug", "QueuePad" }, item.Name) then
 			local glossy = { "Slate", "Cobblestone", "Marble", "Metal", "SmoothPlastic", "Glass" }
 			assert(not table.find(glossy, item.Material.Name), `{item.Name} is {item.Material.Name}`)
 		end
 	end
 	local Lighting = client.lighting
-	Hearth.night()
-	assert(Lighting.Brightness >= 1 and Lighting.OutdoorAmbient.G > 0.4, "bright enough to see your own character")
+	Hearth.lighting()
+	for _, name in { "Ambient", "OutdoorAmbient" } do
+		local c = Lighting[name]
+		assert(c.G > 0.4 and c.R > c.B, `{name}: bright enough to see your own character, and warm`)
+	end
 	assert(Lighting.EnvironmentSpecularScale <= 0.1, "nothing shines like wet metal")
 	client.server("Decor").applyLighting(client.shared("Floors").byId.cellar.look)
 	-- Studio runs climbs in the same server: the project's own values.

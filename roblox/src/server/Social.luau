@@ -613,7 +613,7 @@ local function visit(player: Player, id: number)
 	if not where or where.where ~= "hearth" then
 		tell(player, "They have moved on", "Refresh the list to see where they are.")
 	elseif where.job == game.JobId then
-		tell(player, "They are right here", "Look around the bonfire.")
+		tell(player, "They are right here", "Look around the hall.")
 	else
 		Teleport.toHearth(player, where.job, where.vip, { kind = "visit", friend = id, open = false })
 	end

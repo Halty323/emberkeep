@@ -182,15 +182,16 @@ publishing.
 
 ### The new Hearth, the Satchel and the Training Yard
 
-- **The courtyard.** The Hearth is now an open courtyard under the night
-  sky around a great bonfire. Walk the ring: the Climb Gate and its five pads
-  (north), the Raid Portal, the Ember Tree with the mastery shrine at its
+- **The hall.** The Hearth is a round hall of stone and timber with a great
+  fireplace, a rug and candle rings under the beams. You arrive with the fire
+  behind you. Walk the ring: the Climb Gate and its five pads (north), the
+  Raid Portal, the Ember Tree with the mastery shrine at its
   roots (north-east), the Training Yard (east), the Ember shop's stall
   (south-east), the old hearth with the calendar chest and the notice board
-  (south, where you spawn), the Hall of Records with the daily board and the
+  (south), the Hall of Records with the daily board and the
   trophy case (south-west), the Guild Halls' empty banners (west) and the
   Mirror (north-west). Every station's prompt (E) opens its screen; the menu
-  bar opens the same screens from anywhere. You can sit on the log benches,
+  bar opens the same screens from anywhere. You can sit on the benches,
   and dash in the Hearth to show off a trail.
 - **The Satchel** (menu bar, or the Mirror). Wardrobe opens at level 5 (set
   `Config.STUDIO_TEST_LEVEL` to 5 or more to try it at once). Wear a trail,
@@ -209,7 +210,7 @@ publishing.
   Embers, the same on every server. Buying one wears it if that slot is free.
 - **The hourly happenings.** In Studio the clock is moved so the Ember
   Shower starts 15 seconds after Play (`Config.STUDIO_CLOCK = "shower"`).
-  Embers fall around the bonfire for two minutes; run into them for 3 Embers
+  Embers fall in the middle of the hall for two minutes; run into them for 3 Embers
   each, up to 60 a shower. Set `Config.STUDIO_CLOCK = "pedlar"` to bring the
   Wandering Pedlar's cart instead: it parks by the Market for ten minutes with
   three offers (two only the Pedlar sells, one shop item for a quarter less).
@@ -544,7 +545,7 @@ roblox/
     GuildBanners         the banners in the Guild Halls
     GuildChat            a chat channel for guildmates on one server
     RaidFinder           brings waiting players on every server into one raid
-    Hearth, Happenings   the courtyard and its stations; the Ember Shower and the Pedlar
+    Hearth, Happenings   the hall and its stations; the Ember Shower and the Pedlar
     Satchel, Looks       wearing, outfits, buying, level gifts; lanterns, nameplates, trails on characters
     Profiles             DataStore save with session locking
     Retention            calendar, streak, quests, First Light, the daily board, badges
