@@ -102,6 +102,7 @@ local function candle(parent: Instance, at: Vector3, height: number)
 	cylinder(parent, "Candle", 0.55, height, at + Vector3.new(0, height / 2, 0), WAX, Enum.Material.SmoothPlastic)
 	flame(parent, at + Vector3.new(0, height + 0.3, 0), 0.32)
 end
+Decor.candle = candle
 
 -- Rectangles on the XZ plane, for cutting a hole out of ceilings and beams.
 type Rect = { x0: number, x1: number, z0: number, z1: number }
@@ -596,7 +597,7 @@ end
 -- The floor's ambient light and fog. Lighting is shared by the whole server
 -- (in Studio the lobby too), so this only nudges the values the project file
 -- sets toward the floor's own tint. CLIMB is the project file's own values,
--- which the Hearth's brighter night (Hearth.night) changes.
+-- which the Hearth's warmer light (Hearth.lighting) changes.
 local CLIMB: { [string]: number } = {
 	Brightness = 0,
 	EnvironmentDiffuseScale = 0.3,

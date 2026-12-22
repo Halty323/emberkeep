@@ -950,6 +950,35 @@ test("Spore clouds that set each other off", function()
 	end
 end)
 
+-- The box round an L-shaped room has its middle where the two inner walls meet.
+test("The middle of a crooked room is on its floor, clear of the walls", function()
+	local campfires, relics = 0, 0
+	for seed = 1, 16 do
+		local server = newServer()
+		local ann = server.join(1, "Ann", 25)
+		server.pass(1)
+		local run = server.director.start({ ann }, seed, { studio = true })
+		server.pass(1)
+		local fire
+		for _, item in run.world.interact:GetDescendants() do
+			fire = if item.Name == "Campfire" then item else fire
+		end
+		for id, room in run.world.rooms do
+			local here = `seed {seed}, {room.plan.type} {id}`
+			check(run.Builder.inside(run.world, room, room.center, 8), `{here}: its middle is in a wall`)
+			if #room.plan.cells == 3 then
+				if room.plan.type == "rest" then
+					campfires += 1
+					check(run.Builder.inside(run.world, room, fire.CFrame.Position, 8), `{here}: the campfire is in a wall`)
+				elseif room.plan.awardsRelic then
+					relics += 1
+				end
+			end
+		end
+	end
+	check(campfires > 0 and relics > 0, `{campfires} crooked rests and {relics} crooked relic rooms tried`)
+end)
+
 test("A flat foe looks as wide as it is to hit", function()
 	local server = newServer()
 	local ann = server.join(1, "Ann", 25)

@@ -1,6 +1,6 @@
 --!strict
 -- The Hearth's hourly happenings (Shared/Wardrobe keeps the clock):
---   on the hour     the Ember Shower: embers fall around the bonfire for two
+--   on the hour     the Ember Shower: embers fall over the great rug for two
 --                   minutes, and each one caught pays a few Embers;
 --   Friday 18:00    Weekend Kindling begins (Shared/Calendar), with a word
 --                   to everyone here;
@@ -58,7 +58,7 @@ local function startShower()
 	caught = {}
 	tellAll(
 		"The Ember Shower",
-		`Embers are falling around the bonfire for two minutes. Catch them: {Wardrobe.SHOWER_EMBERS} Embers each.`,
+		`Embers are falling in the middle of the Hearth for two minutes. Catch them: {Wardrobe.SHOWER_EMBERS} Embers each.`,
 		GOLD,
 		"banner"
 	)
@@ -79,14 +79,14 @@ local function endShower()
 	caught = {}
 end
 
--- A few embers somewhere in the ring around the bonfire.
+-- A few embers somewhere in the ring round the middle of the hall.
 local function rain(built: Hearth.Built, count: number)
 	local list = {}
 	local now = os.clock()
 	for _ = 1, count do
 		local angle = math.random() * math.pi * 2
 		local reach = 9 + math.sqrt(math.random()) * (built.showerRadius - 9)
-		local at = built.bonfire + Vector3.new(math.cos(angle) * reach, 0, math.sin(angle) * reach)
+		local at = built.middle + Vector3.new(math.cos(angle) * reach, 0, math.sin(angle) * reach)
 		nextId += 1
 		drops[nextId] = { at = at, landsAt = now + FALL * 0.6, goneAt = now + FALL + LINGER }
 		table.insert(list, { nextId, at })

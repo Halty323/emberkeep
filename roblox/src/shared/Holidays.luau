@@ -66,7 +66,7 @@ Holidays.list = {
 	{
 		id = "thaw",
 		name = "Spring Thaw",
-		line = "The ice lets go, and the courtyard is in flower.",
+		line = "The ice lets go, and the Hearth is in flower.",
 		color = Color3.fromHex("ffc8dc"),
 		month = 3,
 		day = 20,

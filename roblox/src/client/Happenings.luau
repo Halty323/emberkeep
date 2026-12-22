@@ -26,7 +26,7 @@ folder.Name = "Happenings"
 folder.Parent = Workspace
 
 local CATCH = 4.5 -- studs
-local FALL = 2.4 -- seconds from the sky to the floor
+local FALL = 2.4 -- seconds from the roof to the floor
 local LINGER = 9 -- seconds an ember glows on the floor
 
 type Drop = { id: number, at: Vector3, part: Part, landsAt: number, goneAt: number, asked: boolean }
@@ -44,7 +44,7 @@ local function spawnDrop(id: number, at: Vector3)
 	p.CanQuery = false
 	p.CanTouch = false
 	p.CastShadow = false
-	p.CFrame = CFrame.new(at + Vector3.new(0, 40, 0))
+	p.CFrame = CFrame.new(at + Vector3.new(0, 28, 0))
 	local light = Instance.new("PointLight")
 	light.Color = Color3.fromHex("ffb14e")
 	light.Range = 8

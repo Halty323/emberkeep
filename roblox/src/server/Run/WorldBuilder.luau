@@ -89,6 +89,26 @@ function WorldBuilder.cellOf(origin: Vector3, position: Vector3): (number, numbe
 	return math.floor(p.X / CELL), math.floor(p.Z / CELL)
 end
 
+-- Where a room keeps what stands in its middle: a campfire, a relic, the
+-- stair. That is the middle of the box round it, except in an L, where the
+-- inner walls meet there: an L keeps it in the cell at its bend.
+local function middleOf(origin: Vector3, cells: { FloorGen.Cell }, box: Vector3): Vector3
+	if #cells ~= 3 then
+		return box
+	end
+	for _, c in cells do
+		local besideX, besideZ = false, false
+		for _, o in cells do
+			besideX = besideX or (o.z == c.z and math.abs(o.x - c.x) == 1)
+			besideZ = besideZ or (o.x == c.x and math.abs(o.z - c.z) == 1)
+		end
+		if besideX and besideZ then
+			return WorldBuilder.cellCenter(origin, c.x, c.z)
+		end
+	end
+	return box -- three in a row
+end
+
 -- The room a point stands in, if any.
 function WorldBuilder.roomAt(world: World, position: Vector3): string?
 	local x, z = WorldBuilder.cellOf(world.origin, position)
@@ -625,7 +645,7 @@ function WorldBuilder.build(plan: FloorGen.FloorPlan, origin: Vector3, parent: I
 			pillars = {},
 			props = {},
 			doors = room.portals,
-			center = (minP + maxP) / 2,
+			center = middleOf(origin, room.cells, (minP + maxP) / 2),
 			anchor = WorldBuilder.cellCenter(origin, first.x, first.z),
 			mounts = {},
 			tiles = {},
@@ -767,7 +787,7 @@ function WorldBuilder.build(plan: FloorGen.FloorPlan, origin: Vector3, parent: I
 		if room.divided then
 			buildDivider(geometry, roomWorld.center, look)
 		end
-		buildMotes(geometry, roomWorld.center, Vector3.new(maxP.X - minP.X + CELL - 6, H - 2, maxP.Z - minP.Z + CELL - 6), look.motes)
+		buildMotes(geometry, (minP + maxP) / 2, Vector3.new(maxP.X - minP.X + CELL - 6, H - 2, maxP.Z - minP.Z + CELL - 6), look.motes)
 	end
 	Decor.applyLighting(look)
 	-- RunDirector raises the stair after the boss falls; dress it once its

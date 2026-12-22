@@ -1,7 +1,7 @@
 --!strict
 -- Dresses the Hearth for the holiday that is on (Shared/Holidays): strings
--- of lights between the torches, snow or petals in the air and on the
--- ground, and a great tree by the spawn, which opens the holiday's quests
+-- of lights between the torches, snow or petals drifting from the beams,
+-- and a great tree by the spawn, which opens the holiday's quests
 -- and shop. Taken down when the holiday ends.
 
 local Workspace = game:GetService("Workspace")
@@ -15,13 +15,12 @@ local Hearth = require(script.Parent.Hearth)
 
 local Festival = {}
 
-local TREE_AT = Vector3.new(-15, 0, 35)
+local TREE_AT = Vector3.new(-27, 0, 29)
 local LIGHTS = 8 -- bulbs between two torches
 
 type Style = {
 	bulbs: { string },
 	fall: { color: string, size: number, rate: number, speed: number },
-	ground: { color: string, material: Enum.Material, count: number, size: { number } },
 	tree: (Model, Holidays.Def) -> BasePart,
 }
 
@@ -86,14 +85,12 @@ end
 local STYLES: { [string]: Style } = {
 	snow = {
 		bulbs = { "ffcf6e", "e0563a", "8ec5ff", "9be06a" },
-		fall = { color = "ffffff", size = 0.35, rate = 70, speed = 5 },
-		ground = { color = "eef6ff", material = Enum.Material.Snow, count = 34, size = { 5, 15 } },
+		fall = { color = "ffffff", size = 0.35, rate = 45, speed = 3 },
 		tree = fir,
 	},
 	flowers = {
 		bulbs = { "ffc8dc", "fff0c8", "b7ddc0" },
 		fall = { color = "ffc8dc", size = 0.4, rate = 35, speed = 3 },
-		ground = { color = "6f9a5a", material = Enum.Material.Grass, count = 26, size = { 4, 10 } },
 		tree = cherry,
 	},
 }
@@ -113,7 +110,6 @@ local function dress(def: Holidays.Def)
 	local style = STYLES[def.decor] or STYLES.snow
 	local model = Instance.new("Model")
 	model.Name = "Festival"
-	local rng = Rng.derive("festival", def.id)
 	-- Strings of lights, sagging from torch to torch.
 	for i, torch in Hearth.torches do
 		local from = torch + Vector3.new(0, 10, 0)
@@ -124,24 +120,8 @@ local function dress(def: Holidays.Def)
 			bulb(model, from:Lerp(to, t) + sag, 0.6, hex(style.bulbs[(n + i) % #style.bulbs + 1]))
 		end
 	end
-	-- Drifts or flower beds, kept off the middle of the courtyard.
-	for _ = 1, style.ground.count do
-		local angle = rng:float(0, math.pi * 2)
-		local reach = rng:float(26, 74)
-		local at = Vector3.new(math.cos(angle) * reach, 0.16, math.sin(angle) * reach)
-		local size = rng:float(style.ground.size[1], style.ground.size[2])
-		local patch = cylinder(model, "Ground", size, 0.16, at, hex(style.ground.color), style.ground.material)
-		patch.CanCollide = false
-		patch.CanQuery = false
-		if def.decor == "flowers" then
-			for _ = 1, 3 do
-				local by = Vector3.new(rng:float(-0.3, 0.3) * size, 0.5, rng:float(-0.3, 0.3) * size)
-				bulb(model, at + by, 0.6, hex(style.bulbs[rng:int(1, 2)]))
-			end
-		end
-	end
-	-- What falls from the sky.
-	local sky = part(model, "Sky", Vector3.new(140, 1, 140), CFrame.new(0, 46, 0), Color3.new(1, 1, 1), Enum.Material.SmoothPlastic)
+	-- What drifts down from the beams. It is gone before it reaches the rug.
+	local sky = part(model, "Sky", Vector3.new(130, 1, 130), CFrame.new(0, 27, 0), Color3.new(1, 1, 1), Enum.Material.SmoothPlastic)
 	sky.Transparency = 1
 	sky.CanCollide = false
 	sky.CanQuery = false
@@ -153,9 +133,9 @@ local function dress(def: Holidays.Def)
 	fall.LightEmission = 0.4
 	fall.Rate = style.fall.rate
 	fall.Speed = NumberRange.new(style.fall.speed * 0.8, style.fall.speed * 1.2)
-	fall.Lifetime = NumberRange.new(46 / style.fall.speed)
+	fall.Lifetime = NumberRange.new(20 / style.fall.speed)
 	fall.SpreadAngle = Vector2.new(12, 12)
-	fall.Transparency = NumberSequence.new(0.15)
+	fall.Transparency = NumberSequence.new(0.15, 1)
 	fall.RotSpeed = NumberRange.new(-60, 60)
 	fall.Parent = sky
 	-- The tree, and the way into the holiday's screen.
@@ -165,7 +145,7 @@ local function dress(def: Holidays.Def)
 	lamp.Range = 30
 	lamp.Brightness = 1.4
 	lamp.Parent = trunk
-	local before = CFrame.lookAt(TREE_AT, Vector3.new(0, 0, 44)) * CFrame.new(0, 4.6, -8)
+	local before = CFrame.lookAt(TREE_AT, Vector3.new(0, 0, 22)) * CFrame.new(0, 4.6, -8)
 	Hearth.sign(model, before, string.upper(def.name), `Quests, and a shop that takes {def.tokens}`, def.color, 9, true)
 	Hearth.station(trunk, "Celebrate", def.name, "events", 5)
 	model.Parent = Workspace

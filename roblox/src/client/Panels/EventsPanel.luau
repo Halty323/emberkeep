@@ -148,7 +148,7 @@ local function buildNow(body: ScrollingFrame)
 	Panel.heading(happen, "In the Hearth every hour").TextColor3 = C.warm
 	Panel.para(
 		happen,
-		`<b>The Ember Shower</b>, on the hour: embers fall around the bonfire for two minutes. Each one you catch pays {Wardrobe.SHOWER_EMBERS} Embers. {if hour.shower
+		`<b>The Ember Shower</b>, on the hour: embers fall in the middle of the Hearth for two minutes. Each one you catch pays {Wardrobe.SHOWER_EMBERS} Embers. {if hour.shower
 			then `Falling now, for {Daily.countdown(hour.showerLeft)}.`
 			else `Next in {Daily.countdown(hour.showerNext)}.`}`,
 		C.text

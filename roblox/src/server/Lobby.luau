@@ -1,6 +1,6 @@
 --!strict
 -- The Hearth: the lobby where climbers gather (Hearth builds the
--- courtyard and its stations). Step on a pad with friends (or alone): it
+-- hall and its stations). Step on a pad with friends (or alone): it
 -- fills for 15 seconds, or launches at once when someone on it presses
 -- Climb now. The Training Yard's pad waits only 5 seconds.
 
@@ -321,7 +321,7 @@ function Lobby.returnPlayer(player: Player)
 	if not player.Parent then
 		return
 	end
-	Hearth.night()
+	Hearth.lighting()
 	task.spawn(function()
 		-- LoadCharacterAsync is the current API; older Studio builds only
 		-- have LoadCharacter.
@@ -440,7 +440,7 @@ function Lobby.start(launcher: (players: { Player }, seed: number, opts: LaunchO
 		table.insert(pads, buildPad(built.model, i, spot.at, spot.mode))
 	end
 	buildBoard(built.board)
-	Hearth.night()
+	Hearth.lighting()
 	Happenings.start(built)
 	GuildBanners.start(built.model, built.halls)
 	buildQuickJoin(built.quickJoin)

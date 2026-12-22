@@ -1,8 +1,9 @@
 --!strict
--- Builds the Hearth: a round courtyard under the night sky, about 160 studs
--- across, around a great bonfire, with a station for every system a short
--- walk away. Stations are where friends meet and show off; the menu bar
--- opens the same screens from anywhere, so a phone player never has to
+-- Builds the Hearth: a round hall of stone and timber, about 160 studs
+-- across, with a great fireplace, a rug in the middle and candle rings under
+-- the beams, and a station for every system a short walk away. Stations are
+-- where friends meet and show off; the menu bar opens the same screens from
+-- anywhere, so a phone player never has to
 -- walk. North is -Z.
 --
 --   North        the Climb Gate: five pads, the gate's lectern, and the
@@ -12,12 +13,13 @@
 --   East         the Training Yard: dummies, and the pad into the yard
 --   South-east   the Market: the Ember shop's stall, and where the
 --                Wandering Pedlar's cart stops, and the Lantern Pass board
---   South        spawn, the old hearth, the calendar chest, the notice board
+--   South        the great fireplace and its benches, the calendar chest, the
+--                notice board; players arrive in front of it
 --   South-west   the Hall of Records: the daily board and the trophy case
 --   West         the Guild Halls: the banners of guilds with someone here
 --                (GuildBanners hangs them)
 --   North-west   the Mirror: the wardrobe
---   Centre       the bonfire and its benches: the hourly happenings land here
+--   Centre       the rug: the hourly happenings land here
 --
 -- A station's ProximityPrompt carries "Opens" (and "Tab"): the client opens
 -- that screen when the prompt is used.
@@ -28,6 +30,7 @@ local Workspace = game:GetService("Workspace")
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Floors = require(Shared.Floors)
 local Raids = require(Shared.Raids)
+local Rng = require(Shared.Rng)
 
 local Decor = require(script.Parent.Run.Decor)
 
@@ -38,19 +41,19 @@ export type Built = {
 	pads: { { at: Vector3, mode: string } },
 	board: BasePart, -- the daily board's face
 	cartAt: CFrame, -- where the Pedlar's cart stops
-	bonfire: Vector3,
+	middle: Vector3, -- the rug
 	showerRadius: number,
 	quickJoin: BasePart, -- the Quick Join board's face
-	halls: { CFrame }, -- the guild banners' poles, facing the bonfire
+	halls: { CFrame }, -- the guild banners' poles, facing the middle
 }
 
 local RADIUS = 80
-local WALL = 16
+local ROOF = 30 -- the ceiling
 local WARM = Color3.fromHex("ffbf73")
 local STONE = Color3.fromHex("5c5852")
 local DARK_STONE = Color3.fromHex("3f3d39")
-local WOOD = Color3.fromHex("5a3f2a")
-local DARK_WOOD = Color3.fromHex("3f2c1e")
+local WOOD = Color3.fromHex("74533a")
+local DARK_WOOD = Color3.fromHex("523b29")
 local CREAM = Color3.fromHex("ffe1b0")
 
 local function part(parent: Instance, name: string, size: Vector3, cframe: CFrame, color: Color3, material: Enum.Material): Part
@@ -176,7 +179,7 @@ end
 Hearth.sign = sign
 
 -- A climbing pad with an arch behind it, its name and who is on it written
--- across the arch, toward the bonfire. Returns the pad and that writing.
+-- across the arch, toward the middle. Returns the pad and that writing.
 Hearth.PAD_RADIUS = 8
 function Hearth.pad(parent: Instance, at: Vector3, glow: Color3): (BasePart, TextLabel)
 	local radius = Hearth.PAD_RADIUS
@@ -202,19 +205,19 @@ function Hearth.pad(parent: Instance, at: Vector3, glow: Color3): (BasePart, Tex
 	return base, label
 end
 
--- The courtyard's night, moonlit: bright enough to see your own character
--- in, with nothing that shines like wet metal. The project file's darker
--- values are the climb's, which Decor.applyLighting puts back.
-function Hearth.night()
-	Lighting.Ambient = Color3.new(0.42, 0.42, 0.5)
-	Lighting.OutdoorAmbient = Color3.new(0.47, 0.49, 0.6)
-	Lighting.Brightness = 1.6
+-- The hall's light: warm, and bright enough to see your own character in,
+-- with nothing that shines like wet metal. The project file's darker values
+-- are the climb's, which Decor.applyLighting puts back.
+function Hearth.lighting()
+	Lighting.Ambient = Color3.new(0.62, 0.53, 0.45)
+	Lighting.OutdoorAmbient = Color3.new(0.62, 0.53, 0.45)
+	Lighting.Brightness = 0
 	Lighting.EnvironmentSpecularScale = 0
-	Lighting.EnvironmentDiffuseScale = 0.5
-	Lighting.ExposureCompensation = 0.35
+	Lighting.EnvironmentDiffuseScale = 0.3
+	Lighting.ExposureCompensation = 0.4
 	local atmosphere = Lighting:FindFirstChildOfClass("Atmosphere")
 	if atmosphere then
-		atmosphere.Color = Color3.new(0.2, 0.25, 0.38)
+		atmosphere.Color = Color3.new(0.24, 0.17, 0.11)
 	end
 end
 
@@ -241,10 +244,10 @@ local function lamp(parent: Instance, at: Vector3)
 	local flame = ball(parent, "LampFlame", 1.2, at + Vector3.new(0, 8.4, 0), WARM, Enum.Material.Neon)
 	flame.CanCollide = false
 	flame.CastShadow = false
-	light(flame, Color3.fromHex("ffc68a"), 26, 1.4, true)
+	light(flame, Color3.fromHex("ffc68a"), 30, 1.5, true)
 end
 
--- Where the torches stand, in order round the courtyard. One makes way for
+-- Where the torches stand, in order round the hall. One makes way for
 -- a climbing pad's arch.
 Hearth.torches = {}
 for i = 0, 7 do
@@ -252,93 +255,90 @@ for i = 0, 7 do
 	table.insert(Hearth.torches, Vector3.new(math.cos(angle) * 64, 0, math.sin(angle) * 64))
 end
 
--- The ground and the ring wall ------------------------------------------------
+-- The floor, the ring wall and the roof ----------------------------------------
 
-local function ground(model: Model)
-	-- Grass and worn stone: Slate and Cobblestone underfoot shine like wet
-	-- metal next to a fire.
-	cylinder(model, "Floor", RADIUS * 2 + 4, 2, Vector3.new(0, -1, 0), Color3.fromHex("5c6a48"), Enum.Material.Grass)
-	cylinder(model, "Flagstones", 44, 0.2, Vector3.new(0, 0.1, 0), Color3.fromHex("8f8675"), Enum.Material.Concrete)
-	-- Paths out to the stations.
-	for i = 0, 7 do
-		local angle = i / 8 * math.pi * 2
-		local mid = Vector3.new(math.cos(angle) * 44, 0.12, math.sin(angle) * 44)
-		local path =
-			part(model, "Path", Vector3.new(7, 0.2, 48), facing(mid, Vector3.zero), Color3.fromHex("857c6c"), Enum.Material.Concrete)
-		path.CanCollide = false
+local function hall(model: Model): Vector3
+	cylinder(model, "Floor", RADIUS * 2 + 4, 2, Vector3.new(0, -1, 0), Color3.fromHex("8d6646"), Enum.Material.WoodPlanks)
+	-- The great rug, and a smaller one before the fire.
+	local function rug(width: number, thick: number, at: Vector3, color: string)
+		local cloth = cylinder(model, "Rug", width, thick, at + Vector3.new(0, thick / 2, 0), Color3.fromHex(color), Enum.Material.Fabric)
+		cloth.CanCollide = false
 	end
+	rug(46, 0.1, Vector3.zero, "a87b3a")
+	rug(43, 0.2, Vector3.zero, "9c3f31")
+	rug(26, 0.26, Vector3.zero, "b2523c")
+	rug(24, 0.1, Vector3.new(0, 0, 54), "a87b3a")
+	rug(22, 0.2, Vector3.new(0, 0, 54), "7a5a3c")
 	for i = 0, 31 do
 		local angle = i / 32 * math.pi * 2
-		local at = Vector3.new(math.cos(angle) * RADIUS, WALL / 2, math.sin(angle) * RADIUS)
-		part(model, "Wall", Vector3.new(16.5, WALL, 4), facing(at, Vector3.new(0, WALL / 2, 0)), STONE, Enum.Material.Cobblestone)
-		-- Battlements against the night sky.
-		local top = Vector3.new(math.cos(angle) * RADIUS, WALL + 1.5, math.sin(angle) * RADIUS)
-		local cf = facing(top, Vector3.new(0, WALL + 1.5, 0))
-		for _, x in { -5, 0, 5 } do
-			part(model, "Merlon", Vector3.new(3, 3, 4.2), cf * CFrame.new(x, 0, 0), DARK_STONE, Enum.Material.Cobblestone)
+		local function at(reach: number, y: number): CFrame
+			local spot = Vector3.new(math.cos(angle) * reach, y, math.sin(angle) * reach)
+			return facing(spot, Vector3.zero)
 		end
-		local base = Vector3.new(math.cos(angle) * (RADIUS - 2.4), 1, math.sin(angle) * (RADIUS - 2.4))
-		part(model, "WallBase", Vector3.new(16.5, 2, 1), facing(base, Vector3.new(0, 1, 0)), Color3.fromHex("2f3539"), Enum.Material.Slate)
+		part(model, "Wall", Vector3.new(16.5, ROOF, 4), at(RADIUS, ROOF / 2), Color3.fromHex("93877a"), Enum.Material.Cobblestone)
+		-- Wooden panels as high as a door, and a rail along the top of them.
+		part(model, "Panel", Vector3.new(16.2, 6, 0.6), at(RADIUS - 2.2, 3), WOOD, Enum.Material.WoodPlanks)
+		part(model, "Rail", Vector3.new(16.4, 0.6, 1), at(RADIUS - 2.3, 6.2), DARK_WOOD, Enum.Material.Wood)
+		if i % 2 == 1 then
+			part(model, "WallPost", Vector3.new(1.4, ROOF, 1.4), at(RADIUS - 2.6, ROOF / 2), DARK_WOOD, Enum.Material.Wood)
+		end
 	end
-	-- Torches between the stations.
+	-- Planks on beams that meet over the rug, with rings of candles.
+	local planks =
+		cylinder(model, "Roof", RADIUS * 2 + 4, 2, Vector3.new(0, ROOF + 1, 0), Color3.fromHex("6e573f"), Enum.Material.WoodPlanks)
+	planks.CastShadow = false
+	for i = 0, 15 do
+		local angle = (i + 0.5) / 16 * math.pi * 2
+		local mid = Vector3.new(math.cos(angle) * 40, ROOF - 0.9, math.sin(angle) * 40)
+		local beam = part(
+			model,
+			"RoofBeam",
+			Vector3.new(1.6, 1.8, 76),
+			CFrame.lookAt(mid, Vector3.new(0, ROOF - 0.9, 0)),
+			Color3.fromHex("7a5f44"),
+			Enum.Material.Wood
+		)
+		beam.CanCollide = false
+	end
+	local boss = cylinder(model, "RoofBoss", 10, 2.4, Vector3.new(0, ROOF - 1.2, 0), DARK_WOOD, Enum.Material.Wood)
+	boss.CanCollide = false
+	local rng = Rng.new("hearth-chandeliers")
+	local rings = { Vector3.zero }
+	for i = 0, 7 do
+		local angle = (i + 0.25) / 8 * math.pi * 2
+		table.insert(rings, Vector3.new(math.cos(angle) * 42, 0, math.sin(angle) * 42))
+	end
+	for _, at in rings do
+		Decor.chandelier(model, at, rng, ROOF)
+		-- A hall is wider than a room in the tower: each ring reaches the floor.
+		local glow = part(model, "RingGlow", Vector3.one * 0.2, CFrame.new(at + Vector3.new(0, 19, 0)), WARM, Enum.Material.Neon)
+		glow.Transparency = 1
+		glow.CanCollide = false
+		glow.CanQuery = false
+		light(glow, Color3.fromHex("ffcf94"), 44, 1.3)
+	end
 	for _, at in Hearth.torches do
 		lamp(model, at)
 	end
+	return Vector3.zero
 end
 
--- The bonfire -------------------------------------------------------------------
-
-local function bonfire(model: Model): Vector3
-	local at = Vector3.zero
-	cylinder(model, "FireRing", 14, 1.6, at + Vector3.new(0, 0.8, 0), DARK_STONE, Enum.Material.Cobblestone)
-	cylinder(model, "FirePit", 11, 1.7, at + Vector3.new(0, 0.85, 0), Color3.fromHex("1c120c"), Enum.Material.Slate)
-	for i = 0, 5 do
-		local a = i / 6 * math.pi * 2
-		local log = part(
-			model,
-			"Log",
-			Vector3.new(1.4, 1.4, 8),
-			CFrame.new(at + Vector3.new(0, 2.6, 0)) * CFrame.Angles(0, a, 0) * CFrame.Angles(math.rad(55), 0, 0),
-			DARK_WOOD,
-			Enum.Material.Wood
-		)
-		log.CanCollide = false
+-- A bench to sit on, its front along the look vector.
+local function bench(model: Model, at: CFrame)
+	part(model, "Bench", Vector3.new(9, 0.7, 2.8), at * CFrame.new(0, 1.7, 0), WOOD, Enum.Material.Wood)
+	part(model, "BenchBack", Vector3.new(9, 2.2, 0.5), at * CFrame.new(0, 3.1, 1.3), WOOD, Enum.Material.Wood)
+	for _, x in { -3.9, 3.9 } do
+		part(model, "BenchLeg", Vector3.new(0.7, 1.4, 2.4), at * CFrame.new(x, 0.7, 0), DARK_WOOD, Enum.Material.Wood)
 	end
-	local core = ball(model, "Embers", 4, at + Vector3.new(0, 2, 0), Color3.fromHex("ff7a2a"), Enum.Material.Neon)
-	core.CanCollide = false
-	local fire = Instance.new("Fire")
-	fire.Size = 14
-	fire.Heat = 18
-	fire.Color = Color3.fromHex("ff9a4a")
-	fire.SecondaryColor = Color3.fromHex("ffd27a")
-	fire.Parent = core
-	light(core, Color3.fromHex("ff9a4a"), 60, 3, true)
-	local sparks = Instance.new("ParticleEmitter")
-	sparks.Color = ColorSequence.new(Color3.fromHex("ffcf7a"))
-	sparks.LightEmission = 1
-	sparks.Size = NumberSequence.new(0.3, 0)
-	sparks.Lifetime = NumberRange.new(2, 4)
-	sparks.Rate = 18
-	sparks.Speed = NumberRange.new(6, 12)
-	sparks.SpreadAngle = Vector2.new(20, 20)
-	sparks.Acceleration = Vector3.new(0, 2, 0)
-	sparks.EmissionDirection = Enum.NormalId.Top
-	sparks.Parent = core
-	-- Log benches all the way round.
-	for i = 0, 5 do
-		local a = (i + 0.5) / 6 * math.pi * 2
-		local spot = Vector3.new(math.cos(a) * 15, 1.1, math.sin(a) * 15)
-		local bench = part(model, "Bench", Vector3.new(9, 1.4, 2.6), facing(spot, Vector3.new(0, 1.1, 0)), WOOD, Enum.Material.Wood)
-		bench.CFrame *= CFrame.Angles(0, math.rad(90), 0)
+	for _, x in { -2.2, 2.2 } do
 		local seat = Instance.new("Seat")
 		seat.Anchored = true
 		seat.Transparency = 1
 		seat.Size = Vector3.new(2, 0.4, 2)
-		seat.CFrame = facing(spot + Vector3.new(0, 0.8, 0), Vector3.zero)
+		seat.CFrame = at * CFrame.new(x, 2.2, 0)
 		seat.CanCollide = false
 		seat.Parent = model
 	end
-	return at
 end
 
 -- North: the Climb Gate ---------------------------------------------------------
@@ -380,7 +380,7 @@ local function gate(model: Model): { { at: Vector3, mode: string } }
 		Enum.Material.Fabric
 	)
 	station(lectern, "Climb options", "Climb Gate", "climb")
-	-- The pads stand in an arc round the bonfire, so that from anywhere in
+	-- The pads stand in an arc round the hall, so that from anywhere in
 	-- the middle each arch has its own piece of the view.
 	local pads = {}
 	for i, mode in { "gauntlet", "climb", "climb", "quick", "daily" } do
@@ -535,7 +535,7 @@ end
 
 local function yard(model: Model): Vector3
 	local centre = Vector3.new(56, 0, 12)
-	-- A low fence with a gap toward the bonfire.
+	-- A low fence with a gap toward the middle.
 	for _, side in { { 0, -13, 26, 1 }, { 0, 13, 26, 1 }, { 13, 0, 1, 26 } } do
 		local post = part(
 			model,
@@ -618,51 +618,96 @@ local function market(model: Model): CFrame
 	end
 	sign(model, passLook * CFrame.new(0, 9.1, 0), "THE LANTERN PASS", "Fifty free rewards a season", Color3.fromHex("9fc8ff"), 9)
 	station(pass, "Look", "Lantern Pass", "events", 2)
-	-- The Pedlar parks a little nearer the bonfire.
+	-- The Pedlar parks a little nearer the middle.
 	return facing(Vector3.new(48, 0, 36), Vector3.zero)
 end
 
 -- South: spawn, the old hearth, the calendar chest and the notice board -----------------
 
 local function south(model: Model)
-	local hearthAt = Vector3.new(0, 0, 74)
+	local hearthAt = Vector3.new(0, 0, 72)
+	local stone = Color3.fromHex("857a6a")
+	-- The chimney breast, built round the opening so the fire burns inside.
+	for _, x in { -10, 10 } do
+		part(model, "Hearth", Vector3.new(6, 11, 9), CFrame.new(hearthAt + Vector3.new(x, 5.5, 1)), stone, Enum.Material.Cobblestone)
+	end
 	part(
 		model,
 		"Hearth",
-		Vector3.new(26, 20, 6),
-		CFrame.new(hearthAt + Vector3.new(0, 10, 2)),
-		Color3.fromHex("5b5348"),
+		Vector3.new(26, ROOF - 11, 9),
+		CFrame.new(hearthAt + Vector3.new(0, 11 + (ROOF - 11) / 2, 1)),
+		stone,
 		Enum.Material.Cobblestone
 	)
-	part(model, "Mantel", Vector3.new(30, 1.6, 8), CFrame.new(hearthAt + Vector3.new(0, 14, 0)), DARK_WOOD, Enum.Material.Wood)
 	part(
 		model,
-		"Fireplace",
-		Vector3.new(14, 9, 3),
-		CFrame.new(hearthAt + Vector3.new(0, 4.5, -0.6)),
-		Color3.fromHex("140c08"),
-		Enum.Material.Slate
+		"Fireback",
+		Vector3.new(14, 11, 1),
+		CFrame.new(hearthAt + Vector3.new(0, 5.5, 4)),
+		Color3.fromHex("2a1a12"),
+		Enum.Material.Brick
 	)
+	part(model, "Hearthstone", Vector3.new(20, 0.5, 5), CFrame.new(hearthAt + Vector3.new(0, 0.25, -5.5)), stone, Enum.Material.Concrete)
+	part(model, "Mantel", Vector3.new(30, 1.6, 11), CFrame.new(hearthAt + Vector3.new(0, 11.8, 0)), DARK_WOOD, Enum.Material.Wood)
+	for i, turn in { 12, -9, 4 } do
+		local log = part(
+			model,
+			"Log",
+			Vector3.new(9, 1.5, 1.5),
+			CFrame.new(hearthAt + Vector3.new(0, if i == 3 then 2 else 0.8, if i == 3 then 0.6 else i * 1.8 - 2.1))
+				* CFrame.Angles(0, math.rad(turn), 0),
+			DARK_WOOD,
+			Enum.Material.Wood
+		)
+		log.CanCollide = false
+	end
 	local embers = part(
 		model,
 		"HearthEmbers",
-		Vector3.new(9, 1.2, 2),
-		CFrame.new(hearthAt + Vector3.new(0, 1, -1.6)),
+		Vector3.new(9, 0.7, 4),
+		CFrame.new(hearthAt + Vector3.new(0, 0.4, 0.6)),
 		Color3.fromHex("ff7a2a"),
 		Enum.Material.Neon
 	)
+	embers.CanCollide = false
 	local fire = Instance.new("Fire")
-	fire.Size = 8
-	fire.Heat = 10
+	fire.Size = 11
+	fire.Heat = 14
 	fire.Color = Color3.fromHex("ff9a4a")
 	fire.SecondaryColor = Color3.fromHex("ffd27a")
 	fire.Parent = embers
-	light(embers, Color3.fromHex("ff9a4a"), 30, 2)
+	-- The glow comes from in front of the logs, out into the hall.
+	local glow = part(model, "FireGlow", Vector3.one, CFrame.new(hearthAt + Vector3.new(0, 5, -6)), WARM, Enum.Material.Neon)
+	glow.Transparency = 1
+	glow.CanCollide = false
+	glow.CanQuery = false
+	light(glow, Color3.fromHex("ff9a4a"), 60, 2.6, true)
+	local sparks = Instance.new("ParticleEmitter")
+	sparks.Color = ColorSequence.new(Color3.fromHex("ffcf7a"))
+	sparks.LightEmission = 1
+	sparks.Size = NumberSequence.new(0.2, 0)
+	sparks.Lifetime = NumberRange.new(1, 2)
+	sparks.Rate = 10
+	sparks.Speed = NumberRange.new(3, 6)
+	sparks.SpreadAngle = Vector2.new(25, 25)
+	sparks.EmissionDirection = Enum.NormalId.Top
+	sparks.Parent = embers
+	-- Candles on the mantel, and benches turned to the fire.
+	for _, x in { -13, -11.5, 11, 12.6 } do
+		Decor.candle(model, hearthAt + Vector3.new(x, 12.6, -4), 1 + math.abs(x) % 1)
+	end
+	for _, x in { -9, 9 } do
+		bench(model, facing(Vector3.new(x, 0, 52), Vector3.new(x * 0.4, 0, 70)))
+	end
+	for i = 0, 3 do
+		local angle = (i + 0.5) / 4 * math.pi * 2
+		bench(model, facing(Vector3.new(math.cos(angle) * 25, 0, math.sin(angle) * 25), Vector3.zero))
+	end
 	local plate = part(
 		model,
 		"Sign",
 		Vector3.new(24, 5, 0.5),
-		CFrame.new(hearthAt + Vector3.new(0, 17.5, -2.3)),
+		CFrame.new(hearthAt + Vector3.new(0, 17.5, -3.8)),
 		Color3.fromHex("2a1d14"),
 		Enum.Material.Wood
 	)
@@ -680,7 +725,7 @@ local function south(model: Model)
 	title.Parent = gui
 	gui.Parent = plate
 	-- The calendar chest.
-	local chestAt = Vector3.new(-12, 0, 54)
+	local chestAt = Vector3.new(-19, 0, 60)
 	local chest = part(
 		model,
 		"CalendarChest",
@@ -702,7 +747,7 @@ local function south(model: Model)
 	sign(model, behind, "THE EMBER CALENDAR", "A box every day", Color3.fromHex("ffcf6e"), 9, true)
 	station(chest, "Open today's box", "Ember Calendar", "quests", 3)
 	-- The notice board.
-	local boardAt = Vector3.new(12, 0, 56)
+	local boardAt = Vector3.new(17, 0, 61)
 	local board = part(
 		model,
 		"NoticeBoard",
@@ -726,14 +771,14 @@ local function south(model: Model)
 	end
 	sign(model, board.CFrame * CFrame.new(0, 4.1, 0), "NOTICE BOARD", "Quests and what's on", nil, 9)
 	station(board, "Read", "Notice Board", "events")
-	-- Spawn, facing the bonfire.
+	-- Spawn, the fire behind and the hall ahead.
 	local spawn = Instance.new("SpawnLocation")
 	spawn.Name = "HearthSpawn"
 	spawn.Anchored = true
 	spawn.Neutral = true
 	spawn.Duration = 0
 	spawn.Size = Vector3.new(10, 0.4, 10)
-	spawn.CFrame = CFrame.new(0, 0.2, 44) * CFrame.Angles(0, 0, 0)
+	spawn.CFrame = CFrame.new(0, 0.2, 28)
 	spawn.Transparency = 1
 	spawn.CanCollide = false
 	spawn.Parent = model
@@ -855,8 +900,7 @@ end
 function Hearth.build(): Built
 	local model = Instance.new("Model")
 	model.Name = "Hearth"
-	ground(model)
-	local fireAt = bonfire(model)
+	local middle = hall(model)
 	local pads = gate(model)
 	portal(model)
 	emberTree(model)
@@ -874,7 +918,7 @@ function Hearth.build(): Built
 		pads = pads,
 		board = board,
 		cartAt = cartAt,
-		bonfire = fireAt,
+		middle = middle,
 		showerRadius = 34,
 		quickJoin = quick,
 		halls = halls,
