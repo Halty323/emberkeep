@@ -3130,6 +3130,25 @@ test("Paintings: the first look pays, and the whole set gives its prize", functi
 	equal(Paintings.settle(p), false)
 end)
 
+test("Every product, pack and badge has its picture, and every loop its file", function()
+	local function there(path: string)
+		check(fs.isFile(path), `{path} is missing`)
+	end
+	for _, list in { load("Products").list, load("Badges").list } do
+		for _, thing in list :: { any } do
+			there(`assets/icons/{thing.key}.png`)
+			check(#thing.name <= 50, `{thing.key}: Roblox takes names of up to 50 letters`)
+		end
+	end
+	there("assets/audio/effects.ogg")
+	for name in load("SoundSheet").MUSIC do
+		there(`assets/audio/{name}.ogg`)
+	end
+	for _, p in load("Paintings").list do
+		there(`../assets/paintings/{p.id}.jpg`)
+	end
+end)
+
 -- Report -------------------------------------------------------------------------
 
 print(`{passed} passed, {failed} failed`)

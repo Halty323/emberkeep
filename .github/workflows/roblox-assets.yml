@@ -1,0 +1,105 @@
+name: Roblox shop, sounds and pictures
+
+# Makes the shop's products, the Founder's Pack and the badges on Roblox, and
+# uploads the sounds and paintings (roblox/tools/sync_roblox.py). The ids come
+# back in a pull request: merge it, then run "Roblox build and publish".
+#
+# Only started by hand. Safe to run again: it only makes what is missing. Run
+# it once a day until every badge is there, as only a few a day are free.
+#
+# Uses the same two repository secrets as the publish workflow. The API key
+# also needs these permissions for the Emberkeep experience and your account:
+#   developer-product:read, developer-product:write
+#   game-pass:read, game-pass:write
+#   legacy-universe.badge:manage-and-spend-robux  (it never spends any)
+#   asset:read, asset:write
+
+on:
+  workflow_dispatch:
+    inputs:
+      part:
+        description: 'What to make'
+        type: choice
+        options: [everything, shop, badges, audio, images]
+        default: everything
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: roblox-assets
+  cancel-in-progress: false
+
+env:
+  LUNE_VERSION: 0.11.2
+  # SHA-256 of lune-0.11.2-linux-x86_64.zip from the official v0.11.2 release.
+  LUNE_SHA256: 319d7ffaca3a0c18ce3bea918f05a9c4d92baec66b9dde4b497d528bdead6b7e
+  BRANCH: roblox-ids
+
+jobs:
+  sync:
+    name: Make what is missing
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Lune
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/lune"
+          mkdir -p "$dir"
+          curl --fail --location --retry 3 --connect-timeout 30 --max-time 300 \
+            "https://github.com/lune-org/lune/releases/download/v${LUNE_VERSION}/lune-${LUNE_VERSION}-linux-x86_64.zip" \
+            -o "$dir/lune.zip"
+          echo "${LUNE_SHA256}  $dir/lune.zip" | sha256sum --check
+          unzip -q "$dir/lune.zip" -d "$dir"
+          chmod +x "$dir/lune"
+          echo "$dir" >> "$GITHUB_PATH"
+      - name: Make what is missing on Roblox
+        id: sync
+        working-directory: roblox
+        env:
+          ROBLOX_API_KEY: ${{ secrets.ROBLOX_API_KEY }}
+          ROBLOX_PLACE_ID: ${{ secrets.ROBLOX_PLACE_ID }}
+          PART: ${{ inputs.part }}
+        run: |
+          set -euo pipefail
+          lune run tools/catalog.luau > "$RUNNER_TEMP/catalog.json"
+          options=()
+          [ "${PART}" = "everything" ] || options+=(--only "${PART}")
+          # What the last run made, if its pull request is not merged yet.
+          if git fetch --depth 1 origin "${BRANCH}" 2> /dev/null \
+            && git show FETCH_HEAD:roblox/tools/roblox_ids.json > "$RUNNER_TEMP/earlier.json" 2> /dev/null; then
+            options+=(--earlier "$RUNNER_TEMP/earlier.json")
+          fi
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          python3 -u tools/sync_roblox.py "$RUNNER_TEMP/catalog.json" "${options[@]}" | tee -a "$GITHUB_STEP_SUMMARY" || failed=1
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          exit "${failed:-0}"
+      - name: Send the ids back
+        # Also after a problem: whatever was made must not be made twice.
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git add roblox/src/shared/AssetIds.luau
+          [ ! -f roblox/tools/roblox_ids.json ] || git add roblox/tools/roblox_ids.json
+          if git diff --cached --quiet; then
+            echo "Nothing new." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Roblox: ids of the shop, badges, sounds and pictures"
+          git push --force origin "HEAD:refs/heads/${BRANCH}"
+          open=$(gh pr list --head "${BRANCH}" --state open --json url --jq '.[0].url // empty')
+          if [ -z "${open}" ]; then
+            open=$(gh pr create --head "${BRANCH}" --base "${GITHUB_REF_NAME}" \
+              --title "Roblox: ids of the shop, badges, sounds and pictures" \
+              --body "Made by the workflow \"Roblox shop, sounds and pictures\". Merge this, then run \"Roblox build and publish\" to bring them into the game.") \
+              || open="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/compare/${GITHUB_REF_NAME}...${BRANCH}?expand=1"
+          fi
+          echo "**Next:** merge ${open}, then run \"Roblox build and publish\"." | tee -a "$GITHUB_STEP_SUMMARY"
