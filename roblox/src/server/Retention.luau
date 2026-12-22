@@ -25,6 +25,7 @@ local Keeper = require(Shared.Keeper)
 local Leagues = require(Shared.Leagues)
 local Login = require(Shared.Login)
 local Net = require(Shared.Net)
+local Paintings = require(Shared.Paintings)
 local Progression = require(Shared.Progression)
 local Quests = require(Shared.Quests)
 local Raids = require(Shared.Raids)
@@ -211,6 +212,7 @@ function Retention.loaded(player: Player, data: Progression.Profile, now: number
 	local today = Daily.dayOf(now)
 	local changed = refreshQuests(player, data, now)
 	changed = refreshEvents(player, data, now) or changed
+	changed = Paintings.settle(data :: any) or changed
 	local login = Login.onLogin(data :: any, today)
 	if login then
 		changed = true
@@ -472,6 +474,26 @@ local function award(player: Player, data: Progression.Profile, key: string)
 			warn(`[Emberkeep] Badge {key} failed:`, err)
 		end
 	end)
+end
+
+-- Paintings ---------------------------------------------------------------------
+
+-- Someone looks at a painting: what their screen shows.
+function Retention.lookAt(player: Player, data: Progression.Profile, id: string): { [string]: any }
+	local first, finished = Paintings.look(data :: any, id)
+	if finished then
+		tell(
+			player,
+			3,
+			"Every painting in the tower",
+			`A gift for the last one: the {Cosmetics.byId[Paintings.PRIZE].name} nameplate. It is in your Satchel.`,
+			GOLD
+		)
+	end
+	if Paintings.found(data.paintings) == #Paintings.list then
+		award(player, data, "paintings")
+	end
+	return { id = id, embers = if first then Paintings.EMBERS else 0, found = Paintings.found(data.paintings) }
 end
 
 -- Leaderboards -----------------------------------------------------------------

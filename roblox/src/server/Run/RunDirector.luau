@@ -41,6 +41,7 @@ local Actives = require(script.Parent.Actives)
 local TreePowers = require(script.Parent.TreePowers)
 local Altar = require(script.Parent.Altar)
 local Foes = require(script.Parent.Foes)
+local Gallery = require(script.Parent.Gallery)
 local Guests = require(script.Parent.Guests)
 local Hazards = require(script.Parent.Hazards)
 local Loot = require(script.Parent.Loot)
@@ -1022,6 +1023,7 @@ local function buildFloor(run)
 		climber.kindleCooling = (if run.wind then 1.8 else 1) * run.rules.kindleFade
 	end
 	Hazards.build(run)
+	Gallery.hang(run)
 	for id, room in run.world.rooms do
 		local kind = room.plan.type
 		if

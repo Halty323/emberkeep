@@ -4,7 +4,7 @@
 --   Wardrobe     wear cosmetics by slot, and three saved outfits
 --   Collection   every cosmetic in the game; locked ones say how to get them
 --   Currencies   what you hold and where each one comes from
---   Keepsakes    badges and boss trophies
+--   Keepsakes    badges, paintings and boss trophies
 -- Anything new carries a dot until you have looked at it.
 
 local Players = game:GetService("Players")
@@ -14,10 +14,12 @@ local Badges = require(Shared.Badges)
 local Cosmetics = require(Shared.Cosmetics)
 local Mastery = require(Shared.Mastery)
 local Net = require(Shared.Net)
+local Paintings = require(Shared.Paintings)
 local Wardrobe = require(Shared.Wardrobe)
 
 local MetaState = require(script.Parent.Parent.MetaState)
 local Ui = require(script.Parent.Parent.Ui)
+local PaintingPanel = require(script.Parent.PaintingPanel)
 local Panel = require(script.Parent.Panel)
 local Swatch = require(script.Parent.Swatch)
 
@@ -322,6 +324,23 @@ local function buildKeepsakes(body: ScrollingFrame)
 			Font = Ui.bodyFont,
 			TextTruncate = Enum.TextTruncate.AtEnd,
 		})
+	end
+	local seen = s.paintings or {}
+	local gallery = Panel.card(body, Color3.fromHex("c9a04a"))
+	Panel.heading(gallery, `Paintings · {Paintings.found(seen)} of {#Paintings.list}`)
+	Panel.para(gallery, "One hangs in each floor's resting room, and more in the hidden galleries. All ten earn the Gilt Frame nameplate.")
+	for _, work in Paintings.list do
+		if seen[work.id] then
+			local row = Panel.person(gallery, work.title, `{work.artist}, {work.date}`, nil, 100)
+			Panel.button(row, "Look", function()
+				PaintingPanel.open({
+					id = work.id,
+					back = function()
+						SatchelPanel.open(4)
+					end,
+				})
+			end, { Size = UDim2.fromOffset(90, 32) })
+		end
 	end
 	local m = s.mastery or { b = {} }
 	local trophies = Panel.card(body, Color3.fromHex("da9b80"))

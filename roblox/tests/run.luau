@@ -3057,6 +3057,79 @@ test("Every look has its own build", function()
 	end
 end)
 
+test("Paintings: ten works, each told in full, kept to its shape", function()
+	local Paintings, Cosmetics, Badges = load("Paintings"), load("Cosmetics"), load("Badges")
+	equal(#Paintings.list, 10)
+	for _, p in Paintings.list do
+		check(Paintings.byId[p.id] == p)
+		check(p.title ~= "" and p.artist ~= "" and p.date ~= "" and p.holding ~= "", p.id)
+		check(#p.caption > 40 and #p.caption <= 200, `{p.id}: {#p.caption} letters`)
+		local w, h = Paintings.fit(p.aspect, 10, 8)
+		check(w <= 10 and h <= 8 and (w == 10 or h == 8), `{p.id} fills its place on the wall`)
+		check(math.abs(w / h - p.aspect) < 1e-6, `{p.id} is not stretched`)
+	end
+	-- Not on Roblox: its rules on nudity and on romance.
+	equal(Paintings.byId.birth_of_venus, nil)
+	equal(Paintings.byId.kiss_1907, nil)
+	equal(Cosmetics.byId[Paintings.PRIZE].source, "paintings")
+	check(Badges.byKey.paintings)
+end)
+
+test("Paintings: what nobody has seen hangs first", function()
+	local Paintings = load("Paintings")
+	local ids = Paintings.hang(99, 1, 4, {}, {})
+	equal(#ids, 4)
+	local once = {}
+	for _, id in ids do
+		check(Paintings.byId[id] and not once[id], id)
+		once[id] = true
+	end
+	equal(table.concat(Paintings.hang(99, 1, 4, {}, {}), ","), table.concat(ids, ","), "the same climb, the same walls")
+	check(table.concat(Paintings.hang(100, 1, 4, {}, {}), ",") ~= table.concat(ids, ","), "another climb, other walls")
+	-- All but one seen by Ann, and that one hangs first.
+	local ann = {}
+	for _, p in Paintings.list do
+		ann[p.id] = p.id ~= "starry_night"
+	end
+	equal(Paintings.hang(99, 1, 1, { ann }, {})[1], "starry_night")
+	-- Bo has seen only that one: it now helps one climber, like the rest.
+	local bo = { starry_night = true }
+	local first = Paintings.hang(99, 1, 9, { ann, bo }, {})
+	equal(#first, 9)
+	-- What hung on an earlier floor of the climb comes last.
+	local again = Paintings.hang(99, 2, 6, {}, once)
+	for _, id in again do
+		check(not once[id], `{id} hung on the floor below`)
+	end
+	equal(#Paintings.hang(99, 1, 14, {}, {}), 10, "never the same work twice on a floor")
+end)
+
+test("Paintings: the first look pays, and the whole set gives its prize", function()
+	local Progression, Paintings = load("Progression"), load("Paintings")
+	local p = Progression.newProfile(0)
+	local had = p.embers
+	local first, done = Paintings.look(p, "mona_lisa")
+	equal(first, true)
+	equal(done, false)
+	equal(p.embers, had + Paintings.EMBERS)
+	equal(Paintings.found(p.paintings), 1)
+	first = Paintings.look(p, "mona_lisa")
+	equal(first, false, "a second look pays nothing")
+	equal(p.embers, had + Paintings.EMBERS)
+	equal(Paintings.look(p, "birth_of_venus"), false, "not a work of ours")
+	equal(Paintings.found(p.paintings), 1)
+	for i, work in Paintings.list do
+		first, done = Paintings.look(p, work.id)
+		equal(done, i == #Paintings.list, work.id)
+	end
+	check(p.owned[Paintings.PRIZE])
+	-- A prize that went missing is given on the next visit.
+	p.owned[Paintings.PRIZE] = nil
+	equal(Paintings.settle(p), true)
+	check(p.owned[Paintings.PRIZE])
+	equal(Paintings.settle(p), false)
+end)
+
 -- Report -------------------------------------------------------------------------
 
 print(`{passed} passed, {failed} failed`)

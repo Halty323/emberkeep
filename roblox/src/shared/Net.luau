@@ -17,7 +17,8 @@
 --                   Callout (a teammate's ping or line),
 --                   Happening (the Ember Shower's embers, the Pedlar),
 --                   Social (your party, friends' places, open parties, prompts),
---                   Guild (your guild, guilds to join, the week's board)
+--                   Guild (your guild, guilds to join, the week's board),
+--                   Painting (the one you look at)
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -52,6 +53,7 @@ Net.NAMES = {
 	"Social",
 	"Guild",
 	"Store",
+	"Painting",
 }
 
 local folder: Folder

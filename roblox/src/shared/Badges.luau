@@ -46,6 +46,7 @@ Badges.list = {
 	badge("reactions", "What Meets, and What It Makes", "Set off all twelve reactions."),
 	badge("relics_40", "Collector", "Discover 40 relics."),
 	badge("relics_all", "The Things We Carry", "Discover every relic."),
+	badge("paintings", "Quiet Hours", "Look at all ten of the tower's paintings."),
 	badge("raid_normal", "The Crown Is Broken", "Clear all three wings of the Hollow Crown in one week."),
 	badge("raid_heroic", "Unruled", "Clear all three wings of the Hollow Crown on Heroic in one week."),
 	badge("raid_mythic", "Nobody's Subjects", "Clear all three wings of the Hollow Crown on Mythic in one week."),

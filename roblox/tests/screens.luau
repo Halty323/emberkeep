@@ -1238,6 +1238,46 @@ test("A raid's books and drafts: who carries what, and no putting off", function
 	has(client, "Decide later")
 end)
 
+test("A painting opens to be looked at, picture and all", function()
+	local client = open()
+	client.shared("AssetIds").images = { starry_night = 77 }
+	client.module("PaintingPanel").start()
+	client.receive("Painting", { id = "starry_night", embers = 15, found = 3 })
+	has(client, "The Starry Night")
+	has(client, "Vincent van Gogh, 1889")
+	has(client, "A swirling night sky")
+	has(client, "The Museum of Modern Art")
+	has(client, "+15 Embers")
+	has(client, "3 of 10")
+	local picture
+	for _, item in client.gui:GetDescendants() do
+		if item:IsA("ImageLabel") and item.Image == "rbxassetid://77" then
+			picture = item
+		end
+	end
+	assert(picture, "the picture")
+	local size = picture.Size
+	assert(math.abs(size.X.Offset / size.Y.Offset - 1.263) < 0.01, "not stretched")
+	-- Another one, straight after: it takes the first one's place.
+	client.receive("Painting", { id = "mona_lisa", embers = 0, found = 3 })
+	has(client, "Mona Lisa")
+	lacks(client, "+15 Embers")
+	has(client, "under its dust cloth")
+end)
+
+test("Keepsakes lists the paintings found, and opens them again", function()
+	local client = open()
+	client.receive("Meta", stateOf(client, { paintings = { mona_lisa = true } }))
+	client.module("SatchelPanel").open(4)
+	has(client, "Paintings · 1 of 10")
+	has(client, "Mona Lisa")
+	lacks(client, "The Night Watch")
+	client.press("Look")
+	has(client, "Leonardo da Vinci, c. 1503")
+	client.press("Back")
+	has(client, "Paintings · 1 of 10")
+end)
+
 -- The courtyard is built from parts in code too.
 test("The Hearth stands, and each holiday dresses it", function()
 	local client = open()

@@ -764,6 +764,13 @@ Cosmetics.list = {
 		edge = "cdb6ef",
 		glow = "7a5ac8",
 	}),
+
+	-- For looking at every painting in the tower (Paintings.PRIZE).
+	item("nameplate_gilt", "Gilt Frame", "nameplate", "epic", "paintings", "Carved for a picture, and worn by a name.", {
+		text = "fff0d0",
+		edge = "c9a04a",
+		glow = "8a6a3c",
+	}),
 } :: { Cosmetic }
 
 local function shelve(rows: { PaidLooks.Row }, source: string, dress: ((Cosmetic, number) -> ())?)
@@ -814,6 +821,7 @@ local SOURCES = {
 	keeper = "Hearth Keeper",
 	founder = "Founder's Pack",
 	raid = "Raid board",
+	paintings = "The paintings",
 }
 function Cosmetics.sourceName(c: Cosmetic): string
 	if c.source == "level" then
@@ -862,6 +870,8 @@ function Cosmetics.howToGet(c: Cosmetic): string
 		return "One new colour for each month as Hearth Keeper, to keep."
 	elseif c.source == "founder" then
 		return "In the Founder's Pack, sold only in the game's first months."
+	elseif c.source == "paintings" then
+		return "Look at all ten paintings in the tower. One hangs in each floor's resting room, and more in the hidden galleries."
 	elseif c.source == "raid" then
 		return `Clear the week's Mythic wings of {Raids.NAME} faster than nine in ten of your league.`
 	end

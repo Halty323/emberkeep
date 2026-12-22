@@ -950,6 +950,76 @@ test("Spore clouds that set each other off", function()
 	end
 end)
 
+test("A painting hangs where each floor rests, and pays the first look", function()
+	local server = newServer()
+	local ann, bo = server.join(1, "Ann", 25), server.join(2, "Bo", 25)
+	server.pass(1)
+	local Paintings = server.shared("Paintings")
+	local run = server.director.start({ ann, bo }, 4242, { studio = true, mode = "quick" })
+	server.pass(1)
+	local rest
+	for _, room in run.world.rooms do
+		if room.plan.type == "rest" then
+			rest = room
+		elseif room.plan.type == "combat" then
+			equal(#room.mounts, 0, "none where foes are")
+		end
+	end
+	equal(#rest.mounts, 1)
+	local canvas = rest.mounts[1].canvas
+	local id = canvas:GetAttribute("Painting")
+	local work = Paintings.byId[id]
+	check(work, "a work of ours")
+	check(math.abs(canvas.Size.X / canvas.Size.Y - work.aspect) < 0.01, "in its own shape")
+	local prompt = canvas:FindFirstChildWhichIsA("ProximityPrompt", true)
+	local data = server.server("Profiles").get(ann, 0)
+	local had = data.embers
+	server.trigger(prompt, ann)
+	local shown = server.got(ann, "Painting")
+	equal(#shown, 1)
+	equal(shown[1].id, id)
+	equal(shown[1].embers, Paintings.EMBERS)
+	equal(shown[1].found, 1)
+	equal(data.embers, had + Paintings.EMBERS)
+	check(data.paintings[id], "kept")
+	server.trigger(prompt, ann)
+	shown = server.got(ann, "Painting")
+	equal(shown[2].embers, 0, "a second look is only a look")
+	equal(data.embers, had + Paintings.EMBERS)
+	equal(#server.got(bo, "Painting"), 0, "and only for the one looking")
+	-- Someone in a fight's way, or down, can't look.
+	run.climbers[bo].downed = true
+	server.trigger(prompt, bo)
+	equal(#server.got(bo, "Painting"), 0)
+end)
+
+test("A hidden gallery shows its own works", function()
+	local server = newServer()
+	local ann = server.join(1, "Ann", 25)
+	server.pass(1)
+	local FloorGen = server.shared("FloorGen")
+	local seed
+	for try = 1, 200 do
+		for _, room in FloorGen.generate(try, 1).rooms do
+			if room.type == "secret" and room.variant == "gallery" then
+				seed = seed or try
+			end
+		end
+	end
+	local run = server.director.start({ ann }, seed, { studio = true })
+	server.pass(1)
+	local once, count = {}, 0
+	for _, room in run.world.rooms do
+		for _, mount in room.mounts do
+			local id = mount.canvas:GetAttribute("Painting")
+			check(id and not once[id], "each work once")
+			once[id] = true
+			count += 1
+		end
+	end
+	check(count >= 3, `{count} works on this floor`)
+end)
+
 -- Raids -----------------------------------------------------------------------------------------
 
 local NAMES = { "Ann", "Bo", "Cy", "Di" }
