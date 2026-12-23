@@ -484,7 +484,8 @@ local function floatText(at: Vector3, text: string, color: Color3, size: number,
 	holder.Transparency = 1
 	holder.CFrame = CFrame.new(at)
 	local gui = Instance.new("BillboardGui")
-	gui.Size = UDim2.fromOffset(200, size + 10)
+	local tall = size + 4 -- as Ui.sizeText does for the screens
+	gui.Size = UDim2.fromOffset(240, tall + 10)
 	gui.AlwaysOnTop = true
 	gui.LightInfluence = 0
 	gui.MaxDistance = 120
@@ -492,9 +493,10 @@ local function floatText(at: Vector3, text: string, color: Color3, size: number,
 	label.Size = UDim2.fromScale(1, 1)
 	label.BackgroundTransparency = 1
 	label.Font = Enum.Font.FredokaOne
-	label.TextSize = size
+	label.TextSize = tall
 	label.TextColor3 = color
-	label.TextStrokeTransparency = 0.3
+	label.TextStrokeColor3 = Color3.fromHex("0c0f0d")
+	label.TextStrokeTransparency = 0
 	label.Text = text
 	label.Parent = gui
 	gui.Parent = holder

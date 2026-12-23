@@ -77,8 +77,6 @@ local function makeButton(entry: Entry, x: number)
 		Position = UDim2.fromOffset(SPACING / 2, 66),
 		Size = UDim2.fromOffset(SPACING, 16),
 		TextXAlignment = Enum.TextXAlignment.Center,
-		TextStrokeTransparency = 0.4,
-		TextStrokeColor3 = C.shadow,
 	})
 	local dot = Ui.circle(holder, Vector2.new(SPACING / 2 + 22, 12), 6, C.warm, { Visible = false, ZIndex = 3 })
 	Ui.stroke(dot, C.shadow, 1.5)
@@ -137,23 +135,25 @@ function MenuBar.start(openRunMenu: () -> ())
 		BackgroundTransparency = 1,
 		Size = UDim2.fromOffset(0, 86),
 	})
+	bar.Name = "MenuBar"
 	-- Big enough to tap on a phone: never below 0.75 of the canvas size.
-	Ui.fitTo(bar, 1280, 720, 0.75)
+	Ui.fitTo(bar, 1280 / Ui.GROW, 720 / Ui.GROW, 0.75)
 	layout()
-	-- During a climb: one small diamond under the map.
+	-- During a climb: one small diamond beside the map, clear of the touch rings.
 	-- It shares the map's corner and scale: the map is 168 wide, from 6 down.
 	local corner = Ui.frame(gui, {
 		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(1, 0),
 		Position = UDim2.new(1, -12, 0, math.max(0, GuiService:GetGuiInset().Y) + 6),
-		Size = UDim2.fromOffset(168, 240),
+		Size = UDim2.fromOffset(168, 168),
 	})
 	Ui.fit(corner)
 	runButton = Instance.new("TextButton")
 	runButton.Text = ""
 	runButton.BackgroundTransparency = 1
 	runButton.AnchorPoint = Vector2.new(1, 0)
-	runButton.Position = UDim2.new(1, 0, 0, 176)
+	runButton.Name = "RunMenu"
+	runButton.Position = UDim2.fromOffset(-6, 4)
 	runButton.Size = UDim2.fromOffset(64, 56)
 	runButton.Visible = false
 	runButton.Parent = corner
@@ -170,8 +170,6 @@ function MenuBar.start(openRunMenu: () -> ())
 		Position = UDim2.fromOffset(32, 40),
 		Size = UDim2.fromOffset(64, 14),
 		TextXAlignment = Enum.TextXAlignment.Center,
-		TextStrokeTransparency = 0.4,
-		TextStrokeColor3 = C.shadow,
 	})
 	runButton.Activated:Connect(function()
 		Sounds.play("click")

@@ -16,7 +16,7 @@ export type Def = { key: string, title: string, tabs: { Tab }, tab: number? }
 local Panel = {}
 
 local C = Ui.colors
-local WIDTH, HEIGHT = 800, 540
+local WIDTH, HEIGHT = 900, 540
 
 local gui: ScreenGui? = nil
 local shade: Frame? = nil
@@ -63,6 +63,7 @@ function Panel.close()
 	if shade then
 		shade.Visible = false
 	end
+	Ui.blurWorld("panel", false)
 	ContextActionService:UnbindAction("EmberkeepPanelClose")
 	changed()
 end
@@ -107,12 +108,12 @@ local function drawTabs()
 		b.AutoButtonColor = false
 		b.BackgroundTransparency = 1
 		b.Font = Ui.font
-		b.TextSize = 18
 		b.Text = string.upper(tab.name)
 		b.TextColor3 = if selected then C.gold else C.muted
 		b.Size = UDim2.fromOffset(0, 30)
 		b.AutomaticSize = Enum.AutomaticSize.X
 		b.LayoutOrder = i
+		Ui.sizeText(b, 18)
 		b.Parent = tabRow
 		if selected then
 			Ui.frame(b, {
@@ -165,6 +166,7 @@ function Panel.open(def: Def)
 	tabIndex = math.clamp(def.tab or 1, 1, #def.tabs);
 	(titleLabel :: TextLabel).Text = def.title
 	shade.Visible = true
+	Ui.blurWorld("panel", true)
 	drawTabs()
 	Panel.refresh(true)
 	ContextActionService:BindAction("EmberkeepPanelClose", function(_, state)
@@ -213,10 +215,7 @@ function Panel.card(parent: Instance, edge: Color3?): Frame
 		BackgroundTransparency = 0.35,
 		LayoutOrder = nextOrder(parent),
 	})
-	Ui.corner(f, 6)
-	if edge then
-		Ui.stroke(f, edge, 1)
-	end
+	Ui.inset(f, edge)
 	local pad = Instance.new("UIPadding")
 	pad.PaddingLeft = UDim.new(0, 12)
 	pad.PaddingRight = UDim.new(0, 12)
@@ -249,17 +248,16 @@ end
 -- A compact button; a disabled one is dim and does nothing.
 function Panel.button(parent: Instance, text: string, onClick: () -> (), props: { [string]: any }?, enabled: boolean?): TextButton
 	local on = enabled ~= false
-	local b = Ui.button(parent, text, if on then Color3.fromHex("5a4a32") else C.ring, {
+	local all: { [string]: any } = {
 		Size = UDim2.fromOffset(150, 34),
 		TextSize = 17,
 		TextColor3 = if on then C.text else C.muted,
 		AutoButtonColor = on,
-	})
-	if props then
-		for k, v in props do
-			(b :: any)[k] = v
-		end
+	}
+	for k, v in props or {} do
+		all[k] = v
 	end
+	local b = Ui.button(parent, text, if on then C.button else C.ring, all)
 	b.Activated:Connect(function()
 		if on then
 			Sounds.play("click")
@@ -297,14 +295,14 @@ end
 -- A line with a name and note on the left, and buttons on the right.
 function Panel.person(parent: Instance, name: string, note: string, color: Color3?, width: number?): Frame
 	local room = width or 300
-	local row = Panel.row(parent, 40)
+	local row = Panel.row(parent, 44)
 	Ui.text(row, name, 18, color or C.text, {
-		Size = UDim2.new(1, -room - 10, 0, 22),
+		Size = UDim2.new(1, -room - 10, 0, 23),
 		TextTruncate = Enum.TextTruncate.AtEnd,
 	})
 	Ui.text(row, note, 14, C.muted, {
-		Position = UDim2.fromOffset(0, 21),
-		Size = UDim2.new(1, -room - 10, 0, 16),
+		Position = UDim2.fromOffset(0, 23),
+		Size = UDim2.new(1, -room - 10, 0, 19),
 		Font = Ui.bodyFont,
 		TextTruncate = Enum.TextTruncate.AtEnd,
 	})
@@ -312,7 +310,7 @@ function Panel.person(parent: Instance, name: string, note: string, color: Color
 		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(1, 0),
 		Position = UDim2.fromScale(1, 0),
-		Size = UDim2.fromOffset(room, 38),
+		Size = UDim2.fromOffset(room, 42),
 	})
 	local layout = Ui.list(right, Enum.FillDirection.Horizontal, 6)
 	layout.HorizontalAlignment = Enum.HorizontalAlignment.Right
@@ -344,10 +342,11 @@ function Panel.start()
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
 		Size = UDim2.fromOffset(WIDTH, HEIGHT),
-		BackgroundTransparency = 0.04,
+		BackgroundTransparency = 0.05,
 		Active = true,
 	})
 	Ui.slab(frame)
+	Ui.pins(frame)
 	-- As large as the screen allows, up to the canvas size.
 	fitScale = Ui.fitTo(frame, WIDTH + 24, HEIGHT + 24, 0.55)
 	titleLabel = Ui.text(frame, "", 28, C.gold, {

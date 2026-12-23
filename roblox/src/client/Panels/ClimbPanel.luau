@@ -201,8 +201,7 @@ local function buildClimb(body: ScrollingFrame)
 			Panel.refresh()
 		end, { Size = UDim2.fromOffset(38, 36), LayoutOrder = level_ })
 		if level_ == choice then
-			b.BackgroundColor3 = Heat.COLOR
-			b.TextColor3 = C.shadow
+			Ui.choose(b, Heat.COLOR)
 		end
 	end
 	if choice == 0 then

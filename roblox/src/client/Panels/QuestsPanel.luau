@@ -184,11 +184,11 @@ local function buildCalendar(body: ScrollingFrame)
 	)
 	local grid = Ui.frame(body, {
 		BackgroundTransparency = 1,
-		Size = UDim2.new(1, 0, 0, 4 * 78),
+		Size = UDim2.new(1, 0, 0, 4 * 84),
 		LayoutOrder = Panel.nextOrder(body),
 	})
 	local layout = Instance.new("UIGridLayout")
-	layout.CellSize = UDim2.new(1 / 7, -6, 0, 72)
+	layout.CellSize = UDim2.new(1 / 7, -6, 0, 78)
 	layout.CellPadding = UDim2.fromOffset(6, 6)
 	layout.SortOrder = Enum.SortOrder.LayoutOrder
 	layout.Parent = grid
@@ -204,15 +204,14 @@ local function buildCalendar(body: ScrollingFrame)
 			BackgroundTransparency = if isOpen then 0.4 else 0.15,
 			LayoutOrder = n,
 		})
-		Ui.corner(tile, 6)
-		Ui.stroke(tile, edge, if isNext then 2.5 else 1)
+		Ui.inset(tile, edge, isNext)
 		Ui.text(tile, tostring(box.day), 14, if isNext then CALENDAR else C.muted, {
-			Position = UDim2.fromOffset(6, 2),
-			Size = UDim2.fromOffset(30, 16),
+			Position = UDim2.fromOffset(8, 4),
+			Size = UDim2.fromOffset(30, 19),
 		})
 		Ui.text(tile, if isOpen then "Opened" else boxLine(box), 12, if isOpen then C.muted elseif special then edge else C.text, {
-			Position = UDim2.fromOffset(4, 20),
-			Size = UDim2.new(1, -8, 1, -22),
+			Position = UDim2.fromOffset(6, 21),
+			Size = UDim2.new(1, -12, 1, -25),
 			TextWrapped = true,
 			TextXAlignment = Enum.TextXAlignment.Center,
 			TextYAlignment = Enum.TextYAlignment.Center,
@@ -223,7 +222,7 @@ local function buildCalendar(body: ScrollingFrame)
 		local box = Login.box(opened + 1)
 		Panel.button(body, `Open box {box.day}`, function()
 			MetaState.claim()
-		end, { Size = UDim2.fromOffset(220, 40), LayoutOrder = Panel.nextOrder(body), BackgroundColor3 = Color3.fromHex("7a5a2e") })
+		end, { Size = UDim2.fromOffset(220, 40), LayoutOrder = Panel.nextOrder(body), BackgroundColor3 = C.primary, TextColor3 = C.gold })
 	else
 		Panel.para(body, `Today's box is open. The next one waits in {Daily.countdown(Daily.untilTomorrow(os.time()))}.`)
 	end

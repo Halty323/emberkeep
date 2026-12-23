@@ -110,7 +110,7 @@ end
 
 local function billboard(adornee: Instance, offset: Vector3, width: number): BillboardGui
 	local board = Instance.new("BillboardGui")
-	board.Size = UDim2.fromOffset(width, 46)
+	board.Size = UDim2.fromOffset(width, 50)
 	board.StudsOffsetWorldSpace = offset
 	board.AlwaysOnTop = true
 	board.LightInfluence = 0
@@ -125,7 +125,6 @@ local function addFeed(name: string, text: string, color: Color3)
 	local line = Ui.text(feed, `<b>{name}</b> {text}`, 16, color, {
 		RichText = true,
 		LayoutOrder = feedOrder,
-		TextStrokeTransparency = 0.4,
 		TextTruncate = Enum.TextTruncate.AtEnd,
 	})
 	local lines = {}
@@ -170,14 +169,13 @@ local function showPing(message)
 		adornee = spot
 	end
 	local mine = message.from == player.UserId
-	local board = billboard(adornee, Vector3.new(0, 4, 0), 140)
-	local pin = Ui.diamond(board, Vector2.new(70, 12), 9, def.color)
+	local board = billboard(adornee, Vector3.new(0, 4, 0), 170)
+	local pin = Ui.diamond(board, Vector2.new(85, 12), 9, def.color)
 	Ui.stroke(pin, C.shadow, 1.5)
 	Ui.text(board, if mine then def.label else `{message.name}: {def.label}`, 15, def.color, {
 		Position = UDim2.fromOffset(0, 24),
-		Size = UDim2.new(1, 0, 0, 18),
+		Size = UDim2.new(1, 0, 0, 22),
 		TextXAlignment = Enum.TextXAlignment.Center,
-		TextStrokeTransparency = 0.3,
 	})
 	pings[message.from] = board
 	Debris:AddItem(board, Callouts.PING_SECONDS)
@@ -226,23 +224,23 @@ local function build()
 	-- The quick chat row, low in the middle, above the touch rings' height.
 	chatRow = Ui.frame(gui, {
 		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 1, -150),
-		Size = UDim2.fromOffset(640, 0),
+		Position = UDim2.new(0.5, 0, 1, -172),
+		Size = UDim2.fromOffset(650, 0),
 		AutomaticSize = Enum.AutomaticSize.Y,
 		BackgroundTransparency = 0.12,
 		Visible = false,
 	})
 	Ui.slab(chatRow)
-	Ui.fitTo(chatRow, 700, 720, 0.6)
-	Ui.padding(chatRow, 8)
+	Ui.fitTo(chatRow, 700, 720 / Ui.GROW, 0.55)
+	Ui.padding(chatRow, 14)
 	local layout = Ui.list(chatRow, Enum.FillDirection.Horizontal, 6, Enum.HorizontalAlignment.Center)
 	layout.Wraps = true
 	for i, phrase in Callouts.PHRASES do
-		local b = Ui.button(chatRow, `{i}  {phrase.text}`, Color3.fromHex("3a3a30"), {
+		local b = Ui.button(chatRow, `{i}  {phrase.text}`, C.button, {
 			Size = UDim2.fromOffset(148, 38),
 			LayoutOrder = i,
 		})
-		b.TextSize = 16
+		Ui.sizeText(b, 16)
 		b.TextColor3 = phrase.color
 		b.Activated:Connect(function()
 			CalloutsClient.say(i)

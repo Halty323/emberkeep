@@ -97,8 +97,7 @@ local function climbCard(body: ScrollingFrame, party)
 				SocialState.ask("mode", { mode = id })
 			end, { Size = UDim2.fromOffset(138, 34), TextSize = 16, LayoutOrder = i })
 			if id == party.mode then
-				b.BackgroundColor3 = mode.color
-				b.TextColor3 = C.shadow
+				Ui.choose(b, mode.color)
 			end
 		end
 		if (player:GetAttribute("Level") or 1) >= Raids.LEVEL then
@@ -109,8 +108,7 @@ local function climbCard(body: ScrollingFrame, party)
 					SocialState.ask("mode", { mode = def.mode })
 				end, { Size = UDim2.fromOffset(138, 34), TextSize = 16, LayoutOrder = i })
 				if def.mode == party.mode then
-					b.BackgroundColor3 = def.color
-					b.TextColor3 = C.shadow
+					Ui.choose(b, def.color)
 				end
 			end
 		end

@@ -41,11 +41,7 @@ end
 
 local function small(text: string, order: number, color: Color3, fn: () -> ()): TextButton
 	local b = Ui.button(strip, text, color, { Size = UDim2.fromOffset(0, 34), AutomaticSize = Enum.AutomaticSize.X, LayoutOrder = order })
-	b.TextSize = 17
-	local pad = Instance.new("UIPadding")
-	pad.PaddingLeft = UDim.new(0, 12)
-	pad.PaddingRight = UDim.new(0, 12)
-	pad.Parent = b
+	Ui.sizeText(b, 17)
 	b.Activated:Connect(function()
 		Sounds.play("click")
 		fn()
@@ -84,7 +80,6 @@ local function drawStrip()
 			Position = UDim2.fromOffset(27, 0),
 			Size = UDim2.fromOffset(0, 34),
 			AutomaticSize = Enum.AutomaticSize.X,
-			TextStrokeTransparency = 0.5,
 		})
 	end
 	if party.checking then
@@ -152,7 +147,7 @@ local function show(prompt)
 			Position = UDim2.fromOffset(side.x, 58),
 			Size = UDim2.fromOffset(196, 34),
 		})
-		b.TextSize = 17
+		Ui.sizeText(b, 17)
 		b.Activated:Connect(function()
 			answer(prompt.key, side.yes)
 		end)
@@ -190,13 +185,13 @@ function PartyHud.start(open: () -> (), raid: () -> ())
 	strip = Ui.frame(gui, {
 		AnchorPoint = Vector2.new(0.5, 0),
 		Position = UDim2.new(0.5, 0, 0, top + 6),
-		Size = UDim2.fromOffset(0, 46),
+		Size = UDim2.fromOffset(0, 54),
 		AutomaticSize = Enum.AutomaticSize.X,
 		BackgroundTransparency = 0.2,
 	})
 	Ui.slab(strip)
-	Ui.fitTo(strip, 1000, 720, 0.6)
-	Ui.padding(strip, 6)
+	Ui.fitTo(strip, 1000 / Ui.GROW, 720 / Ui.GROW, 0.6)
+	Ui.padding(strip, 10)
 	local layout = Ui.list(strip, Enum.FillDirection.Horizontal, 12)
 	layout.VerticalAlignment = Enum.VerticalAlignment.Center
 	-- Cards have a layer over the panels and choices, so an invite can be
@@ -205,12 +200,12 @@ function PartyHud.start(open: () -> (), raid: () -> ())
 	over.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
 	cards = Ui.frame(over, {
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, top + 60),
+		Position = UDim2.new(0.5, 0, 0, top + 69),
 		Size = UDim2.fromOffset(430, 0),
 		AutomaticSize = Enum.AutomaticSize.Y,
 		BackgroundTransparency = 1,
 	})
-	Ui.fitTo(cards, 860, 640, 0.65)
+	Ui.fitTo(cards, 860 / Ui.GROW, 640 / Ui.GROW, 0.65)
 	Ui.list(cards, Enum.FillDirection.Vertical, 8)
 
 	SocialState.changed:Connect(function(op)

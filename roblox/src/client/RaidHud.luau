@@ -43,7 +43,6 @@ function RaidHud.start()
 	local left = Ui.text(chances, "", 14, C.muted, {
 		Position = UDim2.fromOffset(18 * Raids.CHANCES + 8, 0),
 		Size = UDim2.fromOffset(160, 20),
-		TextStrokeTransparency = 0.6,
 		Font = Ui.bodyFont,
 	})
 	local note = Ui.text(holder, "", 18, C.text, {
@@ -52,7 +51,6 @@ function RaidHud.start()
 		Size = UDim2.fromOffset(600, 44),
 		TextXAlignment = Enum.TextXAlignment.Center,
 		TextYAlignment = Enum.TextYAlignment.Top,
-		TextStrokeTransparency = 0.45,
 		TextWrapped = true,
 		Font = Ui.bodyFont,
 	})

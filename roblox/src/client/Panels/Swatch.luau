@@ -15,6 +15,9 @@ local Ui = require(script.Parent.Parent.Ui)
 local Swatch = {}
 
 local C = Ui.colors
+
+-- A shop's tile: four to a row of a panel. Its button goes under it.
+Swatch.SHOP = Vector2.new(194, 188)
 local spinning: { [Model]: { model: Model, camera: Camera, at: number } } = {}
 local stepping = false
 
@@ -203,9 +206,8 @@ function Swatch.tile(parent: Instance, c: Cosmetics.Cosmetic, opts: { [string]: 
 	tile.Size = UDim2.fromOffset(opts.width or 140, opts.height or 168)
 	tile.LayoutOrder = opts.order or 0
 	tile.Parent = parent
-	Ui.corner(tile, 6)
 	local rarity = Cosmetics.RARITY_COLOR[c.rarity] or C.muted
-	Ui.stroke(tile, if opts.selected then C.gold else rarity, if opts.selected then 2.5 else 1)
+	Ui.inset(tile, if opts.selected then C.gold else rarity, opts.selected)
 	local pic = Ui.frame(tile, {
 		Position = UDim2.fromOffset(10, 8),
 		Size = UDim2.new(1, -20, 0, 86),
@@ -216,13 +218,13 @@ function Swatch.tile(parent: Instance, c: Cosmetics.Cosmetic, opts: { [string]: 
 	Swatch.draw(pic, c, opts.locked)
 	Ui.text(tile, c.name, 15, rarity, {
 		Position = UDim2.fromOffset(8, 98),
-		Size = UDim2.new(1, -16, 0, 18),
+		Size = UDim2.new(1, -16, 0, 20),
 		TextXAlignment = Enum.TextXAlignment.Center,
 		TextTruncate = Enum.TextTruncate.AtEnd,
 	})
 	Ui.text(tile, opts.sub or Cosmetics.kindText(c), 13, C.muted, {
-		Position = UDim2.fromOffset(6, 118),
-		Size = UDim2.new(1, -12, 0, 44),
+		Position = UDim2.fromOffset(7, 119),
+		Size = UDim2.new(1, -14, 1, -125),
 		TextXAlignment = Enum.TextXAlignment.Center,
 		TextYAlignment = Enum.TextYAlignment.Top,
 		TextWrapped = true,

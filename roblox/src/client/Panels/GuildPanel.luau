@@ -68,15 +68,14 @@ local function field(parent: Instance, key: string, hint: string, width: UDim, m
 	box.PlaceholderColor3 = C.muted
 	box.ClearTextOnFocus = false
 	box.Font = Ui.bodyFont
-	box.TextSize = 17
 	box.TextColor3 = C.text
 	box.TextXAlignment = Enum.TextXAlignment.Left
 	box.TextTruncate = Enum.TextTruncate.AtEnd
 	box.BackgroundColor3 = C.shadow
 	box.Size = UDim2.new(width.Scale, width.Offset, 0, 34)
+	Ui.sizeText(box, 17)
 	box.Parent = parent
-	Ui.corner(box, 6)
-	Ui.stroke(box, C.ring, 1)
+	Ui.inset(box)
 	local pad = Instance.new("UIPadding")
 	pad.PaddingLeft = UDim.new(0, 8)
 	pad.PaddingRight = UDim.new(0, 8)
@@ -494,8 +493,7 @@ local function joinCard(body: ScrollingFrame, g)
 			GuildState.send("mode", { join = id })
 		end, { Size = UDim2.fromOffset(180, 34), LayoutOrder = i })
 		if g.join == id then
-			b.BackgroundColor3 = COPPER
-			b.TextColor3 = C.shadow
+			Ui.choose(b, COPPER)
 		end
 	end
 	Panel.para(card, "Open guilds and those that take requests are listed under Find for everyone in Emberkeep.")
@@ -531,8 +529,7 @@ local function nightEditor(body: ScrollingFrame, g)
 			Panel.refresh()
 		end, { Size = UDim2.fromOffset(98, 34), TextSize = 15, LayoutOrder = day })
 		if day == night.day then
-			b.BackgroundColor3 = Raids.COLOR
-			b.TextColor3 = C.shadow
+			Ui.choose(b, Raids.COLOR)
 		end
 	end
 	local at = nightAt(now)
@@ -578,8 +575,7 @@ local function bannerCard(body: ScrollingFrame, g)
 			b.AutoButtonColor = open
 			b.BackgroundColor3 = if option.hex then Color3.fromHex(option.hex) else C.shadow
 			b.Parent = row
-			Ui.corner(b, 6)
-			Ui.stroke(b, if trying[key] == option.id then C.gold else C.ring, if trying[key] == option.id then 3 else 1)
+			Ui.inset(b, if trying[key] == option.id then C.gold else nil, trying[key] == option.id)
 			if option.pieces then
 				GuildKit.draw(b, { shape = option.id, cloth = "night", metal = trying.metal })
 			end
@@ -588,7 +584,6 @@ local function bannerCard(body: ScrollingFrame, g)
 				Ui.text(b, `Lv {option.level}`, 13, C.text, {
 					Size = UDim2.fromScale(1, 1),
 					TextXAlignment = Enum.TextXAlignment.Center,
-					TextStrokeTransparency = 0.2,
 					ZIndex = 10,
 				})
 			end
@@ -660,7 +655,7 @@ local function buildValor(body: ScrollingFrame)
 		`Raids pay Marks for each wing, once a week, and a guild's weekly contract pays {Guilds.CONTRACT_MARKS} to everyone who helped. This shelf never changes, so you can save for what you want. All of it is for looks.`,
 		C.text
 	)
-	local grid = Swatch.grid(card, Panel.nextOrder(card), 170, 214)
+	local grid = Swatch.grid(card, Panel.nextOrder(card), Swatch.SHOP.X, Swatch.SHOP.Y + 42)
 	local owned = ShopPanel.owned()
 	for i, c in Cosmetics.valor() do
 		ShopPanel.offerCard(grid, { id = c.id, price = c.marks }, "valor", i, owned)

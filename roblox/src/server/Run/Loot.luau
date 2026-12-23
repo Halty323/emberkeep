@@ -363,7 +363,8 @@ function Loot.shop(run, room)
 		text.Font = Enum.Font.FredokaOne
 		text.TextScaled = true
 		text.TextColor3 = color
-		text.TextStrokeTransparency = 0.4
+		text.TextStrokeColor3 = Color3.fromHex("0c0f0d")
+		text.TextStrokeTransparency = 0
 		text.Text = `{name}\n{price} coins`
 		text.Parent = billboard
 		billboard.Parent = stand

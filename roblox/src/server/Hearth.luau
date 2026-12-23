@@ -127,6 +127,8 @@ local function line(gui: SurfaceGui, text: string, font: Enum.Font, color: Color
 	label.Font = font
 	label.TextScaled = true
 	label.TextColor3 = color
+	label.TextStrokeColor3 = Color3.fromHex("0c0f0d")
+	label.TextStrokeTransparency = 0
 	label.Text = text
 	label.Parent = gui
 	return label
@@ -721,6 +723,8 @@ local function south(model: Model)
 	title.Font = Enum.Font.Fantasy
 	title.TextScaled = true
 	title.TextColor3 = Color3.fromHex("ffd27a")
+	title.TextStrokeColor3 = Color3.fromHex("0c0f0d")
+	title.TextStrokeTransparency = 0
 	title.Text = "EMBERKEEP"
 	title.Parent = gui
 	gui.Parent = plate

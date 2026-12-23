@@ -75,8 +75,8 @@ function ShopPanel.offerCard(grid: Frame, offer, where: string, order: number, m
 	local held, name = purse(where)
 	local price = `{offer.price} {name}` .. (if offer.deal then ` (was {c.price})` else "")
 	Swatch.tile(slab, c, {
-		width = 170,
-		height = 168,
+		width = Swatch.SHOP.X,
+		height = Swatch.SHOP.Y,
 		sub = `{Cosmetics.kindText(c)}\n{c.line}`,
 	})
 	local inRun = player:GetAttribute("InRun") == true
@@ -88,8 +88,8 @@ function ShopPanel.offerCard(grid: Frame, offer, where: string, order: number, m
 	local b = Panel.button(slab, label, function()
 		SatchelPanel.ask("buy", { where = where, id = c.id })
 	end, {
-		Position = UDim2.fromOffset(0, 174),
-		Size = UDim2.fromOffset(170, 34),
+		Position = UDim2.fromOffset(0, Swatch.SHOP.Y + 6),
+		Size = UDim2.fromOffset(Swatch.SHOP.X, 36),
 		TextSize = 15,
 	}, not have and not inRun and afford and not locked)
 	if not have and not afford and not locked then
@@ -103,7 +103,7 @@ local function buildShop(body: ScrollingFrame)
 	Panel.para(body, `You have <b>{embers()}</b> Embers. New stock in {Daily.countdown(Daily.untilTomorrow(now))}.`, C.text)
 	local card = Panel.card(body, C.warm)
 	Panel.heading(card, "Today in the Ember shop").TextColor3 = C.warm
-	local grid = Swatch.grid(card, Panel.nextOrder(card), 170, 214)
+	local grid = Swatch.grid(card, Panel.nextOrder(card), Swatch.SHOP.X, Swatch.SHOP.Y + 42)
 	local mine = ShopPanel.owned()
 	for i, offer in s.shop or Wardrobe.shopFor(now // 86400) do
 		ShopPanel.offerCard(grid, offer, "shop", i, mine)
@@ -135,7 +135,7 @@ local function buildPedlar(body: ScrollingFrame)
 		`Leaving in {Daily.countdown(math.max(0, s.pedlarLeft or clock.pedlarLeft))}. You have <b>{embers()}</b> Embers.`,
 		C.text
 	)
-	local grid = Swatch.grid(card, Panel.nextOrder(card), 170, 214)
+	local grid = Swatch.grid(card, Panel.nextOrder(card), Swatch.SHOP.X, Swatch.SHOP.Y + 42)
 	local mine = ShopPanel.owned()
 	for i, offer in s.pedlar do
 		ShopPanel.offerCard(grid, offer, "pedlar", i, mine)
@@ -236,11 +236,11 @@ local function glimmerCard(grid: Frame, offer, order: number, mine: { [string]: 
 		return
 	end
 	local slab = Ui.frame(grid, { BackgroundTransparency = 1, LayoutOrder = order })
-	Swatch.tile(slab, c, { width = 170, height = 168, sub = `{Cosmetics.kindText(c)}\n{c.line}` })
+	Swatch.tile(slab, c, { width = Swatch.SHOP.X, height = Swatch.SHOP.Y, sub = `{Cosmetics.kindText(c)}\n{c.line}` })
 	local gifts = ShopPanel.mayGift()
 	local place = {
-		Position = UDim2.fromOffset(0, 174),
-		Size = UDim2.fromOffset(if gifts then 116 else 170, 34),
+		Position = UDim2.fromOffset(0, Swatch.SHOP.Y + 6),
+		Size = UDim2.fromOffset(if gifts then Swatch.SHOP.X - 62 else Swatch.SHOP.X, 36),
 		TextSize = 15,
 	}
 	if mine[c.id] then
@@ -255,7 +255,7 @@ local function glimmerCard(grid: Frame, offer, order: number, mine: { [string]: 
 	if gifts then
 		Panel.button(slab, "Gift", function()
 			ShopPanel.give("item", c.id, c.name, offer.price)
-		end, { Position = UDim2.fromOffset(120, 174), Size = UDim2.fromOffset(50, 34), TextSize = 15 })
+		end, { Position = UDim2.fromOffset(Swatch.SHOP.X - 58, Swatch.SHOP.Y + 6), Size = UDim2.fromOffset(58, 36), TextSize = 15 })
 	end
 end
 
@@ -275,7 +275,7 @@ local function buildGlimmers(body: ScrollingFrame)
 	)
 	local card = Panel.card(body, GLIMMER)
 	Panel.heading(card, "Today in the Glimmer shop").TextColor3 = GLIMMER
-	local grid = Swatch.grid(card, Panel.nextOrder(card), 170, 214)
+	local grid = Swatch.grid(card, Panel.nextOrder(card), Swatch.SHOP.X, Swatch.SHOP.Y + 42)
 	for i, offer in s.glimmerShop or Wardrobe.glimmerFor(today) do
 		glimmerCard(grid, offer, i, mine)
 	end
@@ -292,12 +292,12 @@ local function buildGlimmers(body: ScrollingFrame)
 		)}.`,
 		C.text
 	)
-	local pieces = Swatch.grid(set, Panel.nextOrder(set), 170, 168)
+	local pieces = Swatch.grid(set, Panel.nextOrder(set), Swatch.SHOP.X, Swatch.SHOP.Y)
 	for i, id in bundle.items do
 		local c = Cosmetics.byId[id]
 		Swatch.tile(pieces, c, {
-			width = 170,
-			height = 168,
+			width = Swatch.SHOP.X,
+			height = Swatch.SHOP.Y,
 			order = i,
 			sub = if mine[id] then "Yours already" else `{Cosmetics.kindText(c)}\n{c.line}`,
 		})
@@ -421,10 +421,10 @@ local function founderCard(body: ScrollingFrame, s)
 		`For the first months only, until {(string.gsub(os.date("!%d %B %Y", Config.FOUNDER_ENDS), "^0", ""))}. These looks will not be sold again. Bought once.`,
 		C.text
 	)
-	local grid = Swatch.grid(card, Panel.nextOrder(card), 170, 168)
+	local grid = Swatch.grid(card, Panel.nextOrder(card), Swatch.SHOP.X, Swatch.SHOP.Y)
 	for i, id in def.gives.cosmetics do
 		local c = Cosmetics.byId[id]
-		Swatch.tile(grid, c, { width = 170, height = 168, order = i, sub = `{Cosmetics.kindText(c)}\n{c.line}` })
+		Swatch.tile(grid, c, { width = Swatch.SHOP.X, height = Swatch.SHOP.Y, order = i, sub = `{Cosmetics.kindText(c)}\n{c.line}` })
 	end
 	bullet(card, `And {def.gives.glimmers} Glimmers`)
 	local price = Purchases.price("founder")

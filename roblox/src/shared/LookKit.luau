@@ -536,7 +536,7 @@ function LookKit.nameplate(
 ): BillboardGui
 	local gui = Instance.new("BillboardGui")
 	gui.Name = "CosNameplate"
-	gui.Size = UDim2.fromOffset(200, 50)
+	gui.Size = UDim2.fromOffset(230, 56)
 	gui.StudsOffset = Vector3.new(0, 2.7, 0)
 	gui.MaxDistance = 70
 	gui.LightInfluence = 0
@@ -547,7 +547,7 @@ function LookKit.nameplate(
 	plate.Name = "Plate"
 	plate.AnchorPoint = Vector2.new(0.5, 0)
 	plate.Position = UDim2.fromScale(0.5, 0)
-	plate.Size = UDim2.fromOffset(0, 26)
+	plate.Size = UDim2.fromOffset(0, 30)
 	plate.AutomaticSize = Enum.AutomaticSize.X
 	plate.BackgroundColor3 = Color3.fromHex("1c1712")
 	plate.BackgroundTransparency = if look then 0.25 else 1
@@ -569,12 +569,13 @@ function LookKit.nameplate(
 	local label = Instance.new("TextLabel")
 	label.Name = "Name"
 	label.BackgroundTransparency = 1
-	label.Size = UDim2.fromOffset(0, 26)
+	label.Size = UDim2.fromOffset(0, 30)
 	label.AutomaticSize = Enum.AutomaticSize.X
 	label.Font = Enum.Font.FredokaOne
-	label.TextSize = 18
+	label.TextSize = 22
 	label.TextColor3 = text
-	label.TextStrokeTransparency = 0.5
+	label.TextStrokeColor3 = Color3.fromHex("0c0f0d")
+	label.TextStrokeTransparency = 0
 	label.Text = (if keeper then "◆ " else "") .. (if tag and tag ~= "" then `[{tag}] {name}` else name)
 	label.Parent = plate
 	if look and look.glow then
@@ -587,12 +588,13 @@ function LookKit.nameplate(
 	sub.Name = "Title"
 	sub.BackgroundTransparency = 1
 	sub.AnchorPoint = Vector2.new(0.5, 0)
-	sub.Position = UDim2.new(0.5, 0, 0, 28)
-	sub.Size = UDim2.new(1, 0, 0, 18)
+	sub.Position = UDim2.new(0.5, 0, 0, 33)
+	sub.Size = UDim2.new(1, 0, 0, 22)
 	sub.Font = Enum.Font.GothamMedium
-	sub.TextSize = 14
+	sub.TextSize = 18
 	sub.TextColor3 = titleColor or Color3.fromHex("d9c9a0")
-	sub.TextStrokeTransparency = 0.5
+	sub.TextStrokeColor3 = Color3.fromHex("0c0f0d")
+	sub.TextStrokeTransparency = 0
 	sub.Text = title
 	sub.Parent = gui
 	return gui

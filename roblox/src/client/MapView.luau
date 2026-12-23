@@ -166,6 +166,7 @@ local function update()
 	if not floor or player:GetAttribute("InRun") ~= true then
 		mini.Visible = false
 		full.Visible = false
+		Ui.blurWorld("map", false)
 		return
 	end
 	mini.Visible = not full.Visible
@@ -255,6 +256,7 @@ function MapView.toggle()
 		return
 	end
 	full.Visible = not full.Visible
+	Ui.blurWorld("map", full.Visible)
 	if full.Visible then
 		MapView.drawFull()
 	end
@@ -278,8 +280,9 @@ local function build()
 		ClipsDescendants = true,
 		Visible = false,
 	})
-	Ui.corner(mini, 8)
-	Ui.stroke(mini, Ui.colors.panelEdge, 1.5)
+	mini.Name = "MiniMap"
+	Ui.slab(mini)
+	Ui.pins(mini)
 	Ui.fit(mini)
 	miniContent = Ui.frame(mini, { BackgroundTransparency = 1, Size = UDim2.fromOffset(1, 1) })
 	Ui.diamond(mini, Vector2.new(84, 84), 6, Ui.colors.gold, {
@@ -289,7 +292,7 @@ local function build()
 	})
 	Ui.text(mini, if UserInputService.TouchEnabled then "TAP" else "M", 12, Ui.colors.muted, {
 		AnchorPoint = Vector2.new(1, 1),
-		Position = UDim2.new(1, -6, 1, -2),
+		Position = UDim2.new(1, -23, 1, -7),
 		Size = UDim2.fromOffset(30, 16),
 		TextXAlignment = Enum.TextXAlignment.Right,
 		ZIndex = 4,
@@ -313,6 +316,7 @@ local function build()
 		Visible = false,
 	})
 	Ui.slab(full)
+	Ui.pins(full)
 	Ui.fit(full)
 	Ui.text(full, "The way home", 26, Ui.colors.gold, {
 		Position = UDim2.fromOffset(20, 14),
@@ -339,7 +343,7 @@ local function build()
 		Size = UDim2.new(1, -32, 0, 34),
 		Font = Ui.bodyFont,
 	})
-	local close = Ui.button(full, "Close", Ui.colors.ring, {
+	local close = Ui.button(full, "Close", Ui.colors.button, {
 		AnchorPoint = Vector2.new(1, 0),
 		Position = UDim2.new(1, -14, 0, 14),
 		Size = UDim2.fromOffset(96, 34),
@@ -402,6 +406,7 @@ function MapView.start()
 		if not inRun then
 			floor = nil
 			full.Visible = false
+			Ui.blurWorld("map", false)
 		end
 		update()
 	end)
