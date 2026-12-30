@@ -18,6 +18,7 @@ local Net = require(Shared.Net)
 local Reactions = require(Shared.Reactions)
 local Stats = require(Shared.Stats)
 
+local Above = require(script.Parent.Above)
 local Party = require(script.Parent.Party)
 local WorldBuilder = require(script.Parent.WorldBuilder)
 
@@ -561,7 +562,7 @@ function Spells.lightning(run, climber, origin: Vector3, dir: Vector3, damage: n
 	local reach = 13 * S * stats.range
 	local best, bestScore = nil, math.huge
 	for _, foe in run.foes do
-		if foe.alive and foe.targetable and not foe.inert then
+		if foe.alive and foe.targetable and (not foe.inert or foe.mark) then
 			local to = run.Foes.center(foe) - origin
 			local d = to.Magnitude
 			if d < reach and d > 0.1 then
@@ -712,6 +713,7 @@ function Spells.ray(run, climber, origin: Vector3, dir: Vector3, damage: number,
 			end
 		end
 		Spells.touchWorld(run, climber, p, stop)
+		Spells.rayThroughGlass(run, climber, p, stop, damage, climber.elements, color)
 		table.insert(segments, { p, stop })
 		reach -= (stop - p).Magnitude
 		if ended or not wall or bounces <= 0 then
@@ -745,10 +747,12 @@ function Spells.touchWorld(run, climber, a: Vector3, b: Vector3)
 		return
 	end
 	for _, lantern in room.lanterns do
-		if not lantern.burning then
-			local at = lantern.position + Vector3.new(0, 8.2, 0)
-			-- Its whole post counts: a book that casts level lights it too.
-			if touch(a, b, at, 2.6, lantern.position.Y, at.Y + 1) then
+		local at = lantern.position + Vector3.new(0, 8.2, 0)
+		-- Its whole post counts: a book that casts level lights it too.
+		if (not lantern.burning or lantern.glow) and touch(a, b, at, 2.6, lantern.position.Y, at.Y + 1) then
+			if lantern.burning then
+				Above.feed(run, lantern)
+			else
 				run.Director.relight(run, room, lantern, climber)
 			end
 		end
@@ -863,7 +867,7 @@ end
 
 -- Two elements meeting on a foe (scripts/enemy.gd react()). `blow` is the
 -- strike that set it off, with a floor-scaled minimum.
-function Spells.react(run, foe, reaction, climber, holder, arriving: string?, strikeDamage: number?)
+function Spells.react(run, foe, reaction, climber, holder, arriving: string?, strikeDamage: number?, again: boolean?)
 	local now = os.clock()
 	local Foes = run.Foes
 	foe.reactionWait = now + (if foe.boss then Config.BOSS_REACTION_COOLDOWN else Config.REACTION_COOLDOWN)
@@ -959,6 +963,17 @@ function Spells.react(run, foe, reaction, climber, holder, arriving: string?, st
 	end
 	if (climber.stats.northern or 0) > 0 and (id == "surge" or id == "overload") then
 		Spells.freeze(run, foe, 1.2)
+	end
+	-- Alchemist's Spoon: every third happens twice.
+	if (climber.stats.alchemists_spoon or 0) > 0 and not again then
+		climber.stirred = (climber.stirred or 0) + 1
+		if climber.stirred % 3 == 0 then
+			task.delay(0.3, function()
+				if run.alive and run.phase == "play" and climber.player.Parent then
+					Spells.react(run, foe, reaction, climber, holder, arriving, strikeDamage, true)
+				end
+			end)
+		end
 	end
 end
 
@@ -1164,11 +1179,18 @@ function Spells.hostile(run, origin: Vector3, dir: Vector3, speed: number?)
 		Color3.fromHex("f29d8c")
 	)
 	shot.from = run.actor
+	if run.Tricks.blotted(run, run.actor) then
+		shot.alive = false -- it never left
+		return shot
+	end
 	broadcastShots("h", { shot }, nil)
 	return shot
 end
 
 function Spells.hostileFan(run, origin: Vector3, dir: Vector3, count: number, spread: number, speed: number?)
+	if run.Tricks.blotted(run, run.actor) then
+		return
+	end
 	local shots = {}
 	for i = 0, count - 1 do
 		local angle = (if count > 1 then i / (count - 1) - 0.5 else 0) * spread
@@ -1324,6 +1346,60 @@ end
 
 Spells.splitOnGlass = splitOnGlass
 
+-- Glass on the floor or a pane that stands, on a spell's way: once for each
+-- spell.
+function Spells.meetsGlass(run, shot, from: Vector3, to: Vector3)
+	if shot.glassed then
+		return
+	end
+	local at, pane = Above.through(run, from, to)
+	if pane then
+		Above.wear(run, pane)
+	elseif run.residue and run.residue:crossesGlass(from, to) then
+		at = to
+	end
+	if at then
+		shot.glassed = true
+		splitOnGlass(run, shot, at)
+	end
+end
+
+-- A handful of splinters flying one way.
+function Spells.splinters(run, climber, at: Vector3, dir: Vector3, count: number, spread: number, damage: number, elements, color: Color3?)
+	local stats = shardStats(climber, nil, 0)
+	local list = {}
+	for i = 0, count - 1 do
+		local d = yaw(dir, (if count > 1 then i / (count - 1) - 0.5 else 0) * spread)
+		local shot = newShot(
+			run,
+			climber,
+			true,
+			at,
+			d,
+			14 * S,
+			0.7,
+			FRIENDLY_RADIUS * 0.8,
+			damage,
+			stats,
+			elements or {},
+			color or Color3.fromHex("ffe4d2")
+		)
+		shot.child = true
+		shot.glassed = true
+		table.insert(list, shot)
+	end
+	broadcastShots("p", list, { f = "shard" })
+end
+
+-- A ray does not split as it flies: two splinters leave it at the pane.
+function Spells.rayThroughGlass(run, climber, a: Vector3, b: Vector3, damage: number, elements, color: Color3)
+	local at, pane = Above.through(run, a, b)
+	if at then
+		Above.wear(run, pane)
+		Spells.splinters(run, climber, at, (b - a).Unit, 2, 0.7, damage * 0.6, elements, color)
+	end
+end
+
 local function stepFriendly(run, shot, dt: number)
 	-- Returning spells turn home halfway through their flight.
 	if shot.returning and shot.age > shot.life * 0.48 then
@@ -1403,9 +1479,8 @@ local function stepFriendly(run, shot, dt: number)
 			return
 		end
 	end
-	if run.residue and not shot.glassed and not shot.child and run.residue:crossesGlass(from, stop) then
-		shot.glassed = true
-		splitOnGlass(run, shot, stop)
+	if not shot.child then
+		Spells.meetsGlass(run, shot, from, stop)
 	end
 	if hitsLantern(run, shot, from, stop) then
 		endShot(run, shot)
@@ -1500,6 +1575,23 @@ local function stepHostile(run, shot, dt: number)
 	end
 	local wall = Spells.wallHit(run, from, to, true)
 	local stop = if wall then wall.Position else to
+	if run.panes and not shot.glassed then
+		-- A pane parts an ember in two, and both go wide.
+		local at, pane = Above.through(run, from, stop)
+		if at then
+			Above.wear(run, pane)
+			endShot(run, shot)
+			local actor = run.actor
+			run.actor = shot.from
+			for _, turn in { -0.45, 0.45 } do
+				local part = Spells.hostile(run, at, yaw(shot.dir, turn), shot.speed / (run.heatShots or 1))
+				part.glassed = true
+				part.source = shot.source
+			end
+			run.actor = actor
+			return
+		end
+	end
 	for _, climber in run.climbersList do
 		if not climber.downed then
 			local root = Party.root(climber)
@@ -1527,6 +1619,10 @@ local function stepHostile(run, shot, dt: number)
 					end
 				end
 				if touch(from, stop, p, 1.6 + shot.radius, p.Y - 3, p.Y + 2.5) then
+					if now >= climber.graceUntil and now >= climber.dashUntil and run.Tricks.juggles(run, climber, p) then
+						endShot(run, shot)
+						return
+					end
 					local actor = run.actor
 					run.actor, run.touching = shot.from, shot
 					run.Director.hurtClimber(run, climber, 1, shot.source or "an ember")
@@ -1557,14 +1653,18 @@ local function stepHostile(run, shot, dt: number)
 end
 
 function Spells.step(run, dt: number)
+	local now = os.clock()
 	for _, shot in run.shots do
 		if shot.alive then
 			if shot.friendly then
+				-- A spell held in the air goes nowhere and gets no older, but
+				-- whoever walks into it is struck.
+				local held = shot.heldUntil ~= nil and now < shot.heldUntil
 				if shot.owner and shot.owner.player.Parent then
 					if shot.woven then
-						Spells.weaving.step(run, shot, dt)
+						Spells.weaving.step(run, shot, if held then 0 else dt)
 					else
-						stepFriendly(run, shot, dt)
+						stepFriendly(run, shot, if held then 0 else dt)
 					end
 				else
 					endShot(run, shot)

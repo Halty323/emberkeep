@@ -213,6 +213,7 @@ function Powers.afterHit(run, climber, foe, damage: number, stats, at: Vector3, 
 	TreePowers.afterHit(run, climber, foe, damage, crit, stats.shard ~= nil)
 	RelicPowers.afterHit(run, climber, foe, damage, crit)
 	Greats.afterHit(climber, foe)
+	Tricks.afterHit(run, climber, foe)
 	local Spells = run.Spells
 	local Foes = run.Foes
 	local now = os.clock()

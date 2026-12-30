@@ -10,6 +10,9 @@
 --   blind    no lamps. Each climber carries a light of their own, and a
 --            lantern lit in there does not burn for long
 --
+-- and the upper floors' four, which are in Above.luau: ink, panes, stopped
+-- and dying.
+--
 -- Run/Hazards calls in as a floor is built and on every step.
 
 local TweenService = game:GetService("TweenService")
@@ -18,6 +21,7 @@ local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Config = require(Shared.Config)
 local Rng = require(Shared.Rng)
 
+local Above = require(script.Parent.Above)
 local Decor = require(script.Parent.Decor)
 local Party = require(script.Parent.Party)
 local WorldBuilder = require(script.Parent.WorldBuilder)
@@ -562,6 +566,7 @@ function Versions.layRoom(run, room, rng)
 	if hazard(run) == "jars" and (room.plan.type == "combat" or room.plan.type == "boss") then
 		layShelves(run, room, rng)
 	end
+	Above.layRoom(run, room, rng)
 end
 
 -- The floor is left, or the climb over.
@@ -577,6 +582,8 @@ function Versions.newFloor(run)
 	run.tide = nil
 	run.fronts = nil
 	run.wildfire = nil
+	run.laid = nil
+	Above.newFloor(run)
 	if hazard(run) ~= "blind" then
 		dropLights(run)
 	end
@@ -586,7 +593,7 @@ local STEPS = { tide = stepTide, cinders = stepFire, blind = stepBlind }
 
 function Versions.step(run, dt: number)
 	stepSparks(run, dt)
-	local step = STEPS[hazard(run)]
+	local step = STEPS[hazard(run)] or Above.STEPS[hazard(run)]
 	if step then
 		step(run, dt)
 	end

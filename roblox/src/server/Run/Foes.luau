@@ -294,6 +294,7 @@ function Foes.spawn(run, kind: string, room, position: Vector3, opts)
 		contact = def.contact,
 		boss = def.boss == true,
 		inert = def.inert == true,
+		mark = def.mark == true,
 		age = 0,
 		pace = 0, -- how fast it has been going, of its own speed
 		placedAge = 0,
@@ -1067,6 +1068,9 @@ local function around(run, foe, next: Vector3): Vector3?
 		if charging and block.prop then
 			run.Loot.breakProp(run, block.prop, nil)
 			continue
+		elseif charging and block.smash then
+			block.smash() -- a pane of glass
+			continue
 		end
 		local moved
 		x, z, moved = outOf(block.rect, x, z, r)
@@ -1772,7 +1776,7 @@ function Foes.register(map)
 	end
 end
 
-for _, name in { "Classic", "Theme", "Bosses", "Raid", "Yard", "Champions", "Woken", "Others" } do
+for _, name in { "Classic", "Theme", "Bosses", "Raid", "Yard", "Champions", "Woken", "Others", "Upper" } do
 	Foes.register(require(script.Parent.Kinds[name])(Foes, Spells, Party, WorldBuilder))
 end
 

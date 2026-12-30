@@ -10,6 +10,7 @@ local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Config = require(Shared.Config)
 local Rng = require(Shared.Rng)
 
+local Above = require(script.Parent.Above)
 local Versions = require(script.Parent.Versions)
 local WorldBuilder = require(script.Parent.WorldBuilder)
 
@@ -25,6 +26,7 @@ local PATCHES = {
 	wax = { "wax", 2, 3, 1.2, 2.0 },
 	frost = { "ice", 2, 3, 1.2, 2.0 },
 	overgrown = { "moss", 2, 3, 1.0, 1.8 },
+	ink = { "ink", 1, 2, 1.0, 1.7 },
 	cinders = { "moss", 2, 3, 1.0, 1.8 }, -- dead and dry
 }
 Hazards.PATCHES = PATCHES
@@ -179,7 +181,7 @@ function Hazards.layRoom(run, room)
 				end
 			end
 		end
-	elseif floor.hazard == "pendulums" and room.plan.type == "combat" then
+	elseif (floor.hazard == "pendulums" or floor.hazard == "stopped") and room.plan.type == "combat" then
 		for _, cell in room.plan.cells do
 			local at = spot(run.world, room, cell, rng, 3.2 * S)
 			if at then
@@ -305,7 +307,9 @@ function Hazards.step(run, dt: number)
 	if not run.vents then
 		return
 	end
-	run.hazardTime += dt
+	if not Above.still(run) then
+		run.hazardTime += dt -- pendulums hang where a stopped clock leaves them
+	end
 	Versions.step(run, dt)
 	for _, vent in run.vents do
 		stepVent(run, vent, dt)

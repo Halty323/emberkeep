@@ -559,6 +559,50 @@ function draw.blind(p)
 	p.gem(18, 14, 2, Color3.fromHex("fff0c6"))
 end
 
+-- And of the upper ones: a page with its order struck out, a bubble on a
+-- pipe, a clock with a bird in it and a fire burnt nearly down.
+function draw.inked(p)
+	p.bar(18, 18, 24, 30, PARCHMENT, -4, 2)
+	p.bar(16.4, 9.6, 14, 2.4, Color3.fromHex("6a5a80"), -4, 1)
+	p.bar(18, 18, 18, 6, Color3.fromHex("2a1f3a"), -4, 1)
+	p.bar(18, 18, 25, 2.6, BLOOD, -14, 1)
+	p.disc(27, 28.6, 6, Color3.fromHex("4a3a68"))
+	p.disc(20.6, 31, 2.6, Color3.fromHex("4a3a68"))
+end
+
+function draw.glassworks(p)
+	local glass = Color3.fromHex("ffd8c4")
+	p.bar(9.6, 27, 3, 20, STEEL, 45, 1)
+	p.disc(21, 14, 11.4, Color3.fromHex("c98a78"))
+	p.disc(21, 14, 9.4, Color3.fromHex("6a4640"))
+	p.disc(17.4, 10.6, 2.8, glass)
+	p.disc(24.4, 18.6, 1.6, glass)
+	p.gem(13.4, 22.6, 4.4, EMBER)
+end
+
+function draw.stopped(p)
+	p.gem(18, 9.4, 11, LEATHER)
+	p.bar(18, 20, 22, 19, LEATHER, 0, 2)
+	p.disc(18, 19.6, 7.6, PARCHMENT)
+	p.bar(18, 16.6, 1.8, 7, DARK, 0, 1)
+	p.bar(16.4, 17.4, 1.8, 5, DARK, -40, 1)
+	p.bar(18, 6.6, 5, 4.4, Color3.fromHex("6fa6ae"), 0, 2)
+	p.gem(22, 7, 2.2, EMBER)
+	p.bar(18, 31, 1.6, 5, BRASS, 0, 1)
+	p.disc(18, 33.4, 2.6, BRASS)
+end
+
+function draw.dying(p)
+	p.disc(18, 18, 16, Color3.fromHex("1e1a24"))
+	p.disc(18, 22, 9.6, Color3.fromHex("4a2f28"))
+	p.bar(14, 28, 15, 4, LEATHER, 18, 1)
+	p.bar(22, 28, 15, 4, LEATHER, -18, 1)
+	p.gem(18, 21, 5.4, Color3.fromHex("ff8a4a"))
+	p.gem(18, 22, 2.6, Color3.fromHex("fff0c6"))
+	p.disc(12, 11, 1, EMBER)
+	p.disc(24.6, 8.6, 0.8, EMBER)
+end
+
 function draw.calling_lifelight(p)
 	local leaf = Color3.fromHex("a8e0b0")
 	p.disc(18, 18, 13, Color3.fromHex("3c5a44"))

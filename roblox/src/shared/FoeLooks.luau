@@ -1284,6 +1284,262 @@ looks.grave = {
 	end,
 }
 
+-- A walking page of type: loose sheets, a visor and a stamp for a hand.
+looks.misprint = {
+	gait = "glide",
+	strike = -16,
+	parts = function(r, h, add)
+		for i, lean in { -9, 5, -3 } do
+			add(
+				"Sheet",
+				BLOCK,
+				v(1.9 - i * 0.1, h * 0.34 / r, 0.1) * r,
+				if i == 2 then "d8cbb0" else BONE,
+				at(0, h * (0.3 - i * 0.2), -r * 1.02) * turn(-6, 0, lean),
+				CFrame.identity
+			)
+			add("Line", BLOCK, v(1.3, 0.14, 0.06) * r, "2a1f3a", at(0, h * (0.34 - i * 0.2), -r * 1.1) * turn(-6, 0, lean), CFrame.identity)
+		end
+		add("Visor", ROD, v(0.14, 2.5, 2.5) * r, "3f7a5c", at(0, h * 0.45, -r * 0.35) * turn(-10, 0, 0), UP, { clear = 0.15 })
+		add("Eyes", BLOCK, v(1.0, 0.18, 0.12) * r, "e9d8ff", at(0, h * 0.36, -r * 1.0), CFrame.identity, { glow = true })
+		add("Quill", WEDGE, v(0.16, 2.0, 0.6) * r, BONE, at(r * 0.75, h * 0.5 + r * 0.6, r * 0.2) * turn(18, 0, -16), CFrame.identity)
+		add(
+			"Tail",
+			WEDGE,
+			v(1.9, h * 0.6 / r, 1.1) * r,
+			"3a2e4a",
+			at(0, 0, r * 0.6),
+			at(0, -h * 0.18, r * 0.35),
+			{ move = "tail", amount = 0.35 }
+		)
+		for _, side in { -1, 1 } do
+			add(
+				"Arm",
+				BLOCK,
+				v(0.36, 1.9, 0.36) * r,
+				"4a3c60",
+				at(side * r * 1.1, h * 0.22, -r * 0.1),
+				at(0, -r * 0.8, 0),
+				{ move = "arms", side = side }
+			)
+		end
+		add(
+			"Stamp",
+			BLOCK,
+			v(0.95, 0.55, 0.95) * r,
+			"8a3a34",
+			at(r * 1.1, h * 0.22, -r * 0.1),
+			at(0, -r * 1.95, 0),
+			{ move = "arms", side = 1 }
+		)
+	end,
+}
+
+-- The Glassblower and her reflections: the same woman, but in the glass she
+-- has her pipe in the other hand.
+local function glassblower(hand: number, glass: boolean)
+	return function(r, h, add)
+		local clear = if glass then 0.35 else 0
+		add("Hair", BALL, v(1.5, 1.4, 1.5) * r, if glass then "f4dcd2" else "7a3f34", at(0, h * 0.5 + r * 0.3, r * 0.1), CFrame.identity, {
+			round = true,
+			clear = clear,
+		})
+		add("Bun", BALL, v(0.8, 0.8, 0.8) * r, if glass then "f4dcd2" else "8f4c3c", at(0, h * 0.5 + r * 1.05, r * 0.3), CFrame.identity, {
+			round = true,
+			clear = clear,
+		})
+		add("Goggles", ROD, v(0.24, 0.55, 0.55) * r, "ffd27a", at(-r * 0.34, h * 0.34, -r * 0.98), FORTH, { glow = true })
+		add("Goggles", ROD, v(0.24, 0.55, 0.55) * r, "ffd27a", at(r * 0.34, h * 0.34, -r * 0.98), FORTH, { glow = true })
+		add(
+			"Apron",
+			BLOCK,
+			v(1.6, h * 0.5 / r, 0.14) * r,
+			if glass then "e8d0c8" else "5a3a32",
+			at(0, -h * 0.16, -r * 1.02),
+			CFrame.identity,
+			{
+				clear = clear,
+			}
+		)
+		add(
+			"Skirt",
+			WEDGE,
+			v(2.2, h * 0.5 / r, 1.1) * r,
+			if glass then "f0d8d0" else "8f5648",
+			at(0, -h * 0.05, r * 0.55),
+			at(0, -h * 0.18, r * 0.35),
+			{ move = "tail", amount = 0.25, clear = clear }
+		)
+		for _, side in { -1, 1 } do
+			add(
+				"Arm",
+				BLOCK,
+				v(0.42, 1.8, 0.42) * r,
+				if glass then "f4dcd2" else "c98a78",
+				at(side * r * 1.12, h * 0.2, -r * 0.1),
+				at(0, -r * 0.75, 0),
+				{ move = "arms", side = side, amount = 0.8, clear = clear }
+			)
+		end
+		-- Facing the way she does, her right is +X.
+		add("Pipe", ROD, v(3.4, 0.2, 0.2) * r, "4a4a50", at(hand * r * 1.15, h * 0.12, -r * 1.2) * turn(14, 0, 0), FORTH, { metal = true })
+		add(
+			"Gather",
+			BALL,
+			v(0.95, 0.95, 0.95) * r,
+			"ffb070",
+			at(hand * r * 1.15, h * 0.12, -r * 1.2) * turn(14, 0, 0),
+			at(0, 0, -r * 1.9),
+			{
+				glow = true,
+				move = "beat",
+				amount = 0.6,
+			}
+		)
+	end
+end
+looks.glassblower = { gait = "waddle", strike = -14, parts = glassblower(1, false) }
+looks.reflection = { gait = "waddle", strike = -14, parts = glassblower(-1, true) }
+looks.bubble = {
+	gait = "hover",
+	strike = 0,
+	parts = function(r, _h, add)
+		add(
+			"Skin",
+			BALL,
+			v(2.5, 2.5, 2.5) * r,
+			"ffe4d2",
+			CFrame.identity,
+			CFrame.identity,
+			{ round = true, clear = 0.6, move = "beat", amount = 0.4 }
+		)
+		add("Shine", BALL, v(0.5, 0.5, 0.5) * r, "ffffff", at(-r * 0.6, r * 0.8, -r * 0.6), CFrame.identity, { round = true, glow = true })
+	end,
+}
+
+-- A painted wooden bird, too big for its clock, on the end of a spring.
+looks.cuckoo = {
+	gait = "hop",
+	strike = 20,
+	parts = function(r, h, add)
+		add("Head", BALL, v(1.35, 1.35, 1.35) * r, "6fa6ae", at(0, h * 0.5 + r * 0.45, -r * 0.45), CFrame.identity, { round = true })
+		add(
+			"Beak",
+			WEDGE,
+			v(0.55, 0.4, 1.1) * r,
+			"f0a840",
+			at(0, h * 0.5 + r * 0.5, -r * 1.2),
+			at(0, r * 0.12, -r * 0.35),
+			{ move = "jaw" }
+		)
+		add("Jaw", BLOCK, v(0.5, 0.18, 0.9) * r, "c9803f", at(0, h * 0.5 + r * 0.28, -r * 1.2), at(0, 0, -r * 0.3))
+		for _, side in { -1, 1 } do
+			add(
+				"Eye",
+				ROD,
+				v(0.16, 0.42, 0.42) * r,
+				"fff0c6",
+				at(side * r * 0.62, h * 0.5 + r * 0.6, -r * 0.7),
+				CFrame.identity,
+				{ glow = true }
+			)
+			add(
+				"Wing",
+				WEDGE,
+				v(0.24, 1.3, 2.1) * r,
+				"3f6f78",
+				at(side * r * 1.0, h * 0.15, 0),
+				at(side * r * 0.12, 0, r * 0.45),
+				{ move = "flap", side = side, amount = 0.6 }
+			)
+			add("Foot", BLOCK, v(0.45, 0.2, 0.8) * r, "f0a840", at(side * r * 0.45, -h * 0.5 + r * 0.1, -r * 0.3), CFrame.identity, {
+				move = "step",
+				side = side,
+				amount = 0.5,
+			})
+		end
+		add("Crest", WEDGE, v(0.22, 0.9, 0.8) * r, "e06a5a", at(0, h * 0.5 + r * 1.2, -r * 0.3) * turn(-20, 0, 0), CFrame.identity)
+		add("Tail", WEDGE, v(1.1, 0.24, 1.6) * r, "3f6f78", at(0, h * 0.05, r * 0.8) * turn(24, 180, 0), at(0, 0, -r * 0.7), {
+			move = "tail",
+			amount = 0.5,
+		})
+		add("Spring", ROD, v(1.2, 0.5, 0.5) * r, "c9b07a", at(0, -h * 0.1, r * 1.1), FORTH, { metal = true })
+	end,
+}
+looks.wall_clock = {
+	gait = "still",
+	strike = 5,
+	still = true,
+	parts = function(r, h, add)
+		add("RoofLeft", BLOCK, v(1.9, 0.3, 1.8) * r, "5a3f28", at(-r * 0.7, h * 0.5 + r * 0.45, 0) * turn(0, 0, 38), CFrame.identity)
+		add("RoofRight", BLOCK, v(1.9, 0.3, 1.8) * r, "5a3f28", at(r * 0.7, h * 0.5 + r * 0.45, 0) * turn(0, 0, -38), CFrame.identity)
+		add("Face", ROD, v(0.2, 1.5, 1.5) * r, "f2e6c4", at(0, h * 0.16, -r * 1.02), FORTH, { glow = true })
+		add("Hand", BLOCK, v(0.14, 1.1, 0.1) * r, "2a2018", at(0, h * 0.16, -r * 1.16), CFrame.identity, { move = "spin", rate = 0.4 })
+		add("Door", BLOCK, v(0.9, 0.9, 0.12) * r, "3f6f78", at(0, h * 0.42, -r * 1.02), CFrame.identity)
+		add("Bob", ROD, v(0.18, 0.7, 0.7) * r, "e2c06a", at(0, -h * 0.2, -r * 0.95), at(0, -h * 0.24, 0) * FORTH, {
+			move = "swing",
+			amount = 1.2,
+			metal = true,
+		})
+	end,
+}
+
+-- A Keeper's outline once more, but old, burnt at the hem and crowned with
+-- what is left of the first fire.
+looks.first_keeper = {
+	gait = "glide",
+	strike = -10,
+	parts = function(r, h, add)
+		add("Brim", ROD, v(0.18, 3.1, 3.1) * r, "3a2622", at(0, h * 0.44, 0) * turn(-8, 0, -5), UP)
+		add("Crown", WEDGE, v(1.2, 1.5, 1.4) * r, "4a302a", at(0, h * 0.44 + r * 0.8, r * 0.1), turn(0, 180, 0))
+		add(
+			"Ember",
+			BALL,
+			v(0.5, 0.5, 0.5) * r,
+			"ffb14a",
+			at(0, h * 0.44 + r * 0.2, -r * 0.95),
+			CFrame.identity,
+			{ glow = true, move = "beat" }
+		)
+		add("Beard", WEDGE, v(1.0, 1.5, 0.5) * r, "d8d0c4", at(0, h * 0.06, -r * 0.95) * turn(180, 0, 0), CFrame.identity)
+		add("Eyes", BLOCK, v(0.95, 0.16, 0.1) * r, "ffcf8a", at(0, h * 0.26, -r * 0.98), CFrame.identity, { glow = true })
+		add(
+			"Cloak",
+			WEDGE,
+			v(2.3, h * 0.95 / r, 1.5) * r,
+			"5a3a34",
+			at(0, h * 0.12, r * 0.6),
+			at(0, -h * 0.16, r * 0.35),
+			{ move = "tail", amount = 0.35 }
+		)
+		for i = -1, 1 do
+			add("Hem", WEDGE, v(0.5, 0.6, 0.2) * r, "ff8a3a", at(i * r * 0.7, -h * 0.48, r * 1.15), CFrame.identity, {
+				glow = true,
+				move = "flame",
+				side = if i == 0 then -1 else 1,
+			})
+		end
+		for _, side in { -1, 1 } do
+			add(
+				"Page",
+				BLOCK,
+				v(0.95, 0.12, 1.15) * r,
+				BONE,
+				at(side * r * 0.46, h * 0.0, -r * 1.45) * turn(18, 0, side * 16),
+				CFrame.identity,
+				{ glow = true }
+			)
+		end
+		add("Staff", ROD, v(h * 1.15 / r, 0.22, 0.22) * r, "6a4a34", at(r * 1.35, h * 0.06, -r * 0.3), UP, { move = "swing", amount = 0.2 })
+		add("Lamp", BALL, v(0.8, 0.8, 0.8) * r, "ffd27a", at(r * 1.35, h * 0.06, -r * 0.3), at(0, h * 0.62, 0), {
+			glow = true,
+			round = true,
+			move = "swing",
+			amount = 0.2,
+		})
+	end,
+}
+
 -- Reading a look ----------------------------------------------------------------------------
 
 -- The parts of a kind at a size, or none.

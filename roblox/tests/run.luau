@@ -317,7 +317,7 @@ end)
 
 test("Every foe a floor names exists, and has server behaviour", function()
 	local specs = ""
-	for _, name in { "Classic", "Theme", "Bosses", "Yard", "Raid", "Champions", "Woken", "Others" } do
+	for _, name in { "Classic", "Theme", "Bosses", "Yard", "Raid", "Champions", "Woken", "Others", "Upper" } do
 		specs ..= fs.readFile(`src/server/Run/Kinds/{name}.luau`)
 	end
 	for _, floor in Floors.byId do
@@ -562,7 +562,7 @@ test("Relics: unique ids, pools grow with level", function()
 	check(#Relics.poolFor(1) >= 12, "a new player has a real pool")
 	check(#Relics.poolFor(1) < #Relics.poolFor(10), "levels unlock more relics")
 	equal(Relics.journalCount(), 110, "every relic of the Godot game, and thirty new")
-	equal(#Relics.list, 154, "and the twenty gifts of what wakes, twelve that cut both ways and twelve great ones")
+	equal(#Relics.list, 158, "and the twenty-four gifts of what wakes, twelve that cut both ways and twelve great ones")
 	equal(#Relics.greats, 12, "twelve Great Relics")
 	local everyRoot = {}
 	for element in Relics.resonance do

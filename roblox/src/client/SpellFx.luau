@@ -807,6 +807,22 @@ function SpellFx.finisher(at: Vector3, look, big: boolean)
 	end
 end
 
+-- A clock has stopped: the colour goes out of things until it strikes.
+local stillGrade: ColorCorrectionEffect? = nil
+function SpellFx.still(seconds: number)
+	if not stillGrade then
+		local grade = Instance.new("ColorCorrectionEffect")
+		grade.Name = "EmberkeepStill"
+		grade.Parent = game:GetService("Lighting")
+		stillGrade = grade
+	end
+	local on = seconds > 0
+	TweenService:Create(stillGrade :: ColorCorrectionEffect, TweenInfo.new(if on then 0.2 else 0.35), {
+		Saturation = if on then -0.55 else 0,
+		TintColor = if on then Color3.fromHex("dfeaf4") else Color3.new(1, 1, 1),
+	}):Play()
+end
+
 function SpellFx.beat(at: Vector3, color: Color3)
 	if not beatGrade then
 		local grade = Instance.new("ColorCorrectionEffect")
@@ -965,6 +981,8 @@ function SpellFx.start()
 						end
 					end
 				end
+			elseif fx.t == "still" then
+				SpellFx.still(fx.d)
 			elseif fx.t == "dash" then
 				if fx.u == player.UserId and onDashBack then
 					onDashBack()

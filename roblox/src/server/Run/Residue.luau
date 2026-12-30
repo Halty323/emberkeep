@@ -657,7 +657,10 @@ function Residue:step(dt: number)
 				run.Director.hurtClimber(run, climber, 1, "flames underfoot")
 			end
 			local drag = self:slowAt(at)
-			if (climber.stats.leaky_boots or 0) > 0 and self:kindAt(at) == "water" then
+			local used = if (climber.stats.leaky_boots or 0) > 0 then "water" else ""
+			local own = if (climber.stats.ink_well or 0) > 0 then "ink" else ""
+			local kind = self:kindAt(at)
+			if kind ~= "" and (kind == used or kind == own) then
 				drag = 1 -- they are used to it
 			end
 			if math.abs(drag - (climber.footing or 1)) > 0.01 then

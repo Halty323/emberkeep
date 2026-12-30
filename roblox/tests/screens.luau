@@ -2088,7 +2088,11 @@ test("Every foe has an outline of its own, of at most six parts", function()
 		end
 		assert(Looks.byKind[kind], `{kind} has a look`)
 		local parts = Looks.parts(kind, 2, 4)
-		assert(#parts >= 1 and #parts <= (if def.boss then Looks.MOST_BOSS else Looks.MOST), `{kind}: {#parts} parts`)
+		-- A boss may have more, and so may her reflection: it has to pass for her.
+		assert(
+			#parts >= 1 and #parts <= (if def.boss or kind == "reflection" then Looks.MOST_BOSS else Looks.MOST),
+			`{kind}: {#parts} parts`
+		)
 		local shape = {}
 		for _, p in parts do
 			table.insert(shape, `{p.shape} {p.size} {p.at.Position}`)
@@ -2182,7 +2186,7 @@ test("A choice left on the table waits in the Hearth, behind the Climb stone", f
 	assert(Tabs.waiting(), "a flame on the stone")
 	Panels.open(2)
 	has(client, "Choose what wakes")
-	has(client, "Awake in your tower: 0 of 26")
+	has(client, "Awake in your tower: 0 of 30")
 	has(client, client.shared("Waking").LESSONS.cellar)
 	signalOf(named(client, "Wake_lamp_thief"), "Activated").fire()
 	local sent = lastAsk("Meta")
@@ -2190,7 +2194,7 @@ test("A choice left on the table waits in the Hearth, behind the Climb stone", f
 	client.receive("Meta", remembering(client, { woken = { "lamp_thief" }, fresh = { "lamp_thief" } }))
 	client.module("Panel").refresh()
 	assert(not Tabs.waiting())
-	has(client, "Awake in your tower: 1 of 26")
+	has(client, "Awake in your tower: 1 of 30")
 	has(client, "Next climb: Pocket Dark")
 end)
 

@@ -230,6 +230,46 @@ Waking.list = {
 		"a6acd8",
 		"crypt"
 	),
+	thing(
+		"inked",
+		"floor",
+		"The Inkbound Archive",
+		"Another archive: ink in the aisles, shelves to topple, and the Misprint.",
+		"relic",
+		"ink_well",
+		"b49ae0",
+		"archive"
+	),
+	thing(
+		"glassworks",
+		"floor",
+		"The Glassworks",
+		"Another kiln: hot glass that splits spells, and the Glassblower.",
+		"relic",
+		"glaziers_heel",
+		"ffc9a8",
+		"kiln"
+	),
+	thing(
+		"stopped",
+		"floor",
+		"The Stopped Belfry",
+		"Another belfry: spells hang until the bell strikes. The Cuckoo does not wait.",
+		"relic",
+		"alchemists_spoon",
+		"bfe0d8",
+		"belfry"
+	),
+	thing(
+		"dying",
+		"floor",
+		"The Dying Hearth",
+		"Another way to end: the light runs low, and the First Keeper sits by it.",
+		"relic",
+		"jugglers_gloves",
+		"ff9a6a",
+		"hearth"
+	),
 } :: { Thing }
 
 Waking.byId = {} :: { [string]: Thing }
@@ -266,6 +306,10 @@ Waking.LESSONS = {
 	tidal = "Now he leaves mines in the high water. Watch for bubbles.",
 	burnt = "Now its ashes charge back the way it came.",
 	blind = "Now the graves you leave open wake the dead.",
+	inked = "Now he strikes orders out. Do the opposite of those.",
+	glassworks = "Now her bubbles burst into splinters.",
+	stopped = "Now a second bird answers from the clock across the room.",
+	dying = "Now they dash straight at you when they have cast.",
 } :: { [string]: string }
 
 -- What a player keeps -----------------------------------------------------------

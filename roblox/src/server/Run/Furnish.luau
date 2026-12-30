@@ -15,7 +15,7 @@ local Decor = require(script.Parent.Decor)
 
 local Furnish = {}
 
-export type Block = { kind: string, rect: Ways.Rect, height: number, prop: any? }
+export type Block = { kind: string, rect: Ways.Rect, height: number, prop: any?, smash: (() -> ())? }
 export type Ledge = { rect: Ways.Rect, inner: Ways.Rect, height: number }
 
 local H = Config.WALL_HEIGHT

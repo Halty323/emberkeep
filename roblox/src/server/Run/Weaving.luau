@@ -144,10 +144,12 @@ local function aimedAt(ctx, origin: Vector3, dir: Vector3): Vector3
 	-- counts, not one beside it.
 	local blind = (ctx.stats.blind or 0) > 0
 	for _, foe in run.foes do
-		if foe.alive and foe.targetable and not foe.inert then
+		if foe.alive and foe.targetable and (not foe.inert or foe.mark) then
 			local to = Vector3.new(foe.position.X - origin.X, 0, foe.position.Z - origin.Z)
 			if to.Magnitude > 0.5 and to.Magnitude < reach + 2 * S then
-				local score = to.Unit:Dot(ahead)
+				-- Between a foe and a thing to strike (a coupling, a keg) it takes
+				-- the foe, unless the aim is clearly on the other.
+				local score = to.Unit:Dot(ahead) - (if foe.inert then 0.004 else 0)
 				if blind and (to - ahead * to:Dot(ahead)).Magnitude > foe.radius then
 					continue
 				end
@@ -515,6 +517,7 @@ local function beam(ctx, spell)
 			end
 		end
 		Spells.touchWorld(run, climber, a, points[i])
+		Spells.rayThroughGlass(run, climber, a, points[i], spell.damage, ctx.elements, ctx.color)
 		if left <= 0 then
 			break
 		end
@@ -849,6 +852,9 @@ Weaving.FOE_SHOTS = 7
 local FOE_COLOR = Color3.fromHex("f0806c")
 
 function Weaving.hostile(run, foe, book, target: Vector3, name: string?)
+	if run.Tricks.blotted(run, foe) then
+		return
+	end
 	local centre = run.Foes.center(foe)
 	local dir = Vector3.new(target.X - centre.X, 0, target.Z - centre.Z)
 	dir = if dir.Magnitude > 0.1 then dir.Unit else foe.facing
@@ -1104,10 +1110,7 @@ function Weaving.step(run, shot, dt: number)
 			return
 		end
 	end
-	if run.residue and not shot.glassed and run.residue:crossesGlass(from, stop) then
-		shot.glassed = true
-		Spells.splitOnGlass(run, shot, stop)
-	end
+	Spells.meetsGlass(run, shot, from, stop)
 	if Spells.hitsLantern(run, shot, from, stop) then
 		Spells.endShot(run, shot)
 		return
@@ -1161,7 +1164,7 @@ function Weaving.stepGround(run, dt: number)
 		local function within(reach: number)
 			local out = {}
 			for _, foe in run.foes do
-				if foe.alive and foe.targetable and not foe.inert then
+				if foe.alive and foe.targetable and (not foe.inert or foe.mark) then
 					if Vector3.new(foe.position.X - g.at.X, 0, foe.position.Z - g.at.Z).Magnitude < reach + foe.radius then
 						table.insert(out, foe)
 					end

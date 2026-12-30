@@ -1483,13 +1483,17 @@ local function buildOf(climber)
 		table.insert(names, if info then info.name else roots[i].root)
 	end
 	local book = climber.book
+	local relics = table.clone(climber.relics)
+	if climber.lent then
+		table.insert(relics, climber.lent) -- the First Keeper has it, but it is theirs
+	end
 	return {
 		name = climber.player.DisplayName,
 		userId = climber.player.UserId,
 		book = if book then book.name else "No book",
 		element = if book then book.element else "",
 		color = if book then book.color else Color3.fromHex("c4bda7"),
-		relics = table.clone(climber.relics),
+		relics = relics,
 		roots = names,
 		kills = climber.summary.kills,
 		bestHit = climber.summary.bestHit or 0,
@@ -2260,6 +2264,7 @@ function RunDirector.bindRemotes(onReturn: ((Player) -> ())?)
 			if typeof(dir) ~= "Vector3" or dir.Magnitude < 0.1 or dir.Magnitude ~= dir.Magnitude then
 				dir = root.CFrame.LookVector
 			end
+			climber.dashDir = Vector3.new(dir.X, 0, dir.Z)
 			if run.phase == "play" then
 				Powers.onDash(run, climber, dir)
 				Altar.onDash(run, climber)

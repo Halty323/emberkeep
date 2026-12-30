@@ -1,5 +1,6 @@
 --!nonstrict
--- The bosses of the floors' second versions (Shared/Floors.versions), and
+-- The bosses of the lower floors' second versions (Shared/Floors.versions;
+-- the upper four are in Upper), and
 -- what each has learned once it has been beaten (as in Lessons.luau):
 --
 --   The Collector     swallows spells into the jar on his back. Fill it and
@@ -17,79 +18,18 @@ return function(Foes, Spells, Party, WorldBuilder)
 	local Versions = require(script.Parent.Parent.Versions)
 	local kinds = {}
 
-	local function flat(v: Vector3): Vector3
-		return Vector3.new(v.X, 0, v.Z)
-	end
-
-	local function word(run, foe, text: string, color: Color3)
-		table.insert(run.hitQueue, { p = Foes.center(foe) + Vector3.new(0, foe.height / 2 + 1, 0), r = text, c = color })
-	end
-
-	local function announce(run, title: string, line: string)
-		run.Director.announce(run, title, line, Color3.fromHex("e0a18b"))
-	end
-
-	local function ring(run, foe, count: number, speed: number)
-		for i = 0, count - 1 do
-			local d = Spells.yaw(Vector3.new(1, 0, 0), math.pi * 2 * i / count + foe.age)
-			Spells.hostile(run, Foes.center(foe) + d * (foe.radius + 1), d, speed)
-		end
-	end
-
-	local function fan(run, foe, c, count: number, spread: number, speed: number?)
-		if not c.to then
-			return
-		end
-		local origin = Foes.center(foe) + c.dir * (foe.radius + 1)
-		local aim = c.to + Vector3.new(0, 2.5, 0) - origin
-		Spells.hostileFan(run, origin, if aim.Magnitude > 0.01 then aim.Unit else c.dir, count, spread, speed)
-	end
-
-	-- Comes to a middle distance and walks round its climber.
-	local function circle(foe, c, far: number, near: number): Vector3
-		if c.dist > far * S then
-			return c.dir
-		elseif c.dist < near * S then
-			return -c.dir * 0.7
-		end
-		local side = if math.floor(foe.age / 5) % 2 == 0 then 1 else -1
-		return c.dir:Cross(Vector3.yAxis) * side * 0.6
-	end
-
-	local function openTo(run, room, at: Vector3, margin: number): boolean
-		return WorldBuilder.inside(run.world, room, at, margin) and not WorldBuilder.blocked(run.world, room, at, margin)
-	end
-
-	-- How far a line runs before it leaves the room.
-	local function reachOf(run, room, from: Vector3, dir: Vector3, most: number): number
-		local far = 0
-		while far < most and WorldBuilder.inside(run.world, room, from + dir * (far + 2), 1) do
-			far += 2
-		end
-		return far
-	end
-
-	-- Scenery shows its health too, once it is struck: it is there to be broken.
-	local function showHealth(foe)
-		if foe.healthGui then
-			foe.healthGui.Enabled = true
-			foe.healthFill.Size = UDim2.fromScale(math.clamp(foe.hp / foe.maxHp, 0, 1), 1)
-		end
-	end
-
-	-- Dazed, a boss takes far more; but no more than a third of its health
-	-- before it shakes it off, so that a strong party still gets a fight.
-	local SHAKES_OFF = 0.34
-	local function daze(foe, seconds: number)
-		foe.dazed = seconds
-		foe.dazedTo = foe.hp - foe.maxHp * SHAKES_OFF
-		foe.windup, foe.onWindup = 0, nil
-	end
-	local function shaken(foe)
-		if foe.dazed > 0.25 and foe.hp < foe.dazedTo then
-			foe.dazed = 0.25
-		end
-	end
+	local Common = require(script.Parent.Common)(Foes, Spells, Party, WorldBuilder)
+	local flat = Common.flat
+	local word = Common.word
+	local announce = Common.announce
+	local ring = Common.ring
+	local fan = Common.fan
+	local circle = Common.circle
+	local openTo = Common.openTo
+	local reachOf = Common.reachOf
+	local showHealth = Common.showHealth
+	local daze = Common.daze
+	local shaken = Common.shaken
 
 	-- The Collector -----------------------------------------------------------------
 	-- Most of a spell goes into the jar, and little into him. Full, the jar
