@@ -283,7 +283,7 @@ local function raise(run, climber, op: string)
 	local rng = Rng.derive("trial", run.seed, trial.room.id, climber.player.UserId, trial.kind, trial.wave)
 	local roster = {}
 	for _, entry in run.Foes.rosterFor(run) do
-		if entry.kind ~= "rootling" then
+		if entry.kind ~= "rootling" and not entry.guest then
 			table.insert(roster, entry)
 		end
 	end

@@ -105,6 +105,18 @@ local Foes = {
 	bellringer = kind(170, 0.8, 0.65, "b59a52", { coins = 3, shape = "tall", height = 2.5, noElite = true, champion = true }),
 	keg = kind(16, 0, 0.42, "9a6a3a", { contact = false, inert = true, coins = 0, height = 0.9 }),
 	brood = kind(7, 3.1, 0.22, "b7a6d8", { coins = 0, flying = true, noElite = true }),
+	-- The ordinary foes that wake in the tower, and join its crowd.
+	doorkeeper = kind(46, 1.05, 0.55, "8f7a62", { coins = 0.8, shape = "block", height = 2.1 }),
+	pilferer = kind(20, 2.5, 0.36, "7d8a5a", { coins = 0.4, noElite = true }),
+	mender = kind(26, 1.35, 0.42, "d8a6b0", { coins = 0.5, shape = "tall", height = 1.7, contact = false }),
+	kegling = kind(13, 1.7, 0.42, "a5673a", { coins = 0.3, noElite = true, contact = false }),
+	sighter = kind(25, 1.1, 0.42, "b8564a", { coins = 0.5, shape = "tall", height = 2.0 }),
+	mimic = kind(46, 2.2, 0.55, "8a5f30", { coins = 0, shape = "block", height = 1.2, noElite = true }),
+	angler = kind(44, 1.5, 0.62, "3f6f78", { coins = 0.7, shape = "flat", noElite = true }),
+	tocker = kind(38, 2.9, 0.42, "c9b27a", { coins = 0.5, shape = "tall", height = 1.8 }),
+	shade = kind(66, 2.1, 0.42, "6f66a8", { coins = 1, shape = "tall", height = 2.0, noElite = true, contact = false }),
+	sunspot = kind(34, 0, 0.5, "ff9a3a", { coins = 0.5, shape = "flat", noElite = true, contact = false }),
+	lure = kind(1, 0, 0.24, "ffe08a", { contact = false, inert = true, coins = 0 }),
 	-- A Mosskeeper that remembers grows hearts that are not its own.
 	false_heart = kind(16, 0, 0.45, "d07a8a", { contact = false, inert = true, coins = 0 }),
 	-- Summoned by bosses

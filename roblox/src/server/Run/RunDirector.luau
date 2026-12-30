@@ -54,6 +54,7 @@ local Folk = require(script.Parent.Folk)
 local Footing = require(script.Parent.Footing)
 local Gallery = require(script.Parent.Gallery)
 local Gifts = require(script.Parent.Gifts)
+local Tricks = require(script.Parent.Tricks)
 local Greats = require(script.Parent.Greats)
 local Guests = require(script.Parent.Guests)
 local Hazards = require(script.Parent.Hazards)
@@ -170,6 +171,9 @@ function RunDirector.hurtClimber(run, climber, amount: number, source: string)
 		Memory.count(run, climber, "warden")
 		return
 	end
+	if Tricks.passes(run, climber, now) then
+		return
+	end
 	local shieldBefore, wardsBefore = climber.shieldLeft, climber.wards
 	local landed = Party.hurt(climber, amount, os.clock(), function(c)
 		RunDirector.announce(
@@ -240,6 +244,7 @@ function RunDirector.giveRelic(run, climber, id: string)
 	if relic and relic.rarity == "great" then
 		Greats.taken(run, climber, id)
 	end
+	Tricks.taken(climber, id)
 	discover(climber, id)
 end
 
@@ -1235,6 +1240,9 @@ local function buildFloor(run, players: { Player })
 			for id in placed.elites do
 				keep[id] = true
 			end
+			for id in placed.foes do
+				keep[id] = true
+			end
 			if placed.champion then
 				keep[placed.champion.room] = true
 			end
@@ -1368,6 +1376,7 @@ function RunDirector.toFloor(run, number: number)
 			Party.revive(climber)
 		end
 		Rules.mend(climber)
+		Tricks.newFloor(climber)
 		Memory.floorStarts(run, climber)
 		placeCharacter(run, climber)
 		sendMap(run, climber.player)
@@ -2130,6 +2139,7 @@ function RunDirector.start(players: { Player }, seed: number, opts)
 		Altar = Altar,
 		Raid = Raid,
 		Gifts = Gifts,
+		Tricks = Tricks,
 		Greats = Greats,
 		Life = Life,
 		Fights = Fights,

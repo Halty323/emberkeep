@@ -14,9 +14,11 @@ local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Climbs = require(Shared.Climbs)
 local Config = require(Shared.Config)
 local FoeKinds = require(Shared.Foes)
+local FoeLooks = require(Shared.FoeLooks)
 local Raids = require(Shared.Raids)
 local Rng = require(Shared.Rng)
 local Stats = require(Shared.Stats)
+local Waking = require(Shared.Waking)
 local Ways = require(Shared.Ways)
 
 local Party = require(script.Parent.Party)
@@ -159,8 +161,20 @@ local function place(foe)
 	local face = if foe.facing.Magnitude > 0.01 then foe.facing else Vector3.new(0, 0, -1)
 	local bob = if foe.def.inert then 0 else math.sin(foe.age * (if foe.boss then 4 else 7) + foe.id) * 0.15
 	local wobble = 1 + math.sin(foe.age * 9 + foe.id) * 0.04
-	local at = foe.position + Vector3.new(0, foe.lift + foe.height / 2 + bob, 0)
+	-- Its own way of moving, about its feet (Shared/FoeLooks).
+	local since = foe.age - foe.placedAge
+	if since > 0 then
+		local gone = dist2(foe.position, foe.placedAt) / since / math.max(1, foe.speed)
+		foe.pace += (math.min(1.3, gone) - foe.pace) * math.min(1, since * 8)
+		foe.placedAge, foe.placedAt = foe.age, foe.position
+	end
+	local up, lean = FoeLooks.posture(foe.kind, foe.age + foe.id, foe.pace, foe.radius, foe.windup > 0)
+	local at = foe.position + Vector3.new(0, foe.lift + foe.height / 2 + (up or bob), 0)
 	local base = CFrame.lookAt(at, at + Vector3.new(face.X, 0, face.Z))
+	if lean then
+		local feet = CFrame.new(0, foe.height / 2, 0)
+		base = base * feet:Inverse() * lean * feet
+	end
 	for _, entry in foe.parts do
 		local cf = base * entry.offset
 		if entry.wing then
@@ -242,6 +256,12 @@ end
 
 -- Spawning ---------------------------------------------------------------
 
+-- Tells the clients how large it is: they dress it (Client/FoeBodies).
+function Foes.sized(foe)
+	foe.model:SetAttribute("R", foe.radius)
+	foe.model:SetAttribute("H", foe.height)
+end
+
 function Foes.spawn(run, kind: string, room, position: Vector3, opts)
 	local def = FoeKinds[kind]
 	assert(def, `unknown foe {kind}`)
@@ -275,6 +295,9 @@ function Foes.spawn(run, kind: string, room, position: Vector3, opts)
 		boss = def.boss == true,
 		inert = def.inert == true,
 		age = 0,
+		pace = 0, -- how fast it has been going, of its own speed
+		placedAge = 0,
+		placedAt = position,
 		timer = run.rng:float(0.6, 1.6),
 		windup = 0,
 		chargeTime = 0,
@@ -317,6 +340,7 @@ function Foes.spawn(run, kind: string, room, position: Vector3, opts)
 	-- For the client's foe markers.
 	foe.model:SetAttribute("Foe", true)
 	foe.model:SetAttribute("Inert", foe.inert)
+	Foes.sized(foe)
 	foe.model.Parent = run.world.foes
 	table.insert(run.foes, foe)
 	if foe.spec.setup then
@@ -433,7 +457,8 @@ end
 function Foes.target(run, foe)
 	local best, bestDist = nil, math.huge
 	for _, climber in run.climbersList do
-		local hidden = (climber.hiddenUntil or 0) > os.clock() and not foe.boss -- the Pocket Dark
+		-- The Pocket Dark, and a Shadow Cloak.
+		local hidden = ((climber.hiddenUntil or 0) > os.clock() or climber.cloaked) and not foe.boss
 		if not climber.downed and not climber.spectating and not hidden then
 			local root = Party.root(climber)
 			if root then
@@ -480,7 +505,7 @@ function Foes.sight(run, foe, to: Vector3, dt: number): boolean
 	foe.sightCheck -= dt
 	if foe.sightCheck <= 0 then
 		foe.sightCheck = 0.3
-		foe.hasSight = Spells.wallHit(run, Foes.center(foe), to + Vector3.new(0, 3, 0)) == nil
+		foe.hasSight = Spells.wallHit(run, Foes.center(foe), to + Vector3.new(0, 3, 0), true) == nil
 	end
 	return foe.hasSight
 end
@@ -1369,6 +1394,12 @@ function Foes.step(run, dt: number)
 				c.to = nil
 			elseif behave then
 				move = behave(run, foe, dt, c) or Vector3.zero
+				local shelter = foe.shelter
+				if shelter and shelter.untilAt > now and foe.windup <= 0 then
+					local way = shelter.at - foe.position
+					way = Vector3.new(way.X, 0, way.Z)
+					move = if way.Magnitude > 1.5 then flat(way) * math.min(1, way.Magnitude / 5) else Vector3.zero
+				end
 			elseif c.to then
 				move = c.dir
 			end
@@ -1472,7 +1503,8 @@ end
 -- Encounters -----------------------------------------------------------------
 
 -- [kind, weight, most per room] for a floor: its own roster, then the
--- signature foes of the floors below it in this run's climb.
+-- signature foes of the floors below it in this run's climb, then a few of
+-- those the party has woken.
 function Foes.rosterFor(run): { { kind: string, weight: number, cap: number } }
 	local floors = require(Shared.Floors)
 	local climb = floors.climb(run.seed)
@@ -1488,6 +1520,11 @@ function Foes.rosterFor(run): { { kind: string, weight: number, cap: number } }
 				have[e.kind] = true
 				table.insert(list, { kind = e.kind, weight = e.weight * FoeKinds.EARLIER_WEIGHT, cap = math.min(e.cap, 1) })
 			end
+		end
+	end
+	if run.remembers then
+		for _, guest in Waking.guests(run.tower, run.seed, run.floorNumber, run.world.floor.id) do
+			table.insert(list, guest)
 		end
 	end
 	return list
@@ -1735,7 +1772,7 @@ function Foes.register(map)
 	end
 end
 
-for _, name in { "Classic", "Theme", "Bosses", "Raid", "Yard", "Champions" } do
+for _, name in { "Classic", "Theme", "Bosses", "Raid", "Yard", "Champions", "Woken" } do
 	Foes.register(require(script.Parent.Kinds[name])(Foes, Spells, Party, WorldBuilder))
 end
 

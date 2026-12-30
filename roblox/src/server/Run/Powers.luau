@@ -17,6 +17,7 @@ local Party = require(script.Parent.Party)
 local RelicPowers = require(script.Parent.RelicPowers)
 local Rules = require(script.Parent.Rules)
 local TreePowers = require(script.Parent.TreePowers)
+local Tricks = require(script.Parent.Tricks)
 
 local Powers = {}
 
@@ -98,6 +99,7 @@ function Powers.castOptions(run, climber, gathered: number?)
 		end
 	end
 	Greats.castOptions(run, climber, opts, gathered or 1)
+	Tricks.castOptions(climber, opts, gathered or 1)
 	return opts
 end
 
@@ -107,6 +109,7 @@ function Powers.afterCast(run, climber, origin: Vector3, dir: Vector3, opts)
 	local stats = climber.stats
 	Rules.afterCast(run, climber, opts.gathered)
 	Greats.afterCast(run, climber, dir, opts)
+	Tricks.afterCast(run, climber)
 	if opts.great then
 		Spells.fx(run, { t = "ring", p = origin - Vector3.new(0, 3, 0), r = 1.8 * S, c = Color3.fromHex("ffd0a0") })
 		Spells.fx(run, { t = "shake", m = 0.1, p = origin })
@@ -205,7 +208,7 @@ end
 -- After a spell strikes: lightning from above, a prism's ray, a pearl's
 -- pull, a lucky leap, the moon's mercy, and the element's resonance.
 function Powers.afterHit(run, climber, foe, damage: number, stats, at: Vector3, crit: boolean, elements)
-	TreePowers.afterHit(run, climber, foe, damage, crit)
+	TreePowers.afterHit(run, climber, foe, damage, crit, stats.shard ~= nil)
 	RelicPowers.afterHit(run, climber, foe, damage, crit)
 	Greats.afterHit(climber, foe)
 	local Spells = run.Spells
@@ -238,12 +241,12 @@ function Powers.afterHit(run, climber, foe, damage: number, stats, at: Vector3, 
 		end
 	end
 	-- Prism Lens: a ray at the nearest other foe (shards on striking, with Kaleidoscope).
-	if (stats.prism or 0) > 0 and not stats.prismed then
+	if (stats.prism or 0) > 0 then
 		local other = Spells.nearestFoe(run, at, 9 * S, { [foe.id] = true })
 		if other then
 			Spells.fx(run, { t = "beam", a = at, b = Foes.center(other), c = Color3.fromHex("fff4d8") })
 			Foes.damage(run, other, damage * 0.4, { owner = climber, cause = "ray" })
-			if climber.pairings.kaleidoscope and other.alive then
+			if climber.pairings.kaleidoscope and other.alive and not stats.shard then
 				Spells.shards(run, other, climber, 2, nil, damage * 0.3, math.pi, 0, Color3.fromHex("f0f8ff"))
 			end
 		end
@@ -269,7 +272,7 @@ function Powers.afterHit(run, climber, foe, damage: number, stats, at: Vector3, 
 		end
 	end
 	-- Lucky Star: a critical hit leaps to a second foe at full strength.
-	if crit and climber.pairings.lucky_star and not stats.leapt then
+	if crit and climber.pairings.lucky_star then
 		local other = Spells.nearestFoe(run, at, 6 * S, { [foe.id] = true })
 		if other then
 			Spells.fx(run, { t = "beam", a = at, b = Foes.center(other), c = Color3.fromHex("ffe08a") })
@@ -393,6 +396,7 @@ function Powers.onKill(run, climber, foe)
 	Rules.onKill(run, climber, foe)
 	Greats.onKill(run, climber, foe)
 	Gifts.onKill(run, climber, foe)
+	Tricks.onKill(run, climber, foe)
 	run.Memory.felled(run, climber, foe)
 end
 
@@ -408,6 +412,7 @@ function Powers.onDash(run, climber, dir: Vector3)
 	TreePowers.onDash(run, climber, root)
 	RelicPowers.onDash(run, climber, root)
 	Greats.onDash(run, climber, dir)
+	Tricks.onDash(run, climber, dir)
 	dir = flat(dir)
 	-- Snowglobe and Comet Heart: a ring of icy sparks.
 	if (stats.dash_nova or 0) > 0 then
@@ -570,6 +575,7 @@ function Powers.step(run, dt: number)
 	RelicPowers.step(run, dt)
 	Rules.step(run, dt)
 	Greats.step(run, dt)
+	Tricks.step(run, dt)
 	run.orbitTick = (run.orbitTick or 0) - dt
 	if run.orbitTick > 0 then
 		return

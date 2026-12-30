@@ -259,6 +259,10 @@ function Party.rebuild(climber: Climber)
 	for k, v in effects.stats do
 		extra[k] = (extra[k] or 0) + v
 	end
+	-- Trophy Hook: the trait of the last elite felled.
+	for k, v in c0.trophyStats or {} do
+		extra[k] = (extra[k] or 0) + v
+	end
 	c0.extra = extra
 	climber.stats = Stats.fromRelics(relics, Death.statChanges(c0.curses), extra)
 	if climber.stats.max_hp > oldMax then
@@ -438,7 +442,7 @@ function Party.tick(climber: Climber, dt: number)
 	-- A downed climber is a faint wisp.
 	local character = climber.player.Character
 	if character then
-		local want = if climber.downed then 0.65 else 0
+		local want = if climber.downed then 0.65 elseif c.cloaked then 0.5 else 0
 		for _, d in character:GetDescendants() do
 			if d:IsA("BasePart") and d.Name ~= "HumanoidRootPart" and d.Transparency ~= want and d.Transparency < 0.95 then
 				d.Transparency = want

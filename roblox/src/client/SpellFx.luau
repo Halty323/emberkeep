@@ -866,6 +866,10 @@ function SpellFx.start()
 					local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
 					if root then
 						root.AssemblyLinearVelocity += fx.v
+						if fx.y then
+							local v = root.AssemblyLinearVelocity
+							root.AssemblyLinearVelocity = Vector3.new(v.X, fx.y, v.Z)
+						end
 					end
 				end
 			elseif fx.t == "dash" then

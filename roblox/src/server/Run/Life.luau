@@ -52,6 +52,16 @@ local HABITS = {
 	prism = "still",
 	chime = "still",
 	rootling = "still",
+	doorkeeper = "pace",
+	pilferer = "wander",
+	mender = "wander",
+	kegling = "play",
+	sighter = "still",
+	tocker = "still",
+	shade = "write",
+	sunspot = "still",
+	mimic = "hidden",
+	angler = "hidden",
 	drip = "hidden",
 	lurker = "hidden",
 }
@@ -172,7 +182,7 @@ function habits.scrape(run, foe)
 		local best, reach = nil, math.huge
 		for i = 0, 3 do
 			local d = Vector3.new(math.cos(i * math.pi / 2), 0, math.sin(i * math.pi / 2))
-			local hit = run.Spells.wallHit(run, Foes.center(foe), Foes.center(foe) + d * 60)
+			local hit = run.Spells.wallHit(run, Foes.center(foe), Foes.center(foe) + d * 60, true)
 			if hit and hit.Distance < reach then
 				best, reach = d, hit.Distance
 			end
@@ -320,7 +330,7 @@ end
 local function setFeud(room, foes)
 	local count, kinds = {}, {}
 	for _, foe in foes do
-		if not foe.inert and foe.targetable and foe.spec.moves ~= false and foe.elite ~= "twinned" and not foe.pool then
+		if not foe.inert and foe.targetable and foe.spec.moves ~= false and not foe.posing and foe.elite ~= "twinned" and not foe.pool then
 			if not count[foe.kind] then
 				table.insert(kinds, foe.kind)
 			end

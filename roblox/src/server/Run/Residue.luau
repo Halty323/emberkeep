@@ -618,6 +618,9 @@ function Residue:step(dt: number)
 				run.Director.hurtClimber(run, climber, 1, "flames underfoot")
 			end
 			local drag = self:slowAt(at)
+			if (climber.stats.leaky_boots or 0) > 0 and self:kindAt(at) == "water" then
+				drag = 1 -- they are used to it
+			end
 			if math.abs(drag - (climber.footing or 1)) > 0.01 then
 				climber.footing = drag
 				run.Party.rebuild(climber)

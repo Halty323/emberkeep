@@ -15,7 +15,7 @@ local WakeCards = {}
 
 WakeCards.TALL = 272
 
-local KINDS = { elite = "Elite trait", champion = "Champion" }
+local KINDS = { elite = "Elite trait", champion = "Champion", foe = "Foe" }
 
 function WakeCards.kind(thing): string
 	return KINDS[thing.kind]
@@ -32,6 +32,7 @@ function WakeCards.woken(thing): string
 	local gift = WakeCards.gift(thing)
 	return if thing.kind == "elite"
 		then `{thing.name} wake. Follow the blue mark on your next climb's map: {gift} is offered there.`
+		elseif thing.kind == "foe" then `{thing.name} wakes. Follow the blue mark on your next climb's map: {gift} is offered there.`
 		else `{thing.name} wakes. Follow the gold mark on your next climb's map to win {gift}.`
 end
 

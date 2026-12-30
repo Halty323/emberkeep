@@ -486,6 +486,13 @@ return function(Foes, Spells, Party, WorldBuilder)
 			if foe.crackedUntil > os.clock() or foe.stored >= 6 then
 				return false
 			end
+			-- Its glass tires: every sixth spell goes through, however slowly
+			-- they come. A slow book could never hurt it otherwise.
+			foe.caught = (foe.caught or 0) + 1
+			if foe.caught >= 6 then
+				foe.caught = 0
+				return false
+			end
 			foe.stored += 1
 			foe.releaseAt = os.clock() + 0.9
 			Spells.fx(run, { t = "burst", p = at, c = Color3.fromHex("e8f6ff"), n = 3 })
@@ -742,7 +749,10 @@ return function(Foes, Spells, Party, WorldBuilder)
 			end
 			foe.wilted = true
 			foe.targetable = false
-			foe.wiltUntil = os.clock() + 3
+			-- Each time it stays shut longer, so that the slowest book, which
+			-- casts once in the three seconds of the first, can wilt all
+			-- three together in the end.
+			foe.wiltUntil = os.clock() + math.min(15, 3 + 2 * (foe.opened or 0))
 			Foes.setFade(foe, 0.65)
 			Spells.fx(run, { t = "burst", p = Foes.center(foe), c = Color3.fromHex("6a7a4a"), n = 8 })
 			if foe.keeper and foe.keeper.spec.bulbWilted then
@@ -755,6 +765,7 @@ return function(Foes, Spells, Party, WorldBuilder)
 				if os.clock() >= foe.wiltUntil then
 					foe.wilted = false
 					foe.targetable = true
+					foe.opened = (foe.opened or 0) + 1
 					foe.hp = foe.maxHp * 0.5
 					Foes.setFade(foe, 0)
 					if foe.keeper then

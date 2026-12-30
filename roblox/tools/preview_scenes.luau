@@ -109,9 +109,9 @@ local function home(rig, w, h)
 		wins = 1,
 		mastery = { b = { cellar = 3, cistern = 1, crypt = 1 } },
 		waking = {
-			woken = { "tethered", "grand_mimic", "haunted" },
+			woken = { "tethered", "grand_mimic", "haunted", "mimic", "angler", "sunspot" },
 			fresh = { "haunted" },
-			offer = { "mirrored", "duelist", "lamp_thief" },
+			offer = { "mirrored", "duelist", "doorkeeper" },
 			grudge = {
 				name = "Old Tamsin Who Waited",
 				kind = "charger",
@@ -389,7 +389,7 @@ end
 
 -- The first page after a climb: a grudge, a deed and three cards.
 local CHANGED = {
-	wake = { "mirrored", "grand_mimic", "lamp_thief" },
+	wake = { "mirrored", "grand_mimic", "pilferer" },
 	grudge = {
 		name = "Grizzock of the Third Step",
 		kind = "a clinker",
