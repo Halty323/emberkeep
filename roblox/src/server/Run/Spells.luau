@@ -9,7 +9,9 @@
 local Workspace = game:GetService("Workspace")
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local Bends = require(Shared.Bends)
 local Config = require(Shared.Config)
+local Dashes = require(Shared.Dashes)
 local Flight = require(Shared.Flight)
 local Forge = require(Shared.Forge)
 local Net = require(Shared.Net)
@@ -84,6 +86,12 @@ function Spells.low(foe): number
 	return foe.position.Y
 end
 
+-- And the highest. A book that casts level from the hand has to be able to
+-- reach what crawls, so nothing counts as lower than that.
+function Spells.top(foe): number
+	return foe.position.Y + math.max(foe.lift + foe.height, 4.6)
+end
+
 Spells.flat = flat
 
 function Spells.makeNoise(run, at: Vector3, loudness: number)
@@ -145,7 +153,7 @@ local function newShot(
 		returning = stats ~= nil and (stats.returning or 0) > 0,
 		accel = stats ~= nil and (stats.accel or 0) > 0,
 		linger = stats ~= nil and (stats.linger or 0) > 0,
-		grow = stats ~= nil and (stats.grow or 0) > 0,
+		grow = stats ~= nil and ((stats.grow or 0) > 0 or (stats.swell or 0) > 0),
 		fork = stats ~= nil and (stats.fork or 0) > 0,
 		baseSpeed = speed,
 		baseRadius = radius,
@@ -195,7 +203,7 @@ Spells.broadcast = broadcastShots
 
 -- Damage a climber's spell deals before the foe's own modifiers.
 local function spellDamage(climber, book, stats): number
-	local damage = book.damage * stats.damage * Party.kindleDamage(climber)
+	local damage = book.damage * stats.damage * (stats.power or 1) * Party.kindleDamage(climber)
 	if (stats.kindled or 0) > 0 then
 		damage *= 1 + 0.12 * Party.kindleLevel(climber) * stats.kindled
 	end
@@ -204,7 +212,7 @@ local function spellDamage(climber, book, stats): number
 	end
 	-- Moon Shard's weave strikes harder; the grail's hunger and the magpie's
 	-- shine come and go.
-	return damage * (climber.powerDamage or 1)
+	return damage * (climber.powerDamage or 1) * Bends.passing(climber.stats, climber.coins, climber.hp)
 end
 
 Spells.damageOf = spellDamage
@@ -367,13 +375,19 @@ local function releaseSparks(run, climber, origin: Vector3, dir: Vector3)
 	broadcastShots("p", shots, { f = "comet" })
 end
 
-function Spells.cast(run, climber, aim: Vector3, assisted: boolean)
+-- `letGo`: the hand has opened, and what a Charged Wick gathered leaves it.
+function Spells.cast(run, climber, aim: Vector3, assisted: boolean, letGo: boolean?)
 	local now = os.clock()
 	local book = climber.book
 	if not book or climber.downed or run.phase ~= "play" then
 		return
 	end
-	if now + 0.05 < climber.nextCastAt then
+	local gathers = (climber.stats.charged_wick or 0) > 0
+	if letGo then
+		if not gathers or (climber.charge or 0) <= 0 then
+			return
+		end
+	elseif now + 0.05 < climber.nextCastAt then
 		return
 	end
 	local root = Party.root(climber)
@@ -386,16 +400,26 @@ function Spells.cast(run, climber, aim: Vector3, assisted: boolean)
 	local dir = aim.Unit
 	dir = Vector3.new(dir.X, math.clamp(dir.Y, -0.4, 0.4), dir.Z).Unit
 	climber.nextCastAt = now + Party.cooldown(climber)
-	climber.casts += 1
 	climber.aim = dir
+	local gathered = 1
+	if gathers then
+		if not letGo then
+			run.Greats.gather(run, climber, dir, assisted, now)
+			return
+		end
+		gathered = run.Greats.letGo(climber)
+	end
+	climber.casts += 1
 	run.Memory.casts(climber)
 	local origin = root.Position + Vector3.new(0, 1.4, 0) + flat(dir) * 2
-	if assisted then
+	-- A Blindfold leans toward nobody.
+	if assisted and (climber.stats.blind or 0) <= 0 then
 		dir = assist(run, origin, dir)
 	end
 	Spells.makeNoise(run, origin, 1)
 	releaseSparks(run, climber, origin, dir)
-	local opts = run.Powers.castOptions(run, climber)
+	local opts = run.Powers.castOptions(run, climber, gathered)
+	book = opts.book or book
 	if book.lines then
 		Spells.weaving.cast(run, climber, origin, dir, opts, now)
 		run.Powers.afterCast(run, climber, origin, dir, opts)
@@ -418,7 +442,7 @@ end
 
 -- One cast's spells from a point: rays or a volley, whichever the book is.
 function Spells.release(run, climber, origin: Vector3, dir: Vector3, opts)
-	local book = climber.book
+	local book = opts and opts.book or climber.book
 	if book.lines then
 		Spells.weaving.release(run, climber, origin, dir, opts)
 		return
@@ -520,18 +544,19 @@ end
 
 -- The floor bursts at a spot: everything standing there is struck. `kind`
 -- is how it looks: "rise" from below or "land" from above.
-function Spells.rise(run, climber, at: Vector3, radius: number, damage: number, stats, color: Color3, kind: string)
+function Spells.rise(run, climber, at: Vector3, radius: number, damage: number, stats, color: Color3, kind: string, ctx: any?)
 	if not run.alive or run.phase ~= "play" then
 		return
 	end
-	local book = climber.book
+	local book = if ctx then ctx.book else climber.book
+	local elements = if ctx then ctx.elements else climber.elements
 	Spells.fx(run, { t = kind, p = at, r = radius, c = color, e = book and book.element, u = climber.player.UserId })
 	Spells.makeNoise(run, at, 1.5)
 	for _, foe in table.clone(run.foes) do
 		if foe.alive and foe.targetable then
 			if Vector3.new(foe.position.X - at.X, 0, foe.position.Z - at.Z).Magnitude < radius + foe.radius then
 				local center = run.Foes.center(foe)
-				Spells.strike(run, climber, foe, damage, stats, climber.elements, Vector3.yAxis, center, "eruption", color)
+				Spells.strike(run, climber, foe, damage, stats, elements, Vector3.yAxis, center, "eruption", color)
 			end
 		end
 	end
@@ -602,14 +627,7 @@ function Spells.ray(run, climber, origin: Vector3, dir: Vector3, damage: number,
 		local hits = {}
 		for _, foe in run.foes do
 			if foe.alive and foe.targetable and not hitIds[foe.id] then
-				local t = touch(
-					p,
-					stop,
-					run.Foes.center(foe),
-					foe.radius + 0.9 * stats.size,
-					Spells.low(foe),
-					foe.position.Y + foe.lift + foe.height
-				)
+				local t = touch(p, stop, run.Foes.center(foe), foe.radius + 0.9 * stats.size, Spells.low(foe), Spells.top(foe))
 				if t then
 					table.insert(hits, { t = t, foe = foe })
 				end
@@ -921,6 +939,15 @@ function Spells.strike(
 	if (stats.soak or 0) > 0 and not table.find(elements, "tide") then
 		elements = table.clone(elements)
 		table.insert(elements, "tide")
+	end
+	-- Hollow Crown: a coin for every hit, and tails is nothing at all.
+	if (stats.hollow or 0) > 0 then
+		if run.rng:next() < 0.5 then
+			local top = run.Foes.center(foe) + Vector3.new(0, foe.height / 2, 0)
+			table.insert(run.hitQueue, { p = top, d = 0, c = Color3.fromHex("8f8578"), g = true })
+			return
+		end
+		forcedCrit = true
 	end
 	local crit = false
 	if forcedCrit or run.rng:next() < (stats.crit or 0) + critBonus then
@@ -1258,6 +1285,10 @@ local function stepFriendly(run, shot, dt: number)
 	if shot.grow then
 		shot.radius = shot.baseRadius * (1 + math.min(1, shot.age / shot.life))
 	end
+	if (shot.stats.lens or 0) > 0 and not shot.bright and Spells.weaving.lit(run, shot.pos) then
+		shot.bright = true
+		shot.damage *= Spells.weaving.LENS
+	end
 	leaveTrail(run, shot, dt)
 	local from = shot.pos
 	local to = from + shot.dir * shot.speed * dt
@@ -1269,8 +1300,7 @@ local function stepFriendly(run, shot, dt: number)
 	local hits = {}
 	for _, foe in run.foes do
 		if foe.alive and foe.targetable and not shot.hit[foe.id] then
-			local t =
-				touch(from, stop, run.Foes.center(foe), foe.radius + shot.radius, Spells.low(foe), foe.position.Y + foe.lift + foe.height)
+			local t = touch(from, stop, run.Foes.center(foe), foe.radius + shot.radius, Spells.low(foe), Spells.top(foe))
 			if t then
 				table.insert(hits, { t = t, foe = foe })
 			end
@@ -1404,11 +1434,16 @@ local function stepHostile(run, shot, dt: number)
 				local p = root.Position
 				-- A dash that grazes an ember catches it as a spark.
 				local returns = (climber.stats.return_to_sender or 0) > 0
-				if now < climber.dashUntil and (returns or climber.sparks < Config.MAX_SPARKS) then
+				local gust = (climber.stats.gust or 0) > 0 -- Second Wind: the dash is back at once
+				if now < climber.dashUntil and (returns or gust or climber.sparks < Config.MAX_SPARKS) then
 					local q = touch(from, stop, p, Config.SPARK_CATCH_RANGE, p.Y - 3, p.Y + 3)
 					if q then
 						climber.sparks = math.min(Config.MAX_SPARKS, climber.sparks + 1)
 						Party.publish(climber)
+						if gust then
+							Dashes.give(climber.dashes)
+							Spells.fx(run, { t = "dash", u = climber.player.UserId })
+						end
 						if returns then
 							run.Gifts.sendBack(run, climber, shot, from:Lerp(stop, q))
 						end
@@ -1428,6 +1463,12 @@ local function stepHostile(run, shot, dt: number)
 				end
 			end
 		end
+	end
+	local twin = run.Greats.twinHit(run, from, stop, shot.radius)
+	if twin then
+		run.Greats.strikeTwin(run, twin)
+		endShot(run, shot)
+		return
 	end
 	shot.pos = stop
 	local home = shot.turned and shot.home and (shot.home - stop).Magnitude < 2

@@ -562,13 +562,18 @@ test("Relics: unique ids, pools grow with level", function()
 	check(#Relics.poolFor(1) >= 12, "a new player has a real pool")
 	check(#Relics.poolFor(1) < #Relics.poolFor(10), "levels unlock more relics")
 	equal(Relics.journalCount(), 110, "every relic of the Godot game, and thirty new")
-	equal(#Relics.list, 116, "and the six gifts of the tower's elites")
+	equal(#Relics.list, 140, "and the six gifts of the tower's elites, twelve that cut both ways and twelve great ones")
+	equal(#Relics.greats, 12, "twelve Great Relics")
 	local everyRoot = {}
 	for element in Relics.resonance do
 		everyRoot[element] = true
 	end
 	local awake = load("Waking").ELITES
-	equal(#Relics.poolFor(100, everyRoot, awake) + #Relics.darkPool(), #Relics.list, "everything but dark relics unlocks eventually")
+	equal(
+		#Relics.poolFor(100, everyRoot, awake) + #Relics.darkPool() + #Relics.greats,
+		#Relics.list,
+		"everything but dark and great relics unlocks eventually"
+	)
 	equal(#Relics.darkPool(), 9, "nine dark relics for Death's altar")
 	for _, relic in Relics.darkPool() do
 		check((relic.cost or 0) > 0, `dark relic {relic.id} has a price`)
@@ -3488,6 +3493,110 @@ test("Deeds: counting, keeping, pins and what a profile already proves", functio
 	equal(clean.counts.dancer, 1)
 	check(clean.counts.warden == nil and clean.counts.nonsense == nil and clean.done.theatre and not clean.done.x)
 	equal(#clean.pins, 1)
+end)
+
+-- Relics that change the rules ---------------------------------------------------
+
+local Bends, Dashes, Gauge = load("Bends"), load("Dashes"), load("Gauge")
+
+local function near(a: number, b: number, why: string?)
+	check(math.abs(a - b) < 1e-6, `{why or "near"}: {a}, not {b}`)
+end
+
+test("Dashes: one, two in a row, and one given back", function()
+	local d = Dashes.new()
+	check(Dashes.use(d, 0, 1, 1))
+	check(not Dashes.use(d, 0.5, 1, 1), "one dash, one rest")
+	near(Dashes.left(d, 0.5, 1), 0.5)
+	check(not Dashes.use(d, 0.85, 1, 1) and Dashes.use(d, 0.85, 1, 1, 0.2), "the network's share is forgiven")
+	d = Dashes.new()
+	check(Dashes.use(d, 0, 2, 1) and Dashes.use(d, 0.1, 2, 1), "two in a row")
+	check(not Dashes.use(d, 0.5, 2, 1))
+	equal(Dashes.ready(d, 1.05, 2), 1, "the first is back")
+	equal(Dashes.ready(d, 1.95, 2), 1, "the second rests after it")
+	equal(Dashes.ready(d, 2.05, 2), 2)
+	Dashes.use(d, 3, 2, 1)
+	Dashes.use(d, 3, 2, 1)
+	Dashes.give(d)
+	equal(Dashes.ready(d, 3, 2), 1)
+	Dashes.give(Dashes.new())
+end)
+
+test("Bends: melting, a kite's rain, circling hearts and purses", function()
+	local fan = { hand = { id = "fan", n = 4 }, path = {}, body = {} }
+	local n, hand, power, size = Bends.count(fan, { melt = 1 })
+	equal(n, 1)
+	equal(hand, "palm")
+	near(power, 4 * Bends.MELT_KEEPS)
+	check(size > 1 and size <= Bends.MELT_MOST)
+	n, hand, power = Bends.count(fan, { shots = 2 })
+	equal(n, 6)
+	equal(hand, "fan")
+	equal(power, 1)
+	local _, _, ring = Bends.count({ hand = { id = "ring", n = 12 } }, { melt = 1 })
+	near(ring, Bends.RING_MOST * Bends.MELT_KEEPS, "a ring never lands whole")
+	check(Bends.lines(fan, {}) == fan, "nothing to change, nothing copied")
+	equal(Bends.lines(fan, {}, true).hand.id, "sky")
+	equal(Bends.lines(fan, { orbit_heart = 1 }).hand.id, "halo")
+	equal(fan.hand.id, "fan", "the book itself stays as written")
+	near(Bends.passing({ miser = 1, max_hp = 6 }, 50, 6), 1.5)
+	near(Bends.passing({ miser = 1, max_hp = 6 }, 9999, 6), 3, "a purse counts to two hundred")
+	near(Bends.passing({ weeping = 1, max_hp = 6 }, 0, 2), 1.3)
+end)
+
+test("Gauge: a card says what a relic does to the book you hold", function()
+	local who = { relics = {}, coins = 60, hp = 6 }
+	for _, id in { "burning_glass", "lead_ink", "short_fuse", "backwards_ink", "blown_ink", "blindfold", "hollow_crown" } do
+		check(Gauge.measures(id), id)
+	end
+	for _, relic in Relics.list do
+		if relic.simple then
+			check(not Gauge.measures(relic.id), `{relic.id} says it itself`)
+		end
+	end
+	check(not Gauge.measures("toll_shoes") and not Gauge.measures("no such relic"))
+	check(Gauge.line({ id = "old" }, "lead_ink", who) == nil, "an old book is not measured")
+	check(Gauge.line(nil, "lead_ink", who) == nil)
+	equal((Gauge.line(Forge.starters(3)[1], "misers_scale", who)), "+60% with your book")
+	-- One relic, many books: good for some and bad for others.
+	for _, id in { "burning_glass", "lead_ink", "short_fuse", "blown_ink" } do
+		local up, down = 0, 0
+		for seed = 1, 6 do
+			for _, book in Forge.starters(seed) do
+				local boss, pack = Gauge.change(book, id, who)
+				local words, good = Gauge.line(book, id, who)
+				check(words and good, id)
+				local again = Gauge.change(book, id, who)
+				equal(again, boss, "the same answer twice")
+				up += if boss >= 5 or pack >= 5 then 1 else 0
+				down += if boss <= -5 or pack <= -5 then 1 else 0
+			end
+		end
+		check(up >= 3 and down >= 3, `{id}: better for {up} and worse for {down} of 24 books`)
+	end
+end)
+
+test("Great Relics: four for everyone, eight behind deeds, one at a time", function()
+	equal(#Relics.greats, 12)
+	equal(#Relics.openGreats({}), 4)
+	equal(#Relics.openGreats({ wax_twin = true }), 5)
+	equal(#Relics.openGreats(nil), 12)
+	for _, relic in Relics.greats do
+		if relic.deed then
+			local deed = Deeds.byId[relic.deed]
+			check(deed and deed.opens == "great" and Deeds.ARRIVED[deed.id], `{relic.id} has a deed that opens it`)
+		end
+	end
+	equal(Relics.greatOf({ "warm_wax", "storm_kite" }), "storm_kite")
+	check(Relics.greatOf({ "warm_wax" }) == nil)
+	local simple, both = 0, 0
+	for _, relic in Relics.list do
+		simple += if relic.simple then 1 else 0
+		both += if relic.both then 1 else 0
+		check(not (relic.simple and relic.both), relic.id)
+	end
+	equal(simple, 16)
+	equal(both, 16)
 end)
 
 -- Report -------------------------------------------------------------------------

@@ -494,7 +494,7 @@ function Memory.settleClimb(run, climber, profile, won: boolean, floorsCleared: 
 		local relics = {}
 		for _, id in climber.relics do
 			local relic = Relics.byId[id]
-			if relic and relic.rarity ~= "dark" then
+			if relic and relic.rarity ~= "dark" and relic.rarity ~= "great" then
 				table.insert(relics, id)
 			end
 		end

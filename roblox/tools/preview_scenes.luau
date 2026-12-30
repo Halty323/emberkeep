@@ -147,18 +147,58 @@ function Scenes.hud(rig, w, h)
 	return client
 end
 
+-- A relic's card, with what it does to a book, if one is held.
+local function relicCard(client, id, book)
+	local relic = client.shared("Relics").byId[id]
+	local says, good = client.shared("Gauge").line(book, id, { relics = {}, coins = 60, hp = 4 })
+	return {
+		name = relic.name,
+		description = relic.description,
+		rarity = relic.rarity,
+		tag = relic.tag,
+		color = client.shared("Relics").RARITY_COLOR[relic.rarity],
+		says = says,
+		good = good,
+	}
+end
+
+function Scenes.greats(rig, w, h)
+	local book = nil
+	local client = run(rig, w, h)
+	book = client.shared("Forge").starters(21)[2]
+	client.receive("Offer", {
+		kind = "relic",
+		key = "great:1",
+		title = "Choose a Great Relic",
+		line = "You can carry only one. It changes how you play from here on.",
+		options = { relicCard(client, "moth_queen", book), relicCard(client, "comet_stride", book), relicCard(client, "orbit_heart", book) },
+	})
+	return client
+end
+
+-- Holding a Charged Wick, with two books' worth of name and two relics
+-- cracked by a Glass Sun.
+function Scenes.charge(rig, w, h)
+	return run(rig, w, h, {
+		Charge = 3,
+		SecondBook = "Drowned Almanac",
+		Relics = "warm_wax,twin_flame,glass_sun,moth_wings,charged_wick",
+		Cracked = "twin_flame,moth_wings",
+		DashCharges = 2,
+	})
+end
+
 function Scenes.relics(rig, w, h)
 	local client = run(rig, w, h)
+	local book = client.shared("Forge").starters(21)[2]
 	local function option(id)
-		local relic = client.shared("Relics").byId[id]
-		local color = client.shared("Relics").RARITY_COLOR[relic.rarity]
-		return { name = relic.name, description = relic.description, rarity = relic.rarity, tag = relic.tag, color = color }
+		return relicCard(client, id, book)
 	end
 	client.receive("Offer", {
 		kind = "relic",
 		key = "1",
 		title = "Choose a relic",
-		options = { option("warm_wax"), option("twin_flame"), option("eternal_hearth") },
+		options = { option("burning_glass"), option("heavy_ember"), option("lucky_penny") },
 	})
 	return client
 end

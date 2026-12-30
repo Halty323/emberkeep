@@ -16,6 +16,7 @@ local Config = require(Shared.Config)
 local FoeKinds = require(Shared.Foes)
 local Raids = require(Shared.Raids)
 local Rng = require(Shared.Rng)
+local Stats = require(Shared.Stats)
 
 local Party = require(script.Parent.Party)
 local Spells = require(script.Parent.Spells)
@@ -655,6 +656,17 @@ function Foes.applyStatus(run, foe, stats, climber)
 	end
 	local now = os.clock()
 	local damage = if climber then climber.stats.damage else 1
+	-- Cold Hearth burns nothing; a Single Flame knows only its own element.
+	if climber and climber.book and ((climber.stats.single or 0) > 0 or (climber.stats.cold or 0) > 0) then
+		local held = stats
+		for _, status in { "burn", "chill", "poison" } do
+			if (stats[status] or 0) > 0 and not Stats.lays(climber.stats, climber.book.element, status) then
+				held = if held == stats then table.clone(stats) else held
+				held[status] = 0
+			end
+		end
+		stats = held
+	end
 	if (stats.burn or 0) > 0 then
 		foe.burnUntil = now + (stats.burnTime or 3) * run.rules.burnTime
 		foe.burnPower = math.max(foe.burnPower, stats.burn * 1.8 * damage)
@@ -770,6 +782,7 @@ function Foes.damage(run, foe, amount: number, info): number
 	end
 	foe.hp -= dealt
 	foe.hurtAt = now
+	foe.lastCrit = info.crit == true
 	if foe.room then
 		foe.room.progressAt = now
 	end
@@ -826,6 +839,10 @@ function Foes.damage(run, foe, amount: number, info): number
 	setBossBar(run, foe)
 	if foe.hp <= 0 then
 		Foes.kill(run, foe, info.owner)
+	end
+	-- Cinder Chain: the others feel it too.
+	if info.owner and foe.chainedUntil and cause ~= "link" then
+		run.Greats.share(run, foe, dealt, info.owner)
 	end
 	return dealt
 end

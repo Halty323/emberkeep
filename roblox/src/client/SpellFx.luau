@@ -34,6 +34,13 @@ local geometryParams = RaycastParams.new()
 geometryParams.FilterType = Enum.RaycastFilterType.Include
 
 local onHurt: (() -> ())? = nil
+local onDashBack: (() -> ())? = nil
+
+-- Called when a dash is given back early (Second Wind).
+function SpellFx.onDashBack(fn: () -> ())
+	onDashBack = fn
+end
+
 function SpellFx.setHurtHandler(fn: () -> ())
 	onHurt = fn
 end
@@ -860,6 +867,10 @@ function SpellFx.start()
 					if root then
 						root.AssemblyLinearVelocity += fx.v
 					end
+				end
+			elseif fx.t == "dash" then
+				if fx.u == player.UserId and onDashBack then
+					onDashBack()
 				end
 			elseif fx.t == "seam" then
 				-- The Miner's Lantern: the hidden doorway glows through the

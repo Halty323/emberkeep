@@ -17,6 +17,7 @@ local Calendar = require(Shared.Calendar)
 local Callouts = require(Shared.Callouts)
 local Climbs = require(Shared.Climbs)
 local Config = require(Shared.Config)
+local Dashes = require(Shared.Dashes)
 local FloorGen = require(Shared.FloorGen)
 local Floors = require(Shared.Floors)
 local Forge = require(Shared.Forge)
@@ -46,6 +47,7 @@ local Altar = require(script.Parent.Altar)
 local Foes = require(script.Parent.Foes)
 local Gallery = require(script.Parent.Gallery)
 local Gifts = require(script.Parent.Gifts)
+local Greats = require(script.Parent.Greats)
 local Guests = require(script.Parent.Guests)
 local Hazards = require(script.Parent.Hazards)
 local Loot = require(script.Parent.Loot)
@@ -55,6 +57,7 @@ local Party = require(script.Parent.Party)
 local Powers = require(script.Parent.Powers)
 local Raid = require(script.Parent.Raid)
 local Residue = require(script.Parent.Residue)
+local Rules = require(script.Parent.Rules)
 local Spells = require(script.Parent.Spells)
 local Weaving = require(script.Parent.Weaving)
 local WorldBuilder = require(script.Parent.WorldBuilder)
@@ -66,6 +69,7 @@ local runState = ReplicatedStorage:WaitForChild("RunState") :: Folder
 local notify = Net.event("Notify")
 local offerEvent = Net.event("Offer")
 local resultsEvent = Net.event("Results")
+local spellEvent = Net.event("Spell")
 local shotEndEvent = Net.event("ShotEnd")
 local hitsEvent = Net.event("Hits")
 local fxEvent = Net.event("Fx")
@@ -113,6 +117,7 @@ function RunDirector.relight(run, _room, lantern, climber)
 	if climber then
 		climber.summary.relights += 1
 		Gifts.onRelight(run, climber, lantern)
+		Greats.onRelight(climber, lantern)
 	end
 end
 
@@ -220,6 +225,9 @@ function RunDirector.giveRelic(run, climber, id: string)
 	end
 	if (Relics.byId[id] and Relics.byId[id].effects.compass or 0) > 0 then
 		RunDirector.sendMap(run, climber.player) -- the compass shows the secrets
+	end
+	if relic and relic.rarity == "great" then
+		Greats.taken(run, climber, id)
 	end
 	discover(climber, id)
 end
@@ -451,6 +459,7 @@ function RunDirector.saveClimb(run)
 		seconds = math.floor(os.clock() - run.startedAt),
 		book = 1,
 		bookId = book.id,
+		secondId = if (climber :: any).second then (climber :: any).second.id else nil,
 		relics = table.clone(climber.relics),
 		hp = climber.hp,
 		coins = climber.coins,
@@ -503,7 +512,11 @@ local function restore(run, climber, data): boolean
 	climber.wards = saved.wards
 	climber.active = if saved.active ~= "" then saved.active else nil
 	climber.kitGiven = true -- the kit came with the first floor
+	c.second = if saved.secondId then Forge.lookup(saved.secondId) else nil
 	Party.rebuild(climber)
+	if (climber.stats.two_books or 0) > 0 and not c.second then
+		task.delay(1, Greats.offerSecond, run, climber) -- it was never chosen
+	end
 	climber.hp = math.clamp(saved.hp, 1, climber.stats.max_hp)
 	for key, value in saved.summary do
 		c.summary[key] = value
@@ -775,6 +788,7 @@ function RunDirector.removeClimber(run, player: Player)
 			run.pickups[id] = nil
 		end
 	end
+	Greats.clear(climber)
 	Party.clear(player)
 	refreshPartySize(run)
 	if run.phase ~= "results" then
@@ -898,6 +912,21 @@ local function clearRoom(run, room)
 	if room.plan.type == "boss" then
 		Loot.reliquary(run, room.center + Vector3.new(0, 0, -12), 3, 2.5, `boss:{run.floorNumber}`)
 		buildStair(run, room)
+		if not run.raid and run.floorNumber < run.lastFloor then
+			local lacking = false
+			for _, climber in run.climbersList do
+				lacking = lacking or Relics.greatOf(climber.relics) == nil
+			end
+			if lacking then
+				Loot.greatStand(run, room.center + Vector3.new(-14, 0, -6), `great:{run.floorNumber}`)
+				RunDirector.announce(
+					run,
+					"A Great Relic waits",
+					"Choose one for the climb. It changes how you play.",
+					Relics.RARITY_COLOR.great
+				)
+			end
+		end
 		if run.raid and run.raid.won then
 			run.raid.won = false
 			RunDirector.payWing(run)
@@ -1176,6 +1205,8 @@ function RunDirector.toFloor(run, number: number)
 	run.floorNumber = number
 	Actives.clearFloor(run)
 	Gifts.clearFloor(run)
+	Rules.clearFloor(run)
+	Greats.clearFloor(run)
 	Foes.clearAll(run)
 	Spells.clearAll(run)
 	Loot.clearAll(run)
@@ -1189,6 +1220,7 @@ function RunDirector.toFloor(run, number: number)
 		if climber.downed then
 			Party.revive(climber)
 		end
+		Rules.mend(climber)
 		Memory.floorStarts(run, climber)
 		placeCharacter(run, climber)
 		sendMap(run, climber.player)
@@ -1743,6 +1775,8 @@ function RunDirector.destroy(run)
 	end
 	run.alive = false
 	Gifts.clearFloor(run)
+	Rules.clearFloor(run)
+	Greats.clearFloor(run)
 	Foes.clearAll(run)
 	Spells.clearAll(run)
 	Loot.clearAll(run)
@@ -1850,6 +1884,10 @@ local function flush(run)
 		shotEndEvent:FireAllClients(run.endedShots)
 		run.endedShots = {}
 	end
+	if #run.brightened > 0 then
+		spellEvent:FireAllClients({ k = "bright", ids = run.brightened })
+		run.brightened = {}
+	end
 	if #run.hitQueue > 0 then
 		hitsEvent:FireAllClients(run.hitQueue)
 		run.hitQueue = {}
@@ -1909,6 +1947,7 @@ function RunDirector.start(players: { Player }, seed: number, opts)
 		lobs = {},
 		blockers = {},
 		endedShots = {},
+		brightened = {}, -- spells that have just flown through lantern light
 		hitQueue = {},
 		fxQueue = {},
 		nextShotId = 0,
@@ -1933,6 +1972,7 @@ function RunDirector.start(players: { Player }, seed: number, opts)
 		Altar = Altar,
 		Raid = Raid,
 		Gifts = Gifts,
+		Greats = Greats,
 		Memory = Memory,
 	}
 	active = run
@@ -2002,11 +2042,11 @@ end
 function RunDirector.bindRemotes(onReturn: ((Player) -> ())?)
 	returnToLobby = onReturn
 	Guests.start(RunDirector.current)
-	Net.event("Cast").OnServerEvent:Connect(function(player, aim, assisted)
+	Net.event("Cast").OnServerEvent:Connect(function(player, aim, assisted, letGo)
 		local run = active
 		local climber = run and run.climbers[player]
 		if climber and typeof(aim) == "Vector3" then
-			Spells.cast(run, climber, aim, assisted == true)
+			Spells.cast(run, climber, aim, assisted == true, letGo == true)
 		end
 	end)
 	Net.event("Dash").OnServerEvent:Connect(function(player, dir)
@@ -2016,11 +2056,11 @@ function RunDirector.bindRemotes(onReturn: ((Player) -> ())?)
 			return
 		end
 		local now = os.clock()
-		if now + 0.08 < climber.dashReadyAt then
+		if not Dashes.use(climber.dashes, now, Party.dashCount(climber), Party.dashCooldown(climber), 0.08) then
 			return
 		end
-		climber.dashReadyAt = now + Party.dashCooldown(climber)
-		climber.dashUntil = now + Config.DASH_GRACE
+		Rules.toll(climber)
+		climber.dashUntil = now + Config.DASH_GRACE * (if Party.dashReach(climber) > 1 then 1.6 else 1)
 		local root = Party.root(climber)
 		if root then
 			Spells.makeNoise(run, root.Position, 0.6)
@@ -2058,7 +2098,9 @@ function RunDirector.bindRemotes(onReturn: ((Player) -> ())?)
 			end
 			return
 		end
-		if kind == "book" and type(index) == "number" and run.raid then
+		if kind == "book" and key == "second" and type(index) == "number" then
+			Greats.takeSecond(run, climber, math.floor(index))
+		elseif kind == "book" and type(index) == "number" and run.raid then
 			Raid.chooseBook(run, climber, math.floor(index))
 		elseif kind == "book" and type(index) == "number" and not climber.book then
 			local books = climber.books or Forge.starters(run.bookSeed or run.seed)

@@ -12,8 +12,10 @@ local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Config = require(Shared.Config)
 
 local Gifts = require(script.Parent.Gifts)
+local Greats = require(script.Parent.Greats)
 local Party = require(script.Parent.Party)
 local RelicPowers = require(script.Parent.RelicPowers)
+local Rules = require(script.Parent.Rules)
 local TreePowers = require(script.Parent.TreePowers)
 
 local Powers = {}
@@ -83,17 +85,19 @@ Powers.refreshBonus = refreshBonus
 -- Casting ---------------------------------------------------------------------
 
 -- What this cast is: War Drum's Great Cast every fourth (third with
--- Overture) cast is stronger and larger.
-function Powers.castOptions(_run, climber)
-	local opts = { scale = 1, size = 0 }
+-- Overture) cast is stronger and larger. `gathered` is how many casts a
+-- Charged Wick has put into this one.
+function Powers.castOptions(run, climber, gathered: number?)
+	local opts = { scale = Rules.castScale(climber, gathered or 1), size = 0, gathered = gathered or 1 }
 	if (climber.stats.crescendo or 0) > 0 then
 		local every = if climber.pairings.overture then 3 else 4
 		if climber.casts % every == 0 then
-			opts.scale = if climber.pairings.overture then 3 else 2
+			opts.scale *= if climber.pairings.overture then 3 else 2
 			opts.size = 0.5
 			opts.great = true
 		end
 	end
+	Greats.castOptions(run, climber, opts, gathered or 1)
 	return opts
 end
 
@@ -101,6 +105,8 @@ end
 function Powers.afterCast(run, climber, origin: Vector3, dir: Vector3, opts)
 	local Spells = run.Spells
 	local stats = climber.stats
+	Rules.afterCast(run, climber, opts.gathered)
+	Greats.afterCast(run, climber, dir, opts)
 	if opts.great then
 		Spells.fx(run, { t = "ring", p = origin - Vector3.new(0, 3, 0), r = 1.8 * S, c = Color3.fromHex("ffd0a0") })
 		Spells.fx(run, { t = "shake", m = 0.1, p = origin })
@@ -113,13 +119,14 @@ function Powers.afterCast(run, climber, origin: Vector3, dir: Vector3, opts)
 			table.insert(spots, side)
 		end
 		for _, s in spots do
-			Spells.release(
-				run,
-				climber,
-				origin + s * PHANTOM_REACH,
-				dir,
-				{ scale = opts.scale * PHANTOM_SHARE, size = opts.size, tint = 0.4, beat = opts.beat }
-			)
+			Spells.release(run, climber, origin + s * PHANTOM_REACH, dir, {
+				scale = opts.scale * PHANTOM_SHARE,
+				size = opts.size,
+				tint = 0.4,
+				beat = opts.beat,
+				book = opts.book,
+				airborne = opts.airborne,
+			})
 		end
 	end
 	-- Echo Bell: the cast rings out again a moment later (twice with Choir).
@@ -135,6 +142,8 @@ function Powers.afterCast(run, climber, origin: Vector3, dir: Vector3, opts)
 						size = opts.size,
 						tint = 0.3 + 0.15 * i,
 						beat = opts.beat,
+						book = opts.book,
+						airborne = opts.airborne,
 					})
 				end
 			end)
@@ -168,9 +177,10 @@ end
 -- Hitting ---------------------------------------------------------------------
 
 -- How a hit is changed before it lands: the Spyglass reaches, Deadeye
--- never misses a far foe, the grail and the magpie add their shine.
+-- never misses a far foe. (What the grail and the magpie add is in the
+-- spell's damage already, Spells.damageOf.)
 function Powers.beforeHit(_run, climber, foe, stats)
-	local scale = climber.powerDamage or 1
+	local scale = 1
 	local forcedCrit = false
 	local root = Party.root(climber)
 	if root and ((stats.focus or 0) > 0 or climber.pairings.deadeye) then
@@ -197,6 +207,7 @@ end
 function Powers.afterHit(run, climber, foe, damage: number, stats, at: Vector3, crit: boolean, elements)
 	TreePowers.afterHit(run, climber, foe, damage, crit)
 	RelicPowers.afterHit(run, climber, foe, damage, crit)
+	Greats.afterHit(climber, foe)
 	local Spells = run.Spells
 	local Foes = run.Foes
 	local now = os.clock()
@@ -379,6 +390,8 @@ function Powers.onKill(run, climber, foe)
 	end
 	TreePowers.onKill(run, climber, foe)
 	RelicPowers.onKill(run, climber, foe)
+	Rules.onKill(run, climber, foe)
+	Greats.onKill(run, climber, foe)
 	Gifts.onKill(run, climber, foe)
 	run.Memory.felled(run, climber, foe)
 end
@@ -394,6 +407,7 @@ function Powers.onDash(run, climber, dir: Vector3)
 	end
 	TreePowers.onDash(run, climber, root)
 	RelicPowers.onDash(run, climber, root)
+	Greats.onDash(run, climber, dir)
 	dir = flat(dir)
 	-- Snowglobe and Comet Heart: a ring of icy sparks.
 	if (stats.dash_nova or 0) > 0 then
@@ -406,7 +420,7 @@ function Powers.onDash(run, climber, dir: Vector3)
 	end
 	-- Seismic Boots: where the dash ends, the floor erupts (twice with Aftershock).
 	if (stats.quake or 0) > 0 then
-		local land = root.Position + dir * Config.DASH_SPEED * Config.DASH_TIME
+		local land = root.Position + dir * Config.DASH_SPEED * Config.DASH_TIME * Party.dashReach(climber)
 		land = Vector3.new(land.X, run.world.origin.Y, land.Z)
 		local element = if climber.book then climber.book.element else ""
 		local status = ({ ember = { burn = 1 }, frost = { chill = 1 }, venom = { poison = 1 } })[element] or {}
@@ -447,6 +461,7 @@ end
 
 -- A blow that landed: thorns sear every foe nearby.
 function Powers.onHurt(run, climber)
+	Rules.onHurt(run, climber)
 	local stats = climber.stats
 	if (stats.thorns or 0) <= 0 then
 		return
@@ -467,6 +482,7 @@ end
 -- A blow the guard took: Bramble Ward throws a ring of thorns.
 function Powers.onBlocked(run, climber)
 	RelicPowers.onBlocked(run, climber)
+	Rules.onBlocked(run, climber)
 	if not climber.pairings.bramble_ward then
 		return
 	end
@@ -481,6 +497,8 @@ end
 function Powers.onRoomCleared(_run, climber)
 	TreePowers.onRoomCleared(_run, climber)
 	RelicPowers.onRoomCleared(_run, climber)
+	Rules.onRoomCleared(_run)
+	Greats.onRoomCleared(climber)
 	local stats = climber.stats
 	climber.roomsCleared = (climber.roomsCleared or 0) + 1
 	if (stats.heal_each_room or 0) > 0 then
@@ -503,6 +521,8 @@ end
 -- A fight begins in the climber's room.
 function Powers.onFightBegan(run, climber)
 	RelicPowers.onFightBegan(run, climber)
+	Rules.onFightBegan(run, climber)
+	Greats.onFightBegan(run, climber)
 	Gifts.onFightBegan(run, climber)
 end
 
@@ -548,6 +568,8 @@ Powers.ORBIT_SPEED = ORBIT_SPEED
 
 function Powers.step(run, dt: number)
 	RelicPowers.step(run, dt)
+	Rules.step(run, dt)
+	Greats.step(run, dt)
 	run.orbitTick = (run.orbitTick or 0) - dt
 	if run.orbitTick > 0 then
 		return

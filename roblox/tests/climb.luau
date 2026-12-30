@@ -847,6 +847,9 @@ function Bots.fight(server: any, run: any, player: any, prefer: ((any) -> number
 		server.fire(player, "Dash", far)
 	end
 	server.fire(player, "Cast", run.Foes.center(best) - (here + eye), true)
+	if (climber.charge or 0) >= 5 then
+		server.fire(player, "Cast", run.Foes.center(best) - (here + eye), true, true) -- a Charged Wick is let go
+	end
 end
 
 -- Shoots at a lantern until it burns.
@@ -3039,6 +3042,430 @@ test("Deeds count as they happen, and a pin shows how far along", function()
 	check(table.find(results.deeds, "lamplit_choir"), "the results list it")
 	check(table.find(results.deeds, "dancer"), "and a floor without a scratch")
 	check(profileOf(server, ann).deeds.counts.lamplighter >= 10, "totals are kept")
+end)
+
+-- The relics of the third content update ---------------------------------------------------------
+
+local Relics = nil :: any
+local function combatRoom(run: any): any
+	for _, id in run.world.plan.order do
+		if run.world.rooms[id].plan.type == "combat" then
+			return run.world.rooms[id]
+		end
+	end
+	return nil
+end
+
+-- A climber alone in a tower, wearing just these relics, with a fight on.
+local function wearing(ids: { string }, seed: number?, book: string?): (any, any, any, any, any)
+	local server, run = towerWith({ "Ann" }, "climb", function() end, seed)
+	local ann = server.players[1]
+	local a = run.climbers[ann]
+	if book then
+		run.Party.setBook(a, server.shared("Forge").lookup(book))
+	end
+	for _, id in ids do
+		run.Director.giveRelic(run, a, id)
+	end
+	local room = combatRoom(run)
+	walkIn(server, run, room)
+	untouchable(run)
+	return server, run, ann, a, room
+end
+
+local function anyFoe(run: any): any
+	for _, foe in run.foes do
+		if foe.alive and not foe.inert and foe.targetable then
+			return foe
+		end
+	end
+	return nil
+end
+
+test("Every new relic wins a fight with any book", function()
+	local server, run = towerWith({ "Ann" }, "climb", function() end, 90210)
+	local ann = server.players[1]
+	local a = run.climbers[ann]
+	Relics = server.shared("Relics")
+	local Forge = server.shared("Forge")
+	local room = combatRoom(run)
+	local tried, times = 0, {}
+	for i, relic in Relics.list do
+		if not (relic.both or relic.rarity == "great" or (not relic.simple and i <= 60)) then
+			continue
+		end
+		tried += 1
+		run.Greats.makeRoom(run, a)
+		a.relics = {}
+		run.Party.setBook(a, Forge.write(7000 + i, 1, 0))
+		run.Director.giveRelic(run, a, relic.id)
+		if a.secondBooks then
+			server.fire(ann, "Choose", { kind = "book", key = "second", index = 2 })
+			check(a.second, "a second book")
+		end
+		a.coins = 30
+		run.Party.rebuild(a)
+		Bots.put(ann, run.world.startPosition + Vector3.new(0, 3, 0))
+		run.roomState[room.id] = nil
+		server.pass(0.3)
+		walkIn(server, run, room)
+		local met = {}
+		for _, foe in run.foes do
+			table.insert(met, foe.kind)
+		end
+		local ok, seconds = pcall(brawl, server, run, 150)
+		if measure and ok and seconds > 30 then
+			print(`{relic.id} with {a.book.id} {a.book.description}: {seconds}: {table.concat(met, ", ")}`)
+		end
+		check(ok, `{relic.id} with {a.book.name}: {seconds}`)
+		times[tried] = `{relic.id} {math.floor(seconds)}`
+	end
+	check(tried > 35, `{tried} relics tried`)
+	if measure then
+		print(table.concat(times, ", "))
+	end
+end)
+
+test("A coin, a rush, a clock, a hearth and honey", function()
+	local ids = { "sugar_rush", "honeycomb", "old_clock", "eternal_hearth", "blood_orange", "moth_wings", "misers_scale" }
+	local server, run, ann, a = wearing(ids, 11)
+	-- Sugar Rush: quicker for four seconds.
+	local slow, pace = run.Party.cooldown(a), ann.Character.Humanoid.WalkSpeed
+	run.Loot.apply(run, a, "copper_coin")
+	check(run.Party.cooldown(a) < slow * 0.8, "casting quickens")
+	check(ann.Character.Humanoid.WalkSpeed > pace * 1.2, "and so do the feet")
+	server.pass(4.3)
+	check(math.abs(ann.Character.Humanoid.WalkSpeed - pace) < 0.01, "and then it is over")
+	-- Honeycomb: the tenth fall.
+	local foe = anyFoe(run)
+	a.honeyKills = 9
+	a.hp = 3
+	run.Greats.clear(a)
+	for _, hearth in run.hearths do
+		hearth.left = 0
+	end
+	run.Foes.damage(run, foe, 1e6, { owner = a, cause = "shot" })
+	equal(#run.honey, 1, "a drop of honey")
+	Bots.put(ann, run.honey[1].at + Vector3.new(0, 1.5, 0))
+	server.pass(0.2)
+	equal(a.hp, 4, "it heals")
+	equal(#run.honey, 0)
+	-- Eternal Hearth: it mends whoever stands by it.
+	local hearth = run.hearths[1]
+	hearth.left = 4
+	Bots.put(ann, hearth.at + Vector3.new(0, 3, 0))
+	server.pass(5.2)
+	equal(a.hp, 5, "the hearth mends")
+	equal(hearth.left, 3)
+	hearth.left = 0
+	-- Blood Orange: what cannot be used goes into the next five casts.
+	a.hp = a.stats.max_hp
+	run.Party.heal(a, 1)
+	equal(run.Powers.castOptions(run, a).scale, 2)
+	equal(a.squeezed, 4)
+	-- Old Clock.
+	a.clockWait = 0.05
+	server.pass(0.2)
+	foe = anyFoe(run)
+	check(foe.dazedUntil > now, "time stops for every foe")
+	-- Moth Wings: two dashes, and no third.
+	server.pass(3)
+	a.dashUntil = 0
+	server.fire(ann, "Dash", Vector3.new(1, 0, 0))
+	check(a.dashUntil > now, "one")
+	a.dashUntil = 0
+	server.fire(ann, "Dash", Vector3.new(1, 0, 0))
+	check(a.dashUntil > now, "two")
+	a.dashUntil = 0
+	server.fire(ann, "Dash", Vector3.new(1, 0, 0))
+	equal(a.dashUntil, 0, "not three")
+	-- Miser's Scale: a purse is worth something.
+	a.coins = 0
+	local poor = run.Spells.baseDamage(a)
+	a.coins = 100
+	check(math.abs(run.Spells.baseDamage(a) / poor - 2) < 0.01, "a hundred coins double it")
+	clearRoom(server, run, 200)
+	equal(#run.hearths, 0, "the hearth goes out with the fight")
+end)
+
+test("Glass Sun cracks a relic with every hit, until the next floor", function()
+	local server, run, _, a = wearing({ "glass_sun", "heartstone", "warm_wax" }, 12)
+	a.graceUntil, a.hp = 0, a.stats.max_hp
+	local whole = a.stats.max_hp
+	equal(whole, 10)
+	for _ = 1, 3 do
+		a.graceUntil, a.dashUntil = 0, 0
+		run.Director.hurtClimber(run, a, 1, "a test")
+	end
+	check(a.cracked.heartstone and a.cracked.warm_wax, "both are cracked, one a blow")
+	check(not a.cracked.glass_sun, "the sun itself never is")
+	equal(a.stats.max_hp, 6)
+	equal(a.hp + a.crackedHearts, 7, "three blows, and the hearts that went with the stone")
+	untouchable(run)
+	clearRoom(server, run, 200)
+	run.Director.nextFloor(run)
+	equal(a.cracked, nil)
+	equal(a.stats.max_hp, 10, "and they come back whole")
+	equal(a.hp, 7)
+end)
+
+test("Cold Hearth never burns, a Single Flame knows one element", function()
+	local server, run, _, a = wearing({ "cold_hearth" }, 13)
+	local foe = anyFoe(run)
+	run.Foes.applyStatus(run, foe, { burn = 2, chill = 1 }, a)
+	equal(foe.burnUntil > now, false, "no fire")
+	check(foe.chillUntil > now, "but cold")
+	a.relics = { "single_flame" }
+	run.Party.rebuild(a)
+	local own = ({ frost = "chillUntil", ember = "burnUntil", venom = "poisonUntil" })[a.book.element]
+	foe = anyFoe(run)
+	foe.burnUntil, foe.chillUntil, foe.poisonUntil = 0, 0, 0
+	run.Foes.applyStatus(run, foe, { burn = 1, chill = 1, poison = 1 }, a)
+	for _, key in { "burnUntil", "chillUntil", "poisonUntil" } do
+		equal(foe[key] > now, key == own, key)
+	end
+	equal(#a.elements, 1)
+	server.pass(0.1)
+end)
+
+test("Great Relics: a wick, a twin, a comet, a chain and moths", function()
+	-- Charged Wick: five casts gathered, one let go.
+	local server, run, ann, a = wearing({ "charged_wick" }, 21)
+	local casts = a.casts
+	for _ = 1, 60 do
+		server.fire(ann, "Cast", Vector3.new(0, 0, -1), false)
+		server.pass(0.1)
+	end
+	equal(a.casts, casts, "nothing leaves the hand while it is held")
+	equal(ann:GetAttribute("Charge"), 5)
+	server.fire(ann, "Cast", Vector3.new(0, 0, -1), false, true)
+	equal(a.casts, casts + 1)
+	equal(ann:GetAttribute("Charge"), 0)
+	server.fire(ann, "Cast", Vector3.new(0, 0, -1), false)
+	server.pass(4)
+	server.fire(ann, "Cast", Vector3.new(0, 0, -1), false)
+	server.pass(4)
+	check(a.casts >= casts + 2, "a word lost on the way does not hold a spell for ever")
+
+	local function now_with(id: string)
+		run.Greats.makeRoom(run, a)
+		a.relics = {}
+		run.Director.giveRelic(run, a, id)
+		equal(#a.relics, 1)
+		server.pass(2)
+	end
+	-- Wax Twin: it stands where the dash began, casts, and melts after four blows.
+	now_with("wax_twin")
+	local from = Bots.at(ann)
+	server.fire(ann, "Dash", Vector3.new(1, 0, 0))
+	check(a.twin and run.Foes.dist2(a.twin.at, from) < 0.1, "the twin stands where she stood")
+	server.pass(1)
+	local lured = 0
+	for _, foe in run.foes do
+		lured += if run.Greats.lure(run, foe) then 1 else 0
+	end
+	for _ = 1, 4 do
+		if a.twin then
+			a.twin.hitAt = 0
+			run.Greats.strikeTwin(run, a)
+		end
+	end
+	equal(a.twin, nil, "it melts")
+	-- Comet Stride: what stands in the way is struck.
+	now_with("comet_stride")
+	local foe = anyFoe(run)
+	foe.hp, foe.maxHp = 1e6, 1e6
+	foe.dazedUntil = now + 5
+	Bots.put(ann, foe.position + Vector3.new(-8, 3, 0))
+	local struck = 0
+	local real = run.Spells.strike
+	run.Spells.strike = function(...)
+		struck += 1
+		return real(...)
+	end
+	server.fire(ann, "Dash", Vector3.new(1, 0, 0))
+	server.pass(0.6)
+	run.Spells.strike = real
+	check(struck >= 1, "the dash strikes")
+	-- Cinder Chain: what one suffers, the others feel.
+	now_with("cinder_chain")
+	local two = {}
+	for _, f in run.foes do
+		if f.alive and not f.inert and f.targetable and #two < 2 then
+			f.hp, f.maxHp = 1e6, 1e6
+			table.insert(two, f)
+		end
+	end
+	if #two == 2 then
+		run.Greats.afterHit(a, two[1])
+		run.Greats.afterHit(a, two[2])
+		local hp = two[2].hp
+		run.Foes.damage(run, two[1], 100, { owner = a, cause = "shot" })
+		check(two[2].hp < hp, "the other feels it")
+	end
+	-- Powder Heart: a dash leaves a bomb that never hurts its maker.
+	now_with("powder_heart")
+	a.graceUntil = 0
+	server.fire(ann, "Dash", Vector3.new(1, 0, 0))
+	equal(#run.bombs, 1)
+	a.graceUntil, a.dashUntil, a.hp = 0, 0, a.stats.max_hp
+	local bomb = table.remove(run.bombs)
+	bomb.position = run.Foes.groundOf(run, Bots.at(ann))
+	run.actor = nil
+	run.Actives.detonate(run, bomb)
+	equal(a.hp, a.stats.max_hp)
+	untouchable(run)
+	-- Moth Queen: every fall hatches one, eight at most.
+	now_with("moth_queen")
+	for _ = 1, 12 do
+		run.Greats.onKill(run, a, two[1])
+	end
+	equal(#run.moths, 8)
+	-- Storm Kite: in the air it rains.
+	now_with("storm_kite")
+	equal(ann:GetAttribute("Jumps"), 2)
+	check(not run.Powers.castOptions(run, a).airborne, "feet on the floor")
+	Bots.put(ann, Bots.at(ann) + Vector3.new(0, 6, 0))
+	check(run.Powers.castOptions(run, a).airborne, "in the air")
+	-- Wild Page: a new book.
+	local book = a.book.id
+	now_with("wild_page")
+	check(a.book.id ~= book, "the book is another")
+	-- Blood Candle: one heart, three wards.
+	now_with("blood_candle")
+	equal(a.stats.max_hp, 2)
+	equal(a.stats.shield, 3)
+end)
+
+test("The Lamplit Choir: two lanterns out, and those relit cast", function()
+	local server, run, ann, a, room = wearing({ "lamplit_choir" }, 31)
+	local dead = {}
+	for _, lantern in room.lanterns do
+		if not lantern.burning then
+			table.insert(dead, lantern)
+		end
+	end
+	check(#dead >= math.min(2, #room.lanterns), `{#dead} of {#room.lanterns} lanterns are out`)
+	if dead[1] then
+		run.Director.relight(run, room, dead[1], a)
+		local releases = 0
+		local real = run.Spells.release
+		run.Spells.release = function(...)
+			releases += 1
+			return real(...)
+		end
+		server.pass(6)
+		run.Spells.release = real
+		check(releases >= 1, "the lantern casts")
+	end
+	check(ann, "still here")
+end)
+
+test("Two Books take turns, and a saved climb brings both back", function()
+	local server, run = towerWith({ "Ann" }, "climb", function() end, 41)
+	local ann = server.players[1]
+	local a = run.climbers[ann]
+	run.Director.giveRelic(run, a, "two_books")
+	local offers = server.got(ann, "Offer", "book")
+	local offer = offers[#offers]
+	equal(offer.key, "second")
+	equal(#offer.options, 3)
+	server.fire(ann, "Choose", { kind = "book", key = "second", index = 3 })
+	equal(a.second.id, offer.options[3].id)
+	check(a.second.element ~= a.book.element, "another element")
+	equal(ann:GetAttribute("SecondBook"), a.second.name)
+	local used = {}
+	local real = run.Weaving.release
+	run.Weaving.release = function(r, c, o, d, opts)
+		used[(opts.book or c.book).id] = true
+		return real(r, c, o, d, opts)
+	end
+	for _ = 1, 30 do
+		server.fire(ann, "Cast", Vector3.new(0, 0, -1), false)
+		server.pass(0.2)
+	end
+	run.Weaving.release = real
+	check(used[a.book.id] and used[a.second.id], "both are cast")
+	run.Director.nextFloor(run)
+	local saved = profileOf(server, ann).resume
+	equal(saved.secondId, a.second.id)
+	equal(server.shared("Climbs").clean(saved).secondId, a.second.id)
+end)
+
+test("A Great Relic waits after a boss, once, and only the opened ones", function()
+	local server, run = towerWith({ "Ann", "Bo" }, "climb", function(data, i)
+		if i == 1 then
+			data.deeds.done.wax_twin = true
+		end
+	end, 51)
+	local ann, bo = server.players[1], server.players[2]
+	untouchable(run)
+	climbFloor(server, run, function()
+		local stand = run.world.interact:FindFirstChild("GreatPedestal")
+		if stand then
+			local prompt = stand:FindFirstChildOfClass("ProximityPrompt")
+			local Rel = server.shared("Relics")
+			for _, p in { ann, bo } do
+				if not Rel.greatOf(run.climbers[p].relics) then
+					server.trigger(prompt, p)
+					local offers = server.got(p, "Offer", "relic")
+					local offer = offers[#offers]
+					equal(#offer.options, 3)
+					for _, card in offer.options do
+						local relic = Rel.byId[card.id]
+						equal(relic.rarity, "great")
+						check(not relic.deed or (p == ann and relic.deed == "wax_twin"), `{relic.id} is open to them`)
+					end
+					server.fire(p, "Choose", { kind = "relic", key = offer.key, index = 1 })
+					check(Rel.greatOf(run.climbers[p].relics), "taken")
+					local before = #server.got(p, "Offer", "relic")
+					server.trigger(prompt, p)
+					equal(#server.got(p, "Offer", "relic"), before, "no second one")
+				end
+			end
+		end
+	end)
+	check(server.shared("Relics").greatOf(run.climbers[ann].relics), "a Great Relic was offered")
+end)
+
+test("The Training Yard lends one Great Relic at a time", function()
+	local server, run = towerWith({ "Ann" }, "yard", function() end)
+	local ann = server.players[1]
+	local a = run.climbers[ann]
+	local prompt = run.world.interact:FindFirstChild("GreatPedestal"):FindFirstChildOfClass("ProximityPrompt")
+	for _ = 1, 6 do
+		server.trigger(prompt, ann)
+		Bots.choose(server, ann)
+		server.pass(1)
+		Bots.choose(server, ann) -- a second book, if that is what it was
+		local n = 0
+		for _, id in a.relics do
+			n += if server.shared("Relics").byId[id].rarity == "great" then 1 else 0
+		end
+		equal(n, 1)
+		server.pass(2)
+	end
+end)
+
+test("An offer has at most one relic that only adds to a number", function()
+	local server, run = towerWith({ "Ann" }, "climb", function() end, 61)
+	local a = run.climbers[server.players[1]]
+	local byId = server.shared("Relics").byId
+	local simple, both, offers = 0, 0, 200
+	for i = 1, offers do
+		local n = 0
+		for _, id in run.Loot.offerRelics(run, a, `test:{i}`, 3, 1) do
+			n += if byId[id].simple then 1 else 0
+			both += if byId[id].both then 1 else 0
+		end
+		check(n <= 1, `{n} simple relics in one offer`)
+		simple += n
+	end
+	check(simple > offers * 0.2, `{simple} simple relics in {offers} offers: they are still there`)
+	check(both > offers * 0.2, `{both} relics that cut both ways in {offers} offers`)
+	if measure then
+		print(`{simple} simple, {both} both ways in {offers} offers`)
+	end
 end)
 
 for _, failure in failures do

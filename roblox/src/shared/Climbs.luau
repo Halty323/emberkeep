@@ -202,6 +202,7 @@ export type Resume = {
 	seconds: number, -- time already climbed
 	book: number, -- which of the seed's starter books, in saves before living books
 	bookId: string?, -- the book carried, pages and all
+	secondId: string?, -- the other book, with Two Books
 	relics: { string },
 	hp: number,
 	coins: number,
@@ -275,6 +276,7 @@ function Climbs.clean(record: any): Resume?
 	record.twists = Twists.clean(record.twists)
 	record.active = if type(record.active) == "string" then record.active else ""
 	record.bookId = if type(record.bookId) == "string" and #record.bookId < 200 then record.bookId else nil
+	record.secondId = if type(record.secondId) == "string" and #record.secondId < 200 then record.secondId else nil
 	record.relics = strings(record.relics, 200)
 	record.discoveries = strings(record.discoveries, 200)
 	record.floorIds = strings(record.floorIds, 10)

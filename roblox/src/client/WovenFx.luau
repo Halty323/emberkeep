@@ -390,6 +390,7 @@ local function addShots(message)
 			homing = message.h or 0,
 			bounce = message.b or 0,
 			linger = message.lg,
+			swell = message.sw,
 			wait = if wait > 0 then wait else nil,
 			orbit = orbit or nil,
 			-- What Flight flies.
@@ -430,6 +431,28 @@ local function endShot(shot, burst: boolean)
 	end
 end
 
+-- A spell that swells as it flies, a step at a time.
+local function grow(v, scale: number)
+	if v.scale == scale then
+		return
+	end
+	v.scale = scale
+	for _, one in v.pieces do
+		one.size = one.size or one.part.Size
+		one.away = one.away or one.at.Position
+		one.part.Size = one.size * scale
+		one.at = one.at.Rotation + one.away * scale
+	end
+end
+
+-- A spell that has flown through lantern light and carries some with it.
+local LIT = Color3.fromHex("ffe6a8")
+local function brighten(v)
+	for _, one in v.pieces do
+		one.part.Color = LIT
+	end
+end
+
 local function show(shot)
 	local v = shot.visual
 	if not v then
@@ -439,6 +462,12 @@ local function show(shot)
 		if shot.foe then
 			rim(v, math.max(shot.radius, 0.7))
 		end
+		if shot.bright then
+			brighten(v)
+		end
+	end
+	if shot.swell and not shot.wait then
+		grow(v, 1 + (shot.swell - 1) * math.floor(math.min(1, shot.age / shot.life) * 6) / 6)
 	end
 	place(v, shot.pos, shot.dir)
 end
@@ -547,7 +576,7 @@ local function drawBeam(message)
 	if #points < 2 then
 		return
 	end
-	local book = bookHeldBy(message.o)
+	local book = if message.b then bookOf(message.b) else bookHeldBy(message.o)
 	local look = if book then book.lines.look else nil
 	local style = if look then look.trail else "ribbon"
 	local color, wide = message.c, message.w * 1.1
@@ -836,6 +865,17 @@ function WovenFx.onSpell(message)
 			if message.s then
 				shot.life = message.s
 				shot.straight = true
+			end
+			shot.life = message.l or shot.life
+		end
+	elseif message.k == "bright" then
+		for _, id in message.ids do
+			local shot = shots[id]
+			if shot then
+				shot.bright = true
+				if shot.visual then
+					brighten(shot.visual)
+				end
 			end
 		end
 	elseif message.k == "hold" then

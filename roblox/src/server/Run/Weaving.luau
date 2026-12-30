@@ -17,10 +17,14 @@
 --   returning        the path turns home (harder, if it already did)
 --   weaving, hanging, forking, behind you, beside you: the same for all
 --
+-- The relics that bend a whole cast (melted into one, flying backwards,
+-- circling first, raining down) have their rules in Shared/Bends.
+--
 -- Shared/Proving plays the same rules in a flat arena to set each book's
 -- damage: change one and change the other.
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local Bends = require(Shared.Bends)
 local Config = require(Shared.Config)
 local Flight = require(Shared.Flight)
 local Net = require(Shared.Net)
@@ -50,27 +54,28 @@ local SEEK = 9 * S
 local flat, yaw = Spells.flat, Spells.yaw
 
 -- The elements a cast carries. Elemental Dice rolls one more for each.
-function Weaving.elementsOf(run, climber): { string }
-	if (climber.stats.elemental_dice or 0) <= 0 or not climber.book then
-		return climber.elements
+function Weaving.elementsOf(run, climber, own: { string }?): { string }
+	local mine = own or climber.elements
+	if (climber.stats.elemental_dice or 0) <= 0 or (climber.stats.single or 0) > 0 or not climber.book then
+		return mine
 	end
 	local others = {}
 	for _, ink in Woven.INK_ORDER do
-		if not table.find(climber.elements, ink) then
+		if not table.find(mine, ink) then
 			table.insert(others, ink)
 		end
 	end
 	if #others == 0 then
-		return climber.elements
+		return mine
 	end
-	local elements = table.clone(climber.elements)
+	local elements = table.clone(mine)
 	table.insert(elements, others[run.rng:int(1, #others)])
 	return elements
 end
 
 -- What one cast is made of. Everything it throws points back at this.
 local function context(run, climber, opts, beat)
-	local book = climber.book
+	local book = opts and opts.book or climber.book
 	local stats = Stats.forSpell(climber.stats, book.effects)
 	if climber.pairings.last_stand and climber.hp <= climber.stats.max_hp / 2 then
 		stats.pierce = (stats.pierce or 0) + 1
@@ -78,7 +83,9 @@ local function context(run, climber, opts, beat)
 	if climber.pairings.candlemaker or (book.element == "wax" and (climber.resonance or 0) > 0) or (stats.wax_trail or 0) > 0 then
 		stats.candle = 1
 	end
-	stats.size = math.clamp((stats.size + (opts and opts.size or 0)) * beat.size, 0.5, 4)
+	local lines = Bends.lines(book.lines, stats, opts ~= nil and opts.airborne)
+	local count, hand, melted, grown = Bends.count(lines, stats)
+	stats.size = math.clamp((stats.size + (opts and opts.size or 0)) * beat.size * grown, 0.5, 5)
 	-- Bursts and shatters come where a spell ends, which this module knows
 	-- better than a strike does.
 	local hit = table.clone(stats)
@@ -86,7 +93,7 @@ local function context(run, climber, opts, beat)
 	hit.split = 0
 	-- Counted and lucky effects go by how hard the book hits: nine sparks a
 	-- cast are nine small chances, not nine whole ones.
-	hit.weight = math.clamp(book.damage / (Weaving.BOLT * book.cooldown), 0.12, 1)
+	hit.weight = math.clamp(book.damage * melted / (Weaving.BOLT * book.cooldown), 0.12, 1)
 	if book.lines.body.id == "orb" then
 		hit.knockback = (hit.knockback or 1) * 0.35 -- it grinds; it does not bat foes away
 	end
@@ -98,12 +105,14 @@ local function context(run, climber, opts, beat)
 		run = run,
 		climber = climber,
 		book = book,
-		lines = book.lines,
+		lines = lines,
+		count = count,
+		hand = hand,
 		path = Flight.with(book.lines.path, (stats.wave or 0) > 0, (stats.accel or 0) > 0, (stats.returning or 0) > 0),
 		stats = stats,
 		hit = hit,
-		elements = Weaving.elementsOf(run, climber),
-		damage = Spells.damageOf(climber, book, stats) * (opts and opts.scale or 1) * beat.damage,
+		elements = Weaving.elementsOf(run, climber, if book ~= climber.book then climber.secondElements else nil),
+		damage = Spells.damageOf(climber, book, stats) * (opts and opts.scale or 1) * beat.damage * melted,
 		color = color,
 		mirror = beat.mirror,
 		casts = beat.casts,
@@ -131,7 +140,8 @@ local function aimedAt(ctx, origin: Vector3, dir: Vector3): Vector3
 	local floor = run.world.origin.Y
 	local ahead = flat(dir)
 	local best, bestScore = nil, math.cos(math.rad(14))
-	for _, foe in run.foes do
+	-- With a Blindfold on, it is the floor you aim at and nothing else.
+	for _, foe in if (ctx.stats.blind or 0) > 0 then {} else run.foes do
 		if foe.alive and foe.targetable and not foe.inert then
 			local to = Vector3.new(foe.position.X - origin.X, 0, foe.position.Z - origin.Z)
 			if to.Magnitude > 0.5 and to.Magnitude < reach + 2 * S then
@@ -176,6 +186,36 @@ local function traveller(ctx, pos: Vector3, dir: Vector3, mirror: number, share:
 		damage = ctx.damage,
 		hit = {},
 	}
+end
+
+-- Backwards Ink: a spell starts where it would have ended, coming home.
+-- (Spells that close in from around a foe already come from out there.)
+local function turnRound(ctx, spell)
+	if (ctx.stats.backwards or 0) <= 0 or ctx.hand == "surround" then
+		return
+	end
+	local far = Bends.far(ctx.path, ctx.stats) * S
+	local ahead = flat(spell.dir)
+	local to = spell.pos + ahead * far
+	local wall = Spells.wallHit(ctx.run, spell.pos, to)
+	if wall then
+		to = wall.Position - ahead * 0.6
+	end
+	local gone = (to - spell.pos).Magnitude
+	spell.pos = to
+	spell.dir = -ahead
+	spell.life *= math.clamp(gone / far, 0.3, 1)
+end
+
+-- Brass Barrel: a spell that has flown through lantern light strikes harder.
+local LENS = 1.5
+Weaving.LENS = LENS
+function Weaving.lit(run, at: Vector3): boolean
+	local room = run.world.rooms[run.activeRoom or run.yardRoom or ""]
+	return room ~= nil and run.Foes.litAt(run, room, at, false)
+end
+local function lensed(ctx, at: Vector3): boolean
+	return (ctx.stats.lens or 0) > 0 and Weaving.lit(ctx.run, at)
 end
 
 -- Endings -----------------------------------------------------------------------
@@ -436,12 +476,18 @@ local function beam(ctx, spell)
 	table.clear(spell.hit)
 	local left = 2 + math.floor(ctx.stats.pierce or 0)
 	local struck, stop = nil, #points
+	local bright = false
+	spell.radius *= Bends.burst(ctx.stats)
 	for i = 2, #points do
 		local a, b = points[i - 1], points[i]
+		if not bright and (lensed(ctx, a) or lensed(ctx, a:Lerp(b, 0.5)) or lensed(ctx, b)) then
+			bright = true
+			spell.damage *= LENS
+		end
 		local found = {}
 		for _, foe in run.foes do
 			if foe.alive and foe.targetable and not spell.hit[foe.id] then
-				local low, top = Spells.low(foe), foe.position.Y + foe.lift + foe.height
+				local low, top = Spells.low(foe), Spells.top(foe)
 				local t = Spells.touch(a, b, run.Foes.center(foe), foe.radius + spell.radius, low, top)
 				if t then
 					table.insert(found, { t = t, foe = foe })
@@ -474,6 +520,7 @@ local function beam(ctx, spell)
 		o = climber.player.UserId,
 		c = ctx.color,
 		w = spell.radius,
+		b = if ctx.book ~= climber.book then ctx.book.id else nil,
 		pts = thinned(seen),
 		e = ctx.book.element,
 	})
@@ -515,23 +562,24 @@ local function strikes(ctx, spell, aim: Vector3)
 			far, close = total * k / 24, d
 		end
 	end
-	if close > 2.5 * S then
+	if close > 2.5 * S or (stats.backwards or 0) > 0 then
 		far = total
 	end
-	local radius = spell.radius * (if (stats.grow or 0) > 0 then 1.35 else 1)
+	local radius = spell.radius * Bends.burst(stats)
 	for i = 1, count do
 		local at = run.Foes.groundOf(run, along(math.min(total, far * i / steps)))
 		local wait = 0.22 / stats.shot_speed + (i - 1) * 0.11
 		Spells.fx(run, { t = "warn", p = at, r = radius, d = wait, c = ctx.color, s = if i == 1 then "conjure" else nil })
 		task.delay(wait, function()
-			Spells.rise(run, ctx.climber, at, radius, spell.damage, ctx.hit, ctx.color, "rise")
+			local damage = spell.damage * (if lensed(ctx, at) then LENS else 1)
+			Spells.rise(run, ctx.climber, at, radius, damage, ctx.hit, ctx.color, "rise", ctx)
 			if i == count and going(run) then
 				finish(ctx, spell, at, nil)
 			end
 		end)
 		if i == count and (stats.linger or 0) > 0 then
 			task.delay(wait + 0.65, function()
-				Spells.rise(run, ctx.climber, at, radius, spell.damage * 0.6, ctx.hit, ctx.color, "rise")
+				Spells.rise(run, ctx.climber, at, radius, spell.damage * 0.6, ctx.hit, ctx.color, "rise", ctx)
 			end)
 		end
 	end
@@ -543,7 +591,7 @@ local function sky(ctx, dir: Vector3, aim: Vector3, count: number)
 	local ahead = flat(dir)
 	local side = Vector3.new(ahead.Z, 0, -ahead.X)
 	count += (if (stats.pierce or 0) >= 1 then 1 else 0) + (if (stats.bounce or 0) > 0 then 1 else 0)
-	local radius = Proving.fallSize(ctx.lines.body) * S * stats.size
+	local radius = Proving.fallSize(ctx.lines.body) * S * stats.size * Bends.burst(stats)
 	for i, spot in Proving.falls(ctx.path, count, ctx.mirror) do
 		local at = aim + (ahead * spot[1] + side * spot[2]) * S
 		if (stats.homing or 0) > 0 then
@@ -567,9 +615,10 @@ local function sky(ctx, dir: Vector3, aim: Vector3, count: number)
 			s = if i == 1 then "conjure" else nil,
 		})
 		task.delay(wait, function()
-			Spells.rise(run, ctx.climber, at, radius, ctx.damage, ctx.hit, ctx.color, "land")
+			local damage = ctx.damage * (if lensed(ctx, at) then LENS else 1)
+			Spells.rise(run, ctx.climber, at, radius, damage, ctx.hit, ctx.color, "land", ctx)
 			if going(run) then
-				finish(ctx, { dir = ahead, damage = ctx.damage, fell = true }, at, nil)
+				finish(ctx, { dir = ahead, damage = damage, fell = true }, at, nil)
 				if (stats.linger or 0) > 0 and i == 1 then
 					ground(ctx, "mine", at, S, ctx.damage * 0.6, 3)
 				end
@@ -637,6 +686,7 @@ local function launch(ctx, list)
 		y = ctx.low,
 		e = ctx.book.element,
 		lg = (ctx.stats.linger or 0) > 0 or nil,
+		sw = if Bends.swell(ctx.stats, 1) > 1 then Bends.swell(ctx.stats, 1) else nil,
 		shots = sent,
 	})
 end
@@ -645,11 +695,10 @@ end
 local function volley(ctx, origin: Vector3, dir: Vector3)
 	local run, climber = ctx.run, ctx.climber
 	local hand, body, stats = ctx.lines.hand, ctx.lines.body, ctx.stats
-	local n = hand.n + math.floor(stats.shots or 0)
+	local n, id = ctx.count, ctx.hand
 	local ahead = flat(dir)
 	local across = Vector3.new(ahead.Z, 0, -ahead.X) -- the side a mirror of 1 leans to
 	local aim = aimedAt(ctx, origin, dir)
-	local id = hand.id
 	if id == "sky" then
 		sky(ctx, dir, aim, n)
 		return
@@ -665,6 +714,7 @@ local function volley(ctx, origin: Vector3, dir: Vector3)
 			at = wall.Position - (at - origin).Unit * 0.5
 		end
 		local spell = traveller(ctx, at, d, mirror, share)
+		turnRound(ctx, spell)
 		if body.id == "beam" or body.id == "strike" then
 			local function let()
 				if going(run) then
@@ -719,6 +769,7 @@ local function volley(ctx, origin: Vector3, dir: Vector3)
 					local target = aimedAt(ctx, at, climber.aim or dir)
 					local to = Vector3.new(target.X, math.max(target.Y + 3, 0), target.Z) - from
 					local spell = traveller(ctx, from, if to.Magnitude > 1 then to else dir, lean)
+					turnRound(ctx, spell)
 					if body.id == "beam" then
 						beam(ctx, spell)
 					else
@@ -754,16 +805,18 @@ end
 
 -- A climber's own cast: the rhythm decides what this one is.
 function Weaving.cast(run, climber, origin: Vector3, dir: Vector3, opts, now: number)
-	local rhythm = climber.book.lines.rhythm
-	local damage, size, mirror = Woven.beat(rhythm, climber.casts)
-	opts.beat = { damage = damage, size = size, mirror = mirror, casts = climber.casts }
+	local book = opts.book or climber.book
+	local rhythm = book.lines.rhythm
+	-- Two books take turns: each keeps its own count.
+	local casts = if climber.second then climber.casts // 2 else climber.casts
+	local damage, size, mirror = Woven.beat(rhythm, casts)
+	opts.beat = { damage = damage, size = size, mirror = mirror, casts = casts }
 	Weaving.release(run, climber, origin, dir, opts)
 	if rhythm.id == "flurry" then
-		local book = climber.book
 		for i = 2, rhythm.n do
 			task.delay(rhythm.gap * (i - 1), function()
 				local at = handOf(climber)
-				if at and not climber.downed and going(run) and climber.book == book then
+				if at and not climber.downed and going(run) and (climber.book == book or climber.second == book) then
 					Weaving.release(run, climber, at + flat(dir) * 2, dir, opts)
 				end
 			end)
@@ -911,7 +964,7 @@ end
 
 local function near(run, shot, from: Vector3, to: Vector3, foe): number?
 	local center = run.Foes.center(foe)
-	local low, top = Spells.low(foe), foe.position.Y + foe.lift + foe.height
+	local low, top = Spells.low(foe), Spells.top(foe)
 	if shot.woven.lines.body.id ~= "blade" then
 		return Spells.touch(from, to, center, foe.radius + shot.radius, low, top)
 	end
@@ -936,11 +989,12 @@ function Weaving.step(run, shot, dt: number)
 			end
 			shot.orbit += dt * ORBIT_SPEED
 			shot.pos = at + Vector3.new(math.cos(shot.orbit), 0, math.sin(shot.orbit)) * ORBIT
+			local sear = if (ctx.stats.orbit_heart or 0) > 0 then Bends.SEAR_HEART else Bends.SEAR
 			for _, foe in run.foes do
 				if foe.alive and foe.targetable and not shot.hit[foe.id] and near(run, shot, shot.pos, shot.pos, foe) then
 					shot.hit[foe.id] = true
 					local dir = flat(run.Foes.center(foe) - at)
-					Spells.strike(run, climber, foe, shot.damage * 0.4, ctx.hit, shot.elements, dir, shot.pos, "shot", shot.color, true)
+					Spells.strike(run, climber, foe, shot.damage * sear, ctx.hit, shot.elements, dir, shot.pos, "shot", shot.color, true)
 				end
 			end
 		end
@@ -955,7 +1009,8 @@ function Weaving.step(run, shot, dt: number)
 				shot.dir = if to.Magnitude > 1 then to.Unit else flat(aim)
 				shot.orbit = nil
 				table.clear(shot.hit)
-				spellEvent:FireAllClients({ k = "go", id = shot.id, p = shot.pos, d = shot.dir })
+				turnRound(ctx, shot)
+				spellEvent:FireAllClients({ k = "go", id = shot.id, p = shot.pos, d = shot.dir, l = shot.life })
 			end
 		end
 		return
@@ -982,8 +1037,15 @@ function Weaving.step(run, shot, dt: number)
 		if shot.turned and not was then
 			onTurned(ctx, shot)
 		end
-		if (ctx.stats.grow or 0) > 0 then
-			shot.radius = shot.baseRadius * (1 + 0.6 * math.min(1, shot.age / shot.life))
+		local swell = Bends.swell(ctx.stats, shot.age / shot.life)
+		if swell > 1 then
+			shot.radius = shot.baseRadius * swell
+			shot.half = shot.radius * (1 + 0.12 * math.floor(ctx.stats.pierce or 0))
+		end
+		if not shot.bright and lensed(ctx, shot.pos) then
+			shot.bright = true
+			shot.damage *= LENS
+			table.insert(run.brightened, shot.id)
 		end
 		Spells.leaveTrail(run, shot, dt)
 	end

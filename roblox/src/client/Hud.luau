@@ -59,6 +59,7 @@ local cursesLabel: TextLabel
 local pinRows: Frame
 local trialLabel: TextLabel
 local crosshair: Frame
+local chargeLights: { Frame } = {}
 type Plate = { frame: Frame, name: TextLabel, fill: Frame, trail: Frame }
 local bossPlates: { Plate } = {} -- two, for a raid's pair of wardens
 local banner: CanvasGroup
@@ -181,6 +182,7 @@ local function refreshRelics()
 	for _, child in relicRow:GetChildren() do
 		child:Destroy()
 	end
+	local cracked = `,{player:GetAttribute("Cracked") or ""},`
 	local list = {}
 	for _, id in string.split(player:GetAttribute("Relics") or "", ",") do
 		if Relics.byId[id] then
@@ -192,7 +194,14 @@ local function refreshRelics()
 			label(relicRow, `+{#list - RELICS_SHOWN}`, 14, C.gold, Vector2.new(4 + RELICS_SHOWN * 17, 8))
 			break
 		end
-		Ui.diamond(relicRow, Vector2.new(12 + (i - 1) * 17, 8), 6, Relics.RARITY_COLOR[relic.rarity])
+		local broken = string.find(cracked, `,{relic.id},`, 1, true) ~= nil
+		Ui.diamond(
+			relicRow,
+			Vector2.new(12 + (i - 1) * 17, 8),
+			if relic.rarity == "great" then 7.5 else 6,
+			Relics.RARITY_COLOR[relic.rarity],
+			{ Name = "Relic", BackgroundTransparency = if broken then 0.75 else 0 }
+		)
 	end
 end
 
@@ -256,6 +265,15 @@ local function refreshPins()
 	end
 end
 
+-- Five lights under the crosshair while a Charged Wick gathers.
+local function refreshCharge()
+	local n = player:GetAttribute("Charge")
+	for i, light in chargeLights do
+		light.Visible = n ~= nil
+		light.BackgroundTransparency = if n and i <= n then 0 else 0.7
+	end
+end
+
 local function refreshRun()
 	local inRun = player:GetAttribute("InRun") == true
 	leftGroup.Visible = inRun
@@ -289,8 +307,10 @@ local function refreshRun()
 	guardLabel.Visible = shield > 0
 	guardLabel.Text = `{shield} guard`
 	local book = player:GetAttribute("BookName") or ""
-	bookLabel.Text = if book == "" then "Choose a spellbook" else book
+	local second = player:GetAttribute("SecondBook")
+	bookLabel.Text = if book == "" then "Choose a spellbook" elseif second then `{book} & {second}` else book
 	bookLabel.TextColor3 = if book == "" then C.muted else (player:GetAttribute("BookColor") or C.text)
+	refreshCharge()
 	refreshRelics()
 	refreshItem()
 	local curses = player:GetAttribute("Curses") or ""
@@ -494,7 +514,8 @@ local function refreshTouch()
 	local dashLeft = Controls.dashLeft()
 	local dash = rings.dash
 	setRing(dash, dashLeft <= 0)
-	dash.text.Text = if dashLeft > 0 then string.format("%.1f", dashLeft) else "DASH"
+	local ready, of = Controls.dashesReady()
+	dash.text.Text = if dashLeft > 0 then string.format("%.1f", dashLeft) elseif of > 1 then `DASH {ready}` else "DASH"
 	dash.text.TextColor3 = if dashLeft > 0 then C.muted else C.gold
 	local item = rings.item
 	local held = Items.activeById[player:GetAttribute("Active") or ""]
@@ -709,6 +730,9 @@ local function buildMiddle()
 		Size = UDim2.fromOffset(26, 6),
 		BackgroundTransparency = 1,
 	})
+	for i = 1, 5 do
+		chargeLights[i] = Ui.diamond(crosshair, Vector2.new(13 + (i - 3) * 12, 40), 4.5, C.gold, { Name = "Charge", Visible = false })
+	end
 	local dot = Ui.circle(crosshair, Vector2.new(13, 3), 2, C.text)
 	Ui.stroke(dot, Color3.fromHex("0c0f0d"), 1)
 	for _, side in { -1, 1 } do
@@ -909,6 +933,9 @@ function Hud.start()
 			"Curses",
 			"TrialLine",
 			"Pins",
+			"Cracked",
+			"SecondBook",
+			"Charge",
 		}
 	do
 		player:GetAttributeChangedSignal(name):Connect(refreshRun)

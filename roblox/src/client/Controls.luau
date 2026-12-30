@@ -18,6 +18,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Config = require(Shared.Config)
+local Dashes = require(Shared.Dashes)
 local Net = require(Shared.Net)
 
 local CameraController = require(script.Parent.CameraController)
@@ -33,7 +34,8 @@ local actEvent = Net.event("Act")
 
 local firing = false
 local nextCast = 0
-local dashReady = 0
+local dashes = Dashes.new()
+local jumpsLeft = 0 -- jumps still to be had in the air (Storm Kite)
 local lastInputAssisted = false
 local blocked: () -> boolean = function()
 	return false
@@ -60,12 +62,13 @@ local function canStroll(): boolean
 	return player:GetAttribute("InRun") ~= true and not blocked()
 end
 
+-- Two with Moth Wings.
+local function dashCount(): number
+	return (player:GetAttribute("DashCharges") :: number?) or 1
+end
+
 function Controls.dash()
 	if not canAct() and not canStroll() then
-		return
-	end
-	local now = os.clock()
-	if now < dashReady then
 		return
 	end
 	local root = rootPart()
@@ -73,7 +76,10 @@ function Controls.dash()
 	if not root or not humanoid then
 		return
 	end
-	dashReady = now + ((player:GetAttribute("DashCooldown") :: number?) or Config.DASH_COOLDOWN)
+	local rest = (player:GetAttribute("DashCooldown") :: number?) or Config.DASH_COOLDOWN
+	if not Dashes.use(dashes, os.clock(), dashCount(), rest) then
+		return
+	end
 	local dir = humanoid.MoveDirection
 	if dir.Magnitude < 0.1 then
 		dir = CameraController.flatLook()
@@ -90,10 +96,13 @@ function Controls.dash()
 	push.VelocityConstraintMode = Enum.VelocityConstraintMode.Plane
 	push.PrimaryTangentAxis = Vector3.xAxis
 	push.SecondaryTangentAxis = Vector3.zAxis
-	push.PlaneVelocity = Vector2.new(dir.X, dir.Z) * Config.DASH_SPEED
+	-- Comet Stride goes three times as far: both faster and for longer.
+	local reach = (player:GetAttribute("DashReach") :: number?) or 1
+	local long = if reach > 1 then 1.7 else 1
+	push.PlaneVelocity = Vector2.new(dir.X, dir.Z) * Config.DASH_SPEED * reach / long
 	push.MaxForce = 1e6
 	push.Parent = root
-	task.delay(Config.DASH_TIME, function()
+	task.delay(Config.DASH_TIME * long, function()
 		push:Destroy()
 	end)
 	SpellFx.ring(root.Position - Vector3.new(0, 2.8, 0), 4, Color3.fromHex("9a8f7a"), 0.3)
@@ -102,15 +111,40 @@ end
 
 -- Seconds until the dash is back, for the DASH ring.
 function Controls.dashLeft(): number
-	return math.max(0, dashReady - os.clock())
+	return Dashes.left(dashes, os.clock(), dashCount())
+end
+
+-- How many dashes are ready, when there can be more than one.
+function Controls.dashesReady(): (number, number)
+	local count = dashCount()
+	return Dashes.ready(dashes, os.clock(), count), count
+end
+
+-- Storm Kite: a second jump, in the air.
+local function jumpAgain(humanoid: Humanoid): boolean
+	local root = rootPart()
+	if jumpsLeft <= 0 or not root or humanoid.FloorMaterial ~= Enum.Material.Air or not canAct() then
+		return false
+	end
+	jumpsLeft -= 1
+	local v = root.AssemblyLinearVelocity
+	root.AssemblyLinearVelocity = Vector3.new(v.X, math.max(v.Y, 0) * 0.3 + 52, v.Z)
+	SpellFx.ring(root.Position - Vector3.new(0, 2.6, 0), 3.5, Color3.fromHex("c4c2ff"), 0.3)
+	Sounds.play("dash", 0.6, 1.3)
+	return true
 end
 
 -- A jump from the touch JUMP button (Roblox's own is hidden in a climb so
 -- the buttons can sit together the way the original lays them out).
 function Controls.jump()
 	local humanoid = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
-	if humanoid and humanoid.FloorMaterial ~= Enum.Material.Air and player:GetAttribute("Downed") ~= true then
+	if not humanoid or player:GetAttribute("Downed") == true then
+		return
+	end
+	if humanoid.FloorMaterial ~= Enum.Material.Air then
 		humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
+	else
+		jumpAgain(humanoid)
 	end
 end
 
@@ -126,9 +160,23 @@ function Controls.bomb()
 	end
 end
 
+local function aimNow(root: BasePart): Vector3
+	return CameraController.aim(root.Position + Vector3.new(0, 1.4, 0) + CameraController.flatLook() * 2)
+end
+
 function Controls.setFiring(on: boolean, assisted: boolean?)
+	-- A Charged Wick gathers while the button is held and casts when it is
+	-- let go, where you aim then.
+	if firing and not on and player:GetAttribute("Charge") and canAct() then
+		local root = rootPart()
+		if root then
+			castEvent:FireServer(aimNow(root), lastInputAssisted, true)
+		end
+	end
 	firing = on
-	lastInputAssisted = assisted == true
+	if on then
+		lastInputAssisted = assisted == true
+	end
 end
 
 local function tryCast()
@@ -144,9 +192,7 @@ local function tryCast()
 		return
 	end
 	nextCast = now + ((player:GetAttribute("BookCooldown") :: number?) or 0.3)
-	local origin = root.Position + Vector3.new(0, 1.4, 0) + CameraController.flatLook() * 2
-	local aim = CameraController.aim(origin)
-	castEvent:FireServer(aim, lastInputAssisted)
+	castEvent:FireServer(aimNow(root), lastInputAssisted)
 end
 
 local function bind(name: string, fn: (Enum.UserInputState) -> (), ...: Enum.KeyCode | Enum.UserInputType)
@@ -160,9 +206,18 @@ local function bind(name: string, fn: (Enum.UserInputState) -> (), ...: Enum.Key
 end
 
 function Controls.start()
+	SpellFx.onDashBack(function()
+		Dashes.give(dashes) -- Second Wind
+	end)
 	UserInputService.InputBegan:Connect(function(input, processed)
 		if processed then
 			return
+		end
+		if input.KeyCode == Enum.KeyCode.Space or input.KeyCode == Enum.KeyCode.ButtonA then
+			local humanoid = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+			if humanoid then
+				jumpAgain(humanoid)
+			end
 		end
 		if input.UserInputType == Enum.UserInputType.MouseButton1 then
 			Controls.setFiring(true, false)
@@ -207,6 +262,17 @@ function Controls.start()
 		end
 	end, Enum.KeyCode.V, Enum.KeyCode.ButtonY)
 	RunService.RenderStepped:Connect(tryCast)
+	RunService.Heartbeat:Connect(function()
+		local jumps = (player:GetAttribute("Jumps") :: number?) or 1
+		if jumps < 2 then
+			jumpsLeft = 0
+			return
+		end
+		local humanoid = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+		if humanoid and humanoid.FloorMaterial ~= Enum.Material.Air then
+			jumpsLeft = jumps - 1
+		end
+	end)
 end
 
 return Controls

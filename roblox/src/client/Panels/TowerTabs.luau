@@ -155,7 +155,10 @@ function TowerTabs.tower(body: ScrollingFrame)
 end
 
 local HEADS = {
-	great = { "Great Relics", "Rare relics that change how you play. They arrive in a coming update; what you open now is kept for you." },
+	great = {
+		"Great Relics",
+		"Relics that change how you play. After each boss you may choose one of three, out of those you have opened. A climber carries only one.",
+	},
 	calling = { "Callings", "Seven ways to be a climber. They arrive in a coming update; what you open now is kept for you." },
 	floor = { "Floors", "New floors for the middle of the tower. They arrive in a coming update." },
 }

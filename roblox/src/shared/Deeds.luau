@@ -36,8 +36,16 @@ local function deed(id: string, text: string, need: number, how: string, opens: 
 end
 
 Deeds.list = {
-	deed("wax_twin", "Beat the Chandler", 1, "total", "great", "Wax Twin", "An effigy of you that casts as you cast."),
-	deed("comet_stride", "Win a fight with only dashes and bombs", 1, "climb", "great", "Comet Stride", "Your dash becomes the attack."),
+	deed("wax_twin", "Beat the Chandler", 1, "total", "great", "Wax Twin", "A wax copy of you that casts when you cast."),
+	deed(
+		"comet_stride",
+		"Win a fight with only dashes and bombs",
+		1,
+		"climb",
+		"great",
+		"Comet Stride",
+		"A long dash that strikes everything in its way."
+	),
 	deed(
 		"lamplit_choir",
 		"Relight 10 lanterns in one climb",
@@ -45,9 +53,17 @@ Deeds.list = {
 		"climb",
 		"great",
 		"Lamplit Choir",
-		"Every lantern you light casts with you."
+		"Every lantern you relight casts your spell."
 	),
-	deed("blood_candle", "Beat a boss on your last heart", 1, "climb", "great", "Blood Candle", "Your own light burns for power."),
+	deed(
+		"blood_candle",
+		"Beat a boss on your last heart",
+		1,
+		"climb",
+		"great",
+		"Blood Candle",
+		"A single heart, and three wards for every fight."
+	),
 	deed(
 		"storm_kite",
 		"Beat the Hour Keeper without his hands touching you",
@@ -55,9 +71,17 @@ Deeds.list = {
 		"climb",
 		"great",
 		"Storm Kite",
-		"Your spells string a storm between foes."
+		"Jump twice, and rain spells down from the air."
 	),
-	deed("cinder_chain", "Fell five foes within three seconds", 5, "climb", "great", "Cinder Chain", "Every fall sets off the next."),
+	deed(
+		"cinder_chain",
+		"Fell five foes within three seconds",
+		5,
+		"climb",
+		"great",
+		"Cinder Chain",
+		"Chained foes share what each of them suffers."
+	),
 	deed(
 		"orbit_heart",
 		"Take three of Death's bargains in one climb",
@@ -105,7 +129,16 @@ Deeds.COLORS = {
 Deeds.KINDS = { great = "Great Relic", calling = "Calling", floor = "Floor" }
 
 -- What has arrived in the game. Every update that brings one adds it here.
-Deeds.ARRIVED = {} :: { [string]: boolean }
+Deeds.ARRIVED = {
+	wax_twin = true,
+	comet_stride = true,
+	lamplit_choir = true,
+	blood_candle = true,
+	storm_kite = true,
+	cinder_chain = true,
+	orbit_heart = true,
+	two_books = true,
+} :: { [string]: boolean }
 
 function Deeds.newRecord(): Record
 	return { counts = {}, done = {}, pins = {} }

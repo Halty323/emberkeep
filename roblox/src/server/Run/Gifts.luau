@@ -334,6 +334,10 @@ end
 
 -- Foes chase the nearest flock instead of a climber.
 function Gifts.lure(run, foe): Vector3?
+	local twin = run.Greats.lure(run, foe)
+	if twin then
+		return twin
+	end
 	if foe.boss or not run.flocks then
 		return nil
 	end

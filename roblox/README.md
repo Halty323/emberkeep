@@ -14,13 +14,15 @@ What is in so far:
 - **What lies on the floor.** Water, wax, fire, ice, moss, glass and ink, plus spore and steam clouds, all reacting to your spells. Fire vents in the Kiln and pendulum blades in the Belfry.
 - **All twelve reactions,** including the ones the floor sets up (a foe in water is soaked, in wax waxed, on ice chilled).
 - **Rooms.** Each floor has fights, a boss, a rest room with a fire that mends a heart, and usually a reliquary and a shop. Most floors hide a secret room behind a cracked wall that a bomb opens (a cache or a gallery), and from floor 2 Death sometimes keeps an altar.
-- **All 80 relics,** with the 33 pairings, the 8 element resonances and every relic power (orbiting motes, echoes, meteors, thunder, the phoenix and the rest), plus the 9 dark relics only Death offers.
+- **140 relics,** with the 33 pairings, the 8 element resonances and every relic power (orbiting motes, echoes, meteors, thunder, the phoenix and the rest). Nine of them are dark, and only Death offers those.
+- **Relics that cut both ways.** Sixteen are a gift for one book and a burden for another: Burning Glass melts a cast into one spell, Backwards Ink sends spells home to you, Short Fuse trades reach for strength. The card casts your own book with and without the relic and says what it would change. Sixteen plain ones are still about, and a choice never holds more than one of them.
+- **Great Relics.** After each boss you may take one of three relics that change how you play: charge five casts into one, drop a bomb with every dash, carry two books, have lanterns cast your spell. You carry one at a time. Four are open from the start and eight more come from the Wall of Deeds.
 - **Living spellbooks.** No two books are alike. Each is six rolled lines: the hand (how a cast leaves you), the body (sparks, blades, orbs, beams, eruptions), the path it flies, its ending, its rhythm and its ink (one of 8 elements), with its own shape, trail and impact. The forge test-casts every book before anyone gets it, so none is weak, and every relic power works with all of them. The cards show each book really casting.
 - **Torn pages.** One lies on every floor. Lay it in your book to rewrite one line, hand it to a friend, or burn it for coins. Death sells dark pages for a heart. After a climb one line stays on your shelf, and one of your next four books is written with it.
 - **The tower remembers.** After a climb that cleared a floor you choose one of three sleeping things to wake: six elite traits (Mirrored, Tethered, Leeching, Blinking, Stormbound, Haunted) and six champions (the Grand Mimic, the Kegmaster, the Lamp Thief King, the Swarm Mother, the Duelist, the Bellringer). It is certain to be in your next climb, marked on the map, and what it leaves (a relic or a held item) is new to your climbs for good. A woken foe takes another's place, so the tower gets wider, not harder.
 - **Grudges.** Whoever felled you gets a name. It waits on that floor in your next climb, casts the book you carried and holds a relic of yours. Beat it to take everything back.
 - **Bosses that learn.** Each of the eight has one more move for players who have beaten it.
-- **The Wall of Deeds.** Seventeen feats that open Great Relics, Callings and new floors as those arrive. Pin three and they follow you through a climb.
+- **The Wall of Deeds.** Seventeen feats. Eight open a Great Relic each; the others will open Callings and new floors when those arrive. Pin three and they follow you through a climb.
 - **Pickups and chests.** Copper and silver coins, hearts, wards, keys, bombs and batteries from the game's drop tables. Locked chests take a key.
 - **The 8 held items,** found in chests: Pocket Hearth, Gale Bell, Ember Flask, Winter Globe, Copper Kettle, Moth Jar, Miner's Lantern and Bell Jar.
 - **Death's bargain.** Take a dark relic, a dark-forged spellbook or a precious relic, and pay with a curse or face one of five trials.
@@ -98,6 +100,8 @@ downed teammate by standing near them for 3 seconds.
 - **Grudges.** Let an ordinary foe fell you. The results name it. Next climb it should be on the same floor behind a red mark, casting your old book.
 - **Learned moves.** Beat the Hearth Warden, then meet him again: a banner says what he has learned.
 - **Deeds.** The Wall of Deeds stands at the west side of the Hearth. Pin a deed there and it shows at the left of the screen in a climb.
+- **Relics.** Look at the foot of a relic's card: green helps your book, red hurts it, gold does some of both. Is the choice worth a thought now?
+- **Great Relics.** One stand waits after a boss, and the Training Yard lends one to try. With Charged Wick, hold to fill the five lights under the crosshair and let go. With Storm Kite, jump again in the air. With Comet Stride, dash through a crowd.
 - **Fun of casting and dashing.** Try catching embers while you dash, and check that Kindle builds and fades, and that reactions pop.
 - **Lanterns.** Foes standing in lit pools should take more damage. Snuffers should put lanterns out, and your spells should relight them.
 - **The bosses.** The Warden has a lantern cone; in phase 2 shoot its lantern. The Sluice Mother hides under her flood; keep to the lantern islands and use ice to pin her. Burn the Mosskeeper's moss, then wilt all three bulbs together. Get off the Chandler's wax before the wick catches. Burn the Archivist. Strike the Kilnmother while her door is open. Jump the Hour Keeper's hands. Relight lanterns to dim the Last Light.
@@ -234,8 +238,8 @@ publishing.
   mark that changes every few seconds (hit them with any element to set off
   a reaction). The damage meter at the top shows damage a second, the total
   and the best hit. At the lectern take another book or reset the meter (R);
-  the shelf gives three relics to try as often as you like; the gate takes
-  you back. Nothing there pays, saves or counts for quests.
+  the shelf gives three relics to try as often as you like, and the stand
+  beside it a Great Relic; the gate takes you back. Nothing there pays, saves or counts for quests.
 
 ### Parties and friends
 
@@ -524,7 +528,9 @@ roblox/
     Woven, Flight        a living book's six lines and its look; how each path flies
     Proving              a flat arena that casts a book: sets its damage, and fills the cards' windows
     Pages                torn pages, dark pages and the shelf
-    Relics, Stats        110 relics (24 opened by the tree's Roots), 33 pairings, 8 resonances, stat totals
+    Relics, Stats        140 relics (24 opened by the tree's Roots, 12 Great), 33 pairings, 8 resonances, stat totals
+    Bends, Gauge         how relics reshape a cast; what a relic would do to the book you hold
+    Dashes               how many dashes are ready, counted alike by the screen and the server
     Items                pickups, the 12 held items and the drop tables
     Death                Death's offers, curses and trials
     Reactions            all twelve reactions
@@ -577,6 +583,7 @@ roblox/
     Run/                 one climb: RunDirector, WorldBuilder, Party, Spells, Foes, Loot,
                          Residue (what lies on the floor), Hazards (pools, vents, blades),
                          Powers (relic powers), RelicPowers (the newer relics' powers),
+                         Rules (relics that change a rule), Greats (the twelve Great Relics),
                          TreePowers (the tree's named powers),
                          Weaving (casts living spellbooks), PageStand (torn pages),
                          Memory (wakings, grudges and deeds in a climb), Traits (the six elite

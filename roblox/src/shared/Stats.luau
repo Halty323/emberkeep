@@ -12,6 +12,7 @@ local Stats = {}
 function Stats.base(): Stats
 	return {
 		damage = 1.0,
+		power = 1.0, -- times what your spells deal, and nothing else
 		rate = 1.0,
 		speed = 1.0,
 		max_hp = 6.0,
@@ -92,17 +93,67 @@ function Stats.fromRelics(inventory: { string }, curses: { { stat: string, amoun
 	stats.rate = math.clamp(stats.rate, 0.35, 5.0)
 	stats.speed = math.clamp(stats.speed, 0.55, 2.2)
 	stats.size = math.clamp(stats.size, 0.5, 3.0)
+	-- What relics multiply comes last, on top of every bound. A second of the
+	-- same relic does not multiply again.
+	local times: { [string]: boolean } = {}
+	for i, id in inventory do
+		local relic = Relics.byId[id]
+		if relic and relic.times and not times[id] then
+			times[id] = true
+			for k, v in relic.times do
+				stats[k] = (stats[k] or 1) * v
+			end
+		end
+		if id == "light_pack" and not times[id] then
+			times[id] = true
+			stats.power *= math.max(Stats.PACK_LEAST, 1.6 - 0.06 * (#inventory - i))
+		end
+	end
+	stats.size = math.min(stats.size, 3.5)
+	if (stats.blood_candle or 0) > 0 then
+		stats.max_hp = 2
+	end
 	return stats
 end
+
+Stats.PACK_LEAST = 0.7 -- Light Pack never weighs more than this
+
+local STATUSES = { "burn", "chill", "poison", "chain" }
 
 -- The numbers a spell carries: the player's stats plus the book's effects.
 function Stats.forSpell(stats: Stats, bookEffects: { [string]: number }): Stats
 	local out = table.clone(stats)
-	for k, v in bookEffects do
-		out[k] = (out[k] or 0) + v
+	local own = 1
+	if (stats.single or 0) > 0 then
+		-- Single Flame: what other relics lay on a spell is gone, and what
+		-- the book's own ink does is doubled.
+		own = 2
+		for _, k in STATUSES do
+			out[k] = 0
+		end
 	end
-	out.size = math.clamp(out.size, 0.5, 3.0)
+	for k, v in bookEffects do
+		out[k] = (out[k] or 0) + v * own
+	end
+	if (stats.cold or 0) > 0 then
+		out.burn = 0
+		out.chill = (out.chill or 0) * 2
+	end
+	if (stats.blind or 0) > 0 then
+		out.homing = 0
+	end
+	out.size = math.clamp(out.size, 0.5, 3.5)
 	return out
+end
+
+-- Whether a climber can lay a status on a foe at all: Cold Hearth burns
+-- nothing, and a Single Flame knows only its book's element.
+local STATUS_ELEMENT = { burn = "ember", chill = "frost", poison = "venom" }
+function Stats.lays(stats: Stats, bookElement: string, status: string): boolean
+	if status == "burn" and (stats.cold or 0) > 0 then
+		return false
+	end
+	return (stats.single or 0) <= 0 or STATUS_ELEMENT[status] == bookElement
 end
 
 -- The elements a hit carries: the book's, plus those its relics bring
@@ -115,10 +166,17 @@ function Stats.elementsOf(bookElement: string, inventory: { string }): { string 
 	if bookElement ~= "" then
 		table.insert(elements, bookElement)
 	end
+	if table.find(inventory, "single_flame") then
+		return elements
+	end
+	local cold = table.find(inventory, "cold_hearth") ~= nil
 	for _, id in inventory do
 		local relic = Relics.byId[id]
 		if relic then
 			for _, pair in EFFECT_ELEMENTS do
+				if cold and pair[1] == "burn" then
+					continue
+				end
 				if (relic.effects[pair[1]] or 0) > 0 and not table.find(elements, pair[2]) then
 					table.insert(elements, pair[2])
 				end

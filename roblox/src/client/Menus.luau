@@ -177,6 +177,10 @@ local function card(place: Instance, option, order: number, wide: number, onPick
 	elseif option.damage then
 		local kind = if option.kind ~= "projectile" then option.kind else option.pattern
 		foot = `{string.upper(kind)} · {Format.number(option.damage, 1)} every {Format.number(option.cooldown, 2)}s`
+	elseif option.says then
+		-- What it would do to the very book in your hands (Shared/Gauge).
+		foot = option.says
+		footColor = if option.good == 1 then Ui.colors.ward elseif option.good == -1 then Ui.colors.danger else Ui.colors.gold
 	elseif option.tag then
 		foot, footColor = string.upper(option.tag), color
 	end

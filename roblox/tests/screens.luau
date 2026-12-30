@@ -1889,6 +1889,13 @@ test("Every choice, menu and the title fit a small phone", function()
 		damage = 9,
 		cooldown = 0.4,
 	}
+	local gauged = {
+		name = "Comet Stride",
+		description = "Your dash goes three times as far and strikes everything in its way with your spell. You cast a third slower.",
+		rarity = "great",
+		says = "−100% on a boss, +112% in a crowd",
+		good = 0,
+	}
 	local dark = { name = "Hollow Crown", description = "Power.", tag = "Dark", curse = "Thin Wax.", trial = "Silence." }
 	-- Living books, which their cards cast.
 	local forge = newClient({}).shared("Forge")
@@ -1914,7 +1921,8 @@ test("Every choice, menu and the title fit a small phone", function()
 		local w, h = view[1], view[2]
 		for _, offer in
 			{
-				{ kind = "relic", key = "1", title = "Choose a relic", options = { card, card, card } },
+				{ kind = "relic", key = "1", title = "Choose a relic", options = { card, gauged, card } },
+				{ kind = "relic", key = "1", title = "Four relics", options = { gauged, gauged, gauged, gauged } },
 				{ kind = "relic", key = "draft:1", title = "Draft", options = { card, card, card, card, card } },
 				{ kind = "book", key = "book", title = "Choose your spellbook", options = { book, book, book, book } },
 				{ kind = "book", key = "book", title = "Four living spellbooks", options = living },
@@ -2227,6 +2235,39 @@ local function landing(item, w: number, h: number): (number, number, number, num
 	local top = y + at.Y.Scale * ph + at.Y.Offset * scale - anchor.Y * high
 	return left, top, left + wide, top + high, mine
 end
+
+test("The HUD shows a gathering wick, a second book and cracked relics", function()
+	local client = climbing(800, 360, { Relics = "warm_wax,twin_flame,storm_kite" })
+	local function lights()
+		local shown, lit = 0, 0
+		for _, item in client.gui:GetDescendants() do
+			if item.Name == "Charge" and item.Visible then
+				shown += 1
+				lit += if item.BackgroundTransparency == 0 then 1 else 0
+			end
+		end
+		return shown, lit
+	end
+	local function faded()
+		local n = 0
+		for _, item in client.gui:GetDescendants() do
+			if item.Name == "Relic" and item.BackgroundTransparency > 0.5 then
+				n += 1
+			end
+		end
+		return n
+	end
+	assert(lights() == 0 and faded() == 0)
+	client.set(client.player, "Charge", 3)
+	local shown, lit = lights()
+	assert(shown == 5 and lit == 3, `{shown} lights, {lit} lit`)
+	client.set(client.player, "Charge", nil)
+	assert(lights() == 0)
+	client.set(client.player, "SecondBook", "Drowned Almanac")
+	has(client, `{client.player:GetAttribute("BookName")} & Drowned Almanac`)
+	client.set(client.player, "Cracked", "twin_flame")
+	assert(faded() == 1, `{faded()} relics faded`)
+end)
 
 test("The HUD's pieces stay on the screen and off each other, on phones too", function()
 	for _, view in { { 1280, 720 }, { 1920, 1080 }, { 1024, 768 }, { 845, 376 }, { 800, 360 }, { 740, 360 } } do
