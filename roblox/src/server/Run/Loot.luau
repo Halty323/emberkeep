@@ -6,6 +6,7 @@
 -- Drop rates come from the drop tables in Shared/Items (content/drop_tables.json).
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local Callings = require(Shared.Callings)
 local Config = require(Shared.Config)
 local Death = require(Shared.Death)
 local Gauge = require(Shared.Gauge)
@@ -293,12 +294,15 @@ end
 
 -- A relic offer for one climber, the same every time they ask.
 -- `sure` are relics that must be among them, if they can still be had.
-function Loot.offerRelics(run, climber, key: string, count: number, boost: number, sure: { string }?): { string }
+function Loot.offerRelics(run, climber, key: string, count: number, boost: number, sure: { string }?, but: { string }?): { string }
 	local level = climber.player:GetAttribute("Level") or 1
 	local rng = Rng.derive("relic-offer", run.seed, key, climber.player.UserId)
 	local owned = {}
 	for _, id in climber.relics do
 		owned[id] = true
+	end
+	for _, id in but or {} do
+		owned[id] = true -- on the table already
 	end
 	local pool = {}
 	-- A Root's relics join once the climber's tree holds one of its notables.
@@ -373,6 +377,17 @@ local function relicCard(climber, id: string)
 	}
 end
 
+-- What a face-down card tells: nothing.
+local FACE_DOWN = {
+	id = "face_down",
+	name = "Face down",
+	description = "It could be anything. Rare ones like to hide.",
+	rarity = "unknown",
+	tag = "THE GAMBLE",
+	color = Callings.byId.gambler.color,
+	take = "Turn it over",
+}
+
 -- Lays relics out for one climber to pick from, the same ones each time
 -- the same key is asked for. Returns false if there are none left to offer.
 function Loot.offer(
@@ -393,9 +408,16 @@ function Loot.offer(
 	end
 	climber.offers = climber.offers or {}
 	climber.offers[key] = { ids = ids, prompt = prompt }
+	-- A Gambler has one more, face down: the same one each time they look.
+	local down = if run.Called.is(climber, "gambler")
+		then Loot.offerRelics(run, climber, `{key}:down`, 1, boost * run.Called.DOWN_BOOST, nil, ids)[1]
+		else nil
+	if down then
+		table.insert(ids, down)
+	end
 	local cards = {}
 	for _, id in ids do
-		table.insert(cards, relicCard(climber, id))
+		table.insert(cards, if id == down then FACE_DOWN else relicCard(climber, id))
 	end
 	offerEvent:FireClient(climber.player, { kind = "relic", key = key, options = cards, title = title })
 	return true

@@ -822,7 +822,8 @@ function Weaving.cast(run, climber, origin: Vector3, dir: Vector3, opts, now: nu
 			task.delay(rhythm.gap * (i - 1), function()
 				local at = handOf(climber)
 				if at and not climber.downed and going(run) and (climber.book == book or climber.second == book) then
-					Weaving.release(run, climber, at + flat(dir) * 2, dir, opts)
+					local from, way = run.Called.again(run, climber, at, dir)
+					Weaving.release(run, climber, from, way, opts)
 				end
 			end)
 		end

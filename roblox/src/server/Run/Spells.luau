@@ -476,6 +476,8 @@ function Spells.cast(run, climber, aim: Vector3, assisted: boolean, letGo: boole
 	if assisted and (climber.stats.blind or 0) <= 0 then
 		dir = assist(run, origin, dir)
 	end
+	-- A Waxwright casts from the golem's hands.
+	origin, dir = run.Called.castFrom(run, climber, origin, dir)
 	Spells.makeNoise(run, origin, 1)
 	releaseSparks(run, climber, origin, dir)
 	local opts = run.Powers.castOptions(run, climber, gathered)
@@ -491,8 +493,8 @@ function Spells.cast(run, climber, aim: Vector3, assisted: boolean, letGo: boole
 			task.delay(book.burstGap * (b - 1), function()
 				local r = Party.root(climber)
 				if r and not climber.downed and run.phase == "play" then
-					local o = r.Position + Vector3.new(0, 1.4, 0) + flat(dir) * 2
-					Spells.fireProjectiles(run, climber, o, dir, opts)
+					local o, way = run.Called.again(run, climber, r.Position + Vector3.new(0, 1.4, 0), dir)
+					Spells.fireProjectiles(run, climber, o, way, opts)
 				end
 			end)
 		end
@@ -1538,6 +1540,12 @@ local function stepHostile(run, shot, dt: number)
 	local twin = run.Greats.twinHit(run, from, stop, shot.radius)
 	if twin then
 		run.Greats.strikeTwin(run, twin)
+		endShot(run, shot)
+		return
+	end
+	local molded = run.Called.golemHit(run, from, stop, shot.radius)
+	if molded then
+		run.Called.strikeGolem(run, molded)
 		endShot(run, shot)
 		return
 	end

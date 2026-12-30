@@ -11,6 +11,7 @@ local Workspace = game:GetService("Workspace")
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Config = require(Shared.Config)
 
+local Called = require(script.Parent.Called)
 local Gifts = require(script.Parent.Gifts)
 local Greats = require(script.Parent.Greats)
 local Party = require(script.Parent.Party)
@@ -110,6 +111,7 @@ function Powers.afterCast(run, climber, origin: Vector3, dir: Vector3, opts)
 	Rules.afterCast(run, climber, opts.gathered)
 	Greats.afterCast(run, climber, dir, opts)
 	Tricks.afterCast(run, climber)
+	Called.afterCast(run, climber, origin, dir)
 	if opts.great then
 		Spells.fx(run, { t = "ring", p = origin - Vector3.new(0, 3, 0), r = 1.8 * S, c = Color3.fromHex("ffd0a0") })
 		Spells.fx(run, { t = "shake", m = 0.1, p = origin })
@@ -414,6 +416,7 @@ function Powers.onDash(run, climber, dir: Vector3)
 	Greats.onDash(run, climber, dir)
 	Tricks.onDash(run, climber, dir)
 	dir = flat(dir)
+	Called.onDash(run, climber, dir)
 	-- Snowglobe and Comet Heart: a ring of icy sparks.
 	if (stats.dash_nova or 0) > 0 then
 		local count = math.clamp(math.floor(4 + stats.dash_nova * 2), 6, 12)
@@ -488,6 +491,7 @@ end
 function Powers.onBlocked(run, climber)
 	RelicPowers.onBlocked(run, climber)
 	Rules.onBlocked(run, climber)
+	Called.onBlocked(run, climber)
 	if not climber.pairings.bramble_ward then
 		return
 	end
@@ -504,6 +508,7 @@ function Powers.onRoomCleared(_run, climber)
 	RelicPowers.onRoomCleared(_run, climber)
 	Rules.onRoomCleared(_run)
 	Greats.onRoomCleared(climber)
+	Called.onRoomCleared(_run, climber)
 	local stats = climber.stats
 	climber.roomsCleared = (climber.roomsCleared or 0) + 1
 	if (stats.heal_each_room or 0) > 0 then
@@ -529,6 +534,7 @@ function Powers.onFightBegan(run, climber)
 	Rules.onFightBegan(run, climber)
 	Greats.onFightBegan(run, climber)
 	Gifts.onFightBegan(run, climber)
+	Called.onFightBegan(run, climber)
 end
 
 -- A climber fell, or was about to: Phoenix Ash may catch it.
@@ -576,6 +582,7 @@ function Powers.step(run, dt: number)
 	Rules.step(run, dt)
 	Greats.step(run, dt)
 	Tricks.step(run, dt)
+	Called.step(run, dt)
 	run.orbitTick = (run.orbitTick or 0) - dt
 	if run.orbitTick > 0 then
 		return

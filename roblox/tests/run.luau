@@ -3788,6 +3788,39 @@ test("Gauge: a card says what a relic does to the book you hold", function()
 	end
 end)
 
+test("Callings: eight, seven behind deeds, and none on a tower for everyone", function()
+	local Callings = load("Callings")
+	local Deeds = load("Deeds")
+	local Stats = load("Stats")
+	equal(#Callings.list, 8)
+	local record = Deeds.newRecord()
+	local base = Stats.base()
+	for _, calling in Callings.list do
+		check(#calling.gives > 10, calling.id)
+		equal(Callings.open(calling.id, record), calling.id == "spark", calling.id)
+		equal(Callings.clean(calling.id, record), "spark")
+		for k in calling.effects do
+			check(base[k] ~= nil, `{calling.id}: {k} is a stat`)
+		end
+		for k in calling.times do
+			check(base[k] ~= nil, `{calling.id}: {k} is a stat`)
+		end
+		if calling.id ~= "spark" then
+			check(#calling.takes > 5, `{calling.id} takes something`)
+			local deed = Deeds.byId[calling.id]
+			equal(deed.opens, "calling")
+			equal(deed.name, calling.name)
+			check(Deeds.ARRIVED[calling.id], "arrived")
+			record.done[calling.id] = true
+			equal(Callings.clean(calling.id, record), calling.id)
+		end
+	end
+	equal(Callings.clean(nil, record), "spark")
+	equal(Callings.clean(7, record), "spark")
+	check(Callings.allowed("climb") and Callings.allowed("quick") and Callings.allowed("raid") and Callings.allowed("yard"))
+	check(not Callings.allowed("daily") and not Callings.allowed("gauntlet"))
+end)
+
 test("Great Relics: four for everyone, eight behind deeds, one at a time", function()
 	equal(#Relics.greats, 12)
 	equal(#Relics.openGreats({}), 4)

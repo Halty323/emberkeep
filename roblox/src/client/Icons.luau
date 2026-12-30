@@ -439,6 +439,79 @@ function draw.sunspot(p)
 	p.disc(18, 18, 6, Color3.fromHex("fff0c6"))
 end
 
+-- The Callings (Shared/Callings).
+function draw.calling_spark(p)
+	p.gem(18, 13, 11, EMBER)
+	p.gem(18, 15, 5.4, Color3.fromHex("fff0c6"))
+	p.bar(18, 30, 18, 3, BRASS, 0, 1)
+	p.bar(9, 26, 2, 10, BRASS, 0, 1)
+	p.bar(27, 26, 2, 10, BRASS, 0, 1)
+end
+
+function draw.calling_bombardier(p)
+	p.disc(16, 21, 11, DARK)
+	p.disc(12, 17, 3, STEEL)
+	p.bar(24, 11, 5, 5, STEEL, 40, 1)
+	p.bar(28, 7, 2, 7, PARCHMENT, 45, 1)
+	p.gem(31, 4.4, 5, EMBER)
+end
+
+function draw.calling_lamplighter(p)
+	p.disc(18, 19, 14, Color3.fromHex("5a4a2c"))
+	p.bar(18, 19, 13, 16, BRASS, 0, 3)
+	p.bar(18, 19, 9, 12, Color3.fromHex("fff0c6"), 0, 2)
+	p.gem(18, 19, 5, EMBER)
+	p.bar(18, 9, 16, 3, LEATHER, 0, 1)
+	p.bar(18, 29, 16, 3, LEATHER, 0, 1)
+	p.bar(18, 5, 5, 4, BRASS, 0, 1)
+end
+
+function draw.calling_dancer(p)
+	local rose = Color3.fromHex("f3a6c0")
+	p.disc(24, 8, 4.4, rose)
+	p.bar(20, 18, 6, 14, rose, 30, 3)
+	p.bar(12, 27, 4, 12, rose, 60, 2)
+	p.bar(24, 27, 4, 12, rose, -20, 2)
+	p.bar(7, 11, 9, 2, PARCHMENT, 0, 1)
+	p.bar(6, 17, 7, 2, PARCHMENT, 0, 1)
+end
+
+function draw.calling_waxwright(p)
+	local wax, dim = Color3.fromHex("f0dcb0"), Color3.fromHex("c8a870")
+	p.bar(18, 22, 16, 16, wax, 0, 4)
+	p.disc(18, 11.4, 5, wax)
+	p.bar(7.6, 22, 5, 13, dim, 0, 2)
+	p.bar(28.4, 22, 5, 13, dim, 0, 2)
+	p.gem(18, 4, 5, EMBER)
+	p.disc(16.2, 11.4, 0.9, DARK)
+	p.disc(19.8, 11.4, 0.9, DARK)
+	p.bar(18, 32.6, 13, 4, dim, 0, 1)
+end
+
+function draw.calling_gambler(p)
+	local back = Color3.fromHex("6a58a8")
+	p.bar(12, 19, 14, 22, PARCHMENT, -14, 2)
+	p.bar(23, 19, 14, 22, back, 12, 2)
+	p.gem(23, 19, 7, Color3.fromHex("d8c8ff"))
+	p.gem(11.4, 18.6, 6, BLOOD)
+end
+
+function draw.calling_warden(p)
+	local steel = Color3.fromHex("9fc4e8")
+	p.bar(18, 13, 24, 16, steel, 0, 3)
+	p.gem(18, 21, 11.6, steel)
+	p.bar(18, 16, 4, 20, Color3.fromHex("5a7a9c"), 0, 1)
+	p.bar(18, 13, 18, 4, Color3.fromHex("5a7a9c"), 0, 1)
+end
+
+function draw.calling_lifelight(p)
+	local leaf = Color3.fromHex("a8e0b0")
+	p.disc(18, 18, 13, Color3.fromHex("3c5a44"))
+	p.bar(18, 18, 6, 17, leaf, 0, 2)
+	p.bar(18, 18, 17, 6, leaf, 0, 2)
+	p.gem(30, 7, 5, Color3.fromHex("fff0c6"))
+end
+
 -- Draws one. `scale` makes it larger than its 36 x 36.
 function Icons.draw(name: string, parent: Instance, at: UDim2, scale: number?, props: { [string]: any }?): Frame
 	local box = Ui.frame(parent, {

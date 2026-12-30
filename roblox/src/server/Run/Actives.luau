@@ -516,7 +516,7 @@ function Actives.detonate(run, bomb)
 			run.Foes.damage(
 				run,
 				foe,
-				bomb.damage or Actives.BOMB_DAMAGE,
+				bomb.damage or run.Called.bombDamage(run, climber, Actives.BOMB_DAMAGE),
 				{ owner = climber, cause = "blast", dir = flat(foe.position - at).Unit }
 			)
 			if not foe.alive and not foe.inert then
@@ -526,7 +526,7 @@ function Actives.detonate(run, bomb)
 		end
 	end
 	local root = Party.root(climber)
-	local safe = (climber.stats.powder_heart or 0) > 0
+	local safe = (climber.stats.powder_heart or 0) > 0 or run.Called.is(climber, "bombardier")
 	if root and not safe and not climber.downed and flat(root.Position - at).Magnitude < radius then
 		climber.lastHarm = "Your own bomb"
 		run.Director.hurtClimber(run, climber, Actives.BOMB_SELF_DAMAGE, "Your own bomb")

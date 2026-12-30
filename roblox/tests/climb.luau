@@ -4858,6 +4858,288 @@ test("Leaky Boots, a Porcelain Doll, the Keeper's Mirror and a Second Sun", func
 	check(waves >= count, `and once more: {waves} of {count}`)
 end)
 
+-- Callings (update 6) -----------------------------------------------------------------------
+
+-- A fight on a furnished floor with a climber of this Calling.
+local function called(id: string, kinds: { string }, names: { string }?): (any, any, any, any)
+	local server, run = towerWith(names or { "Ann" }, "climb", function(data, i)
+		if i == 1 then
+			data.deeds.done[id] = true
+			data.calling = id
+		end
+	end, 90210)
+	local room = combatRoom(run)
+	room.plan.fight = nil
+	walkIn(server, run, room)
+	server.run("Foes").clearAll(run)
+	server.run("Foes").spawnEncounter(run, room, { kinds = kinds })
+	untouchable(run)
+	return server, run, run.climbers[server.players[1]], room
+end
+
+-- Foes that stand where they are put, and do not die.
+local function sturdy(run: any, at: { any }): { any }
+	local out = {}
+	for i, foe in run.foes do
+		foe.maxHp, foe.hp, foe.timer, foe.speed = 1e6, 1e6, 1e6, 0
+		foe.position = at[i] or foe.position
+		table.insert(out, foe)
+	end
+	return out
+end
+
+test("A Calling is opened by its deed, chosen in the Hearth and kept to the end of a climb", function()
+	local server = newServer()
+	local ann = server.join(1, "Ann", 25)
+	server.pass(1)
+	local data = profileOf(server, ann)
+	local function ask(id: any)
+		server.fire(ann, "Meta", { op = "calling", id = id })
+		server.pass(0.6)
+		return data.calling
+	end
+	equal(data.calling, "spark")
+	equal(ask("dancer"), "spark", "not before its deed")
+	data.deeds.done.dancer = true
+	data.deeds.done.waxwright = true
+	equal(ask("dancer"), "dancer")
+	equal(ask("nonsense"), "dancer")
+	equal(ask(nil), "dancer")
+	local run = server.director.start({ ann }, 4242, { studio = true, mode = "climb" })
+	server.pass(1)
+	Bots.choose(server, ann)
+	server.pass(0.5)
+	local a = run.climbers[ann]
+	equal(a.calling, "dancer")
+	equal(a.stats.max_hp, 4, "two hearts")
+	equal(a.hp, 4)
+	equal(ann:GetAttribute("DashCharges"), 2, "two dashes")
+	equal(ask("waxwright"), "dancer", "not in the middle of a climb")
+	-- Picked up again, it is the climb's own Calling that counts.
+	run.Director.toFloor(run, 2)
+	run.Director.saveClimb(run)
+	equal(data.resume.calling, "dancer")
+	data.calling = "waxwright"
+	run = server.director.start({ ann }, 4242, { studio = true, mode = "climb", resume = true, floor = 2 })
+	server.pass(1)
+	equal(run.climbers[ann].calling, "dancer", "as it was")
+	-- A tower that is the same for everyone has only Captive Sparks.
+	for _, mode in { "daily", "gauntlet" } do
+		run = server.director.start({ ann }, 4242, { studio = true, mode = mode })
+		server.pass(1)
+		equal(run.climbers[ann].calling, "spark", mode)
+	end
+end)
+
+test("Bombardier: bombs for every fight, that never hurt their owner", function()
+	local server, run, a = called("bombardier", { "charger", "charger" })
+	local ann = server.players[1]
+	equal(a.bombs, 3)
+	check(math.abs(a.stats.power - 0.8) < 1e-6, "weaker spells")
+	local at = Bots.at(ann)
+	local foes = sturdy(run, { at + Vector3.new(4, -3, 0), at + Vector3.new(60, 0, 0) })
+	a.graceUntil, a.hp = 0, a.stats.max_hp
+	server.fire(ann, "Act", "bomb")
+	equal(a.bombs, 2)
+	server.pass(2)
+	check(foes[1].hp <= 1e6 - 34 * 1.35, `a harder blow: {1e6 - foes[1].hp}`)
+	equal(a.hp, a.stats.max_hp, "and none to them")
+	server.pass(5)
+	equal(a.bombs, 3, "one back")
+	server.pass(12)
+	equal(a.bombs, 3, "and no more than three")
+	a.bombs = 7
+	server.pass(6)
+	equal(a.bombs, 7, "those found stay")
+end)
+
+test("Lamplighter: lanterns light at a walk past, and burn what stands by them", function()
+	local server, run, a, room = called("lamplighter", { "charger", "charger" })
+	local ann = server.players[1]
+	equal(a.stats.max_hp, 4)
+	for _, lantern in room.lanterns do
+		run.Director.snuff(run, room, lantern)
+	end
+	local lantern = room.lanterns[1]
+	local far = room.lanterns[2]
+	local foes = sturdy(run, { lantern.position + Vector3.new(3, 0, 0), lantern.position + Vector3.new(300, 0, 0) })
+	Bots.put(ann, lantern.position + Vector3.new(0, 3, 20))
+	server.pass(1)
+	check(not lantern.burning, "not from across the room")
+	equal(foes[1].hp, 1e6, "a dead lantern burns nobody")
+	local before = a.summary.relights
+	Bots.put(ann, lantern.position + Vector3.new(0, 3, 5))
+	server.pass(1.2)
+	check(lantern.burning, "it lights")
+	check(a.summary.relights > before, "and it counts")
+	check(foes[1].hp < 1e6, "the foe beside it burns")
+	equal(foes[2].hp, 1e6, "the one far off does not")
+	check(not far or not far.burning or run.Foes.dist2(far.position, lantern.position) < 15, "only the one passed")
+end)
+
+test("Dancer: dashes strike what they pass, once each", function()
+	local server, run, a = called("dancer", { "charger", "charger" })
+	local ann = server.players[1]
+	local at = Bots.at(ann)
+	local foes = sturdy(run, { at + Vector3.new(7, -3, 0), at + Vector3.new(0, -3, 30) })
+	server.fire(ann, "Dash", Vector3.new(1, 0, 0))
+	server.pass(0.5)
+	local first = 1e6 - foes[1].hp
+	check(first > run.Spells.baseDamage(a), `struck for {first}`)
+	equal(foes[2].hp, 1e6, "the one aside is not")
+	server.fire(ann, "Dash", Vector3.new(1, 0, 0))
+	server.pass(0.5)
+	check(1e6 - foes[1].hp > first * 1.5, "the second dash is ready at once")
+	local after = foes[1].hp
+	server.fire(ann, "Dash", Vector3.new(1, 0, 0))
+	server.pass(0.2)
+	equal(foes[1].hp, after, "a third is not")
+end)
+
+test("Waxwright: the golem goes ahead, fights, takes blows, melts and comes back", function()
+	local server, run, a = called("waxwright", { "charger" })
+	local ann = server.players[1]
+	local at = Bots.at(ann)
+	local foe = sturdy(run, { at + Vector3.new(14, -3, 0) })[1]
+	server.pass(1.5)
+	check(a.golem, "it stands")
+	check(run.Foes.dist2(a.golem.at, foe.position) < foe.radius + 4, "beside the foe")
+	check(foe.hp < 1e6, "and strikes it")
+	-- A cast leaves from its hands and still finds what its maker aims at.
+	local origin, dir = at + Vector3.new(0, 1.4, 0), (run.Foes.center(foe) - at - Vector3.new(0, 1.4, 0)).Unit
+	local from, way = run.Called.castFrom(run, a, origin, dir)
+	check((from - origin).Magnitude > 2, "from the golem")
+	check(way:Dot((run.Foes.center(foe) - from).Unit) > 0.98, "at the foe")
+	-- Aimed the other way, it is its maker who casts.
+	local back = run.Called.castFrom(run, a, origin, -dir)
+	check((back - origin).Magnitude < 0.01, "from the hand")
+	-- Half of the foes near it go for it, and never a boss.
+	local lured = 0
+	for id = 1, 10 do
+		lured += if run.Called.lure(run, { id = id, position = a.golem.at }) then 1 else 0
+	end
+	equal(lured, 5)
+	equal(run.Called.lure(run, { id = 2, boss = true, position = a.golem.at }), nil)
+	-- Embers stop at it.
+	local model = a.golem.model
+	for _ = 1, 40 do
+		if not a.golem or a.golem.model ~= model then
+			break
+		end
+		local g = a.golem.at + Vector3.new(0, 3, 0)
+		run.Spells.hostile(run, g + Vector3.new(0, 0, 5), Vector3.new(0, 0, -1))
+		server.pass(0.3)
+	end
+	check(not a.golem, "six blows and it melts")
+	equal(model.Parent, nil, "nothing of it stays")
+	server.pass(3)
+	check(not a.golem, "for a while")
+	server.pass(5)
+	check(a.golem, "and it is back")
+	run.Director.removeClimber(run, ann)
+	equal(#run.climbersList, 0)
+end)
+
+test("Gambler: one more relic in a choice, face down, and the same one at a second look", function()
+	local server, run, a = called("gambler", { "charger" })
+	local ann = server.players[1]
+	for i = 1, 12 do
+		run.Loot.offer(run, a, `gamble:{i}`, 2, 1, "Choose")
+		local offers = server.got(ann, "Offer", "relic")
+		local cards = offers[#offers].options
+		equal(#cards, 3)
+		equal(cards[3].id, "face_down")
+		equal(cards[3].name, "Face down", "nothing tells what it is")
+		local ids = table.clone(a.offers[`gamble:{i}`].ids)
+		check(ids[3] ~= ids[1] and ids[3] ~= ids[2], "not one of those face up")
+		run.Loot.offer(run, a, `gamble:{i}`, 2, 1, "Choose")
+		equal(a.offers[`gamble:{i}`].ids[3], ids[3])
+		local n = #a.relics
+		server.fire(ann, "Choose", { kind = "relic", key = `gamble:{i}`, index = 3 })
+		equal(#a.relics, n + 1)
+		equal(a.relics[n + 1], ids[3], "it is what lay there")
+	end
+end)
+
+test("Warden: the shield takes a blow, throws foes back and grows again", function()
+	local server, run, a = called("warden", { "charger" })
+	local ann = server.players[1]
+	check(math.abs(a.stats.speed - 0.8) < 1e-6, "slower")
+	equal(a.shieldLeft, 1)
+	local foe = sturdy(run, { Bots.at(ann) + Vector3.new(6, -3, 0) })[1]
+	local gap = run.Foes.dist2(foe.position, Bots.at(ann))
+	a.graceUntil, a.hp = 0, a.stats.max_hp
+	run.Director.hurtClimber(run, a, 1, "a test")
+	equal(a.hp, a.stats.max_hp, "blocked")
+	equal(a.shieldLeft, 0)
+	untouchable(run)
+	check(foe.hp < 1e6, "struck back")
+	server.pass(0.5)
+	check(run.Foes.dist2(foe.position, Bots.at(ann)) > gap + 1, "and thrown away")
+	server.pass(run.Called.SHIELD_BACK - 3)
+	equal(a.shieldLeft, 0, "not yet")
+	server.pass(3.2)
+	equal(a.shieldLeft, 1, "grown again")
+	server.pass(run.Called.SHIELD_BACK + 2)
+	equal(a.shieldLeft, 1, "and only one")
+end)
+
+test("Lifelight: allies in the line of a cast are mended; alone, a small light helps", function()
+	local server, run, a = called("lifelight", { "charger" }, { "Ann", "Bo", "Cy" })
+	local ann, bo, cy = server.players[1], server.players[2], server.players[3]
+	local b, c = run.climbers[bo], run.climbers[cy]
+	local at = Bots.at(ann)
+	sturdy(run, { at + Vector3.new(60, 0, 60) })
+	Bots.put(bo, at + Vector3.new(8, 0, 0))
+	Bots.put(cy, at + Vector3.new(0, 0, 8))
+	b.hp, c.hp = 2, 2
+	server.pass(1)
+	check(not a.helper, "no helper in company")
+	server.fire(ann, "Cast", Vector3.new(1, 0, 0), false)
+	server.pass(0.2)
+	equal(b.hp, 3, "half a heart")
+	equal(c.hp, 2, "not who stands aside")
+	server.pass(2)
+	server.fire(ann, "Cast", Vector3.new(1, 0, 0), false)
+	server.pass(0.2)
+	equal(b.hp, 3, "not again so soon")
+	server.pass(6)
+	server.fire(ann, "Cast", Vector3.new(1, 0, 0), false)
+	server.pass(0.2)
+	equal(b.hp, 4, "but later")
+	run.Director.removeClimber(run, bo)
+	run.Director.removeClimber(run, cy)
+	local foe = run.foes[1]
+	foe.position = Bots.at(ann) + Vector3.new(12, -3, 0)
+	local was = foe.hp
+	server.pass(2.5)
+	check(a.helper, "alone, it comes")
+	check(foe.hp < was, "and strikes")
+	a.hp = 2
+	run.Called.onRoomCleared(run, a)
+	equal(a.hp, 3, "and mends after a fight")
+end)
+
+test("Every Calling climbs from the first room to the light", function()
+	local Callings = newServer().shared("Callings")
+	for i, calling in Callings.list do
+		local server, run = towerWith({ "Ann" }, "quick", function(data)
+			data.deeds.done[calling.id] = true
+			data.calling = calling.id
+		end, 500 + i)
+		local a = run.climbersList[1]
+		equal(a.calling, calling.id)
+		for floor = 1, 2 do
+			equal(run.floorNumber, floor)
+			climbFloor(server, run, function()
+				server.fire(server.players[1], "Dash", Vector3.new(1, 0, 0))
+				server.fire(server.players[1], "Act", "bomb")
+			end)
+		end
+		equal(run.phase, "results", calling.id)
+	end
+end)
+
 test("Shards that throw shards come to an end", function()
 	local server, run = staged("feast", { "charger", "charger", "charger", "charger", "charger", "charger" })
 	local a = run.climbers[server.players[1]]

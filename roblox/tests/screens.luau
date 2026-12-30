@@ -2202,7 +2202,7 @@ test("The wall of deeds: how far along, what is done, and three pins", function(
 	client.module("ClimbPanel").open(3)
 	has(client, "1 of 17 deeds done")
 	has(client, "41 / 100")
-	has(client, "Done. Kept for you.")
+	has(client, "Open to you")
 	assert(named(client, "Pin_dancer") == nil, "a deed done needs no pin")
 	assert(named(client, "Pin_bombardier").Text == "Pinned")
 	signalOf(named(client, "Pin_lamplighter"), "Activated").fire()
@@ -2216,6 +2216,28 @@ test("The wall of deeds: how far along, what is done, and three pins", function(
 		end
 	end
 	assert(stones == 17 and lit == 1, `{stones} stones, {lit} lit`)
+end)
+
+test("The Calling tab: what is open can be chosen, the rest says how to open it", function()
+	local client = open({ Level = 12 })
+	local state = remembering(client, nil, { counts = { bombardier = 13 }, done = { dancer = true } })
+	state.calling = "dancer"
+	client.receive("Meta", state)
+	client.module("ClimbPanel").open(1)
+	has(client, "You climb as: <b>Dancer</b>")
+	client.module("Panel").close()
+	client.module("ClimbPanel").open(4)
+	for _, calling in client.shared("Callings").list do
+		has(client, calling.name)
+		has(client, calling.gives)
+		assert(client.module("Icons").has("calling_" .. calling.id), `{calling.id} has a picture`)
+	end
+	has(client, "Fell 20 foes with bombs (13 of 20)")
+	has(client, "CHOSEN")
+	assert(not named(client, "Calling_bombardier"):IsA("TextButton"), "a closed one is no button")
+	signalOf(named(client, "Calling_spark"), "Activated").fire()
+	local sent = lastAsk("Meta")
+	assert(sent.op == "calling" and sent.id == "spark")
 end)
 
 test("Pinned deeds are on the screen during a climb", function()

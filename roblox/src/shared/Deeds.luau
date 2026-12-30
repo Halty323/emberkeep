@@ -138,6 +138,13 @@ Deeds.ARRIVED = {
 	cinder_chain = true,
 	orbit_heart = true,
 	two_books = true,
+	bombardier = true,
+	lamplighter = true,
+	dancer = true,
+	waxwright = true,
+	gambler = true,
+	warden = true,
+	lifelight = true,
 } :: { [string]: boolean }
 
 function Deeds.newRecord(): Record

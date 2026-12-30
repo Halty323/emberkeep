@@ -4,6 +4,7 @@
 -- and what it pays buys variety and status, never raw power (design doc).
 
 local Calendar = require(script.Parent.Calendar)
+local Callings = require(script.Parent.Callings)
 local Climbs = require(script.Parent.Climbs)
 local Community = require(script.Parent.Community)
 local Cosmetics = require(script.Parent.Cosmetics)
@@ -117,6 +118,7 @@ export type Profile = {
 	waking: Waking.Record,
 	deeds: Deeds.Record,
 	folk: Folk.Record, -- who they have freed, and what their last climb left to talk about
+	calling: string, -- how they climb (Shared/Callings)
 }
 
 -- A leaderboard this player is on that has not closed yet, or has closed
@@ -225,6 +227,7 @@ function Progression.newProfile(now: number): Profile
 		waking = Waking.newRecord(),
 		deeds = Deeds.newRecord(),
 		folk = Folk.newRecord(),
+		calling = Callings.DEFAULT,
 	}
 end
 
@@ -310,6 +313,7 @@ function Progression.migrate(data: any, now: number): Profile
 	data.waking = Waking.clean(data.waking)
 	data.deeds = Deeds.clean(data.deeds)
 	data.folk = Folk.clean(data.folk)
+	data.calling = Callings.clean(data.calling, data.deeds)
 	data.version = Progression.PROFILE_VERSION
 	return data :: Profile
 end

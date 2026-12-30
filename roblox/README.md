@@ -27,7 +27,8 @@ What is in so far:
 - **The tower remembers.** After a climb that cleared a floor you choose one of three sleeping things to wake, one of each kind: six elite traits (Mirrored, Tethered, Leeching, Blinking, Stormbound, Haunted) and six champions (the Grand Mimic, the Kegmaster, the Lamp Thief King, the Swarm Mother, the Duelist, the Bellringer) and ten foes (the Doorkeeper, the Pilferer, the Mender, the Kegling, the Sighter, the Mimic, the Angler, the Tocker, the Shade, the Sunspot). It is certain to be in your next climb, marked on the map, and what it leaves (a relic or a held item) is new to your climbs for good. A woken foe takes another's place, so the tower gets wider, not harder.
 - **Grudges.** Whoever felled you gets a name. It waits on that floor in your next climb, casts the book you carried and holds a relic of yours. Beat it to take everything back.
 - **Bosses that learn.** Each of the eight has one more move for players who have beaten it.
-- **The Wall of Deeds.** Seventeen feats. Eight open a Great Relic each; the others will open Callings and new floors when those arrive. Pin three and they follow you through a climb.
+- **Eight Callings.** Choose what kind of climber you are before you go in. Everyone starts as a Captive Spark, and seven deeds open the rest: the Bombardier (bombs for every fight, that never hurt you), the Lamplighter (lanterns light as you pass and burn the foes around them), the Dancer (two dashes that strike), the Waxwright (a golem of wax that fights ahead of you, and casts what you cast), the Gambler (one more relic in every choice, some of them face down), the Warden (a shield that throws foes back and grows again) and the Lifelight (your spells mend friends, and alone a small light fights beside you). Each gives something and takes something, so none is simply better. The daily climb and the Gauntlet are climbed as a Captive Spark by all.
+- **The Wall of Deeds.** Seventeen feats. Eight open a Great Relic each and seven a Calling; the last two will open new floors when those arrive. Pin three and they follow you through a climb.
 - **Pickups and chests.** Copper and silver coins, hearts, wards, keys, bombs and batteries from the game's drop tables. Locked chests take a key.
 - **The 8 held items,** found in chests: Pocket Hearth, Gale Bell, Ember Flask, Winter Globe, Copper Kettle, Moth Jar, Miner's Lantern and Bell Jar.
 - **Death's bargain.** Take a dark relic, a dark-forged spellbook or a precious relic, and pay with a curse or face one of five trials.
@@ -105,6 +106,7 @@ downed teammate by standing near them for 3 seconds.
 - **Grudges.** Let an ordinary foe fell you. The results name it. Next climb it should be on the same floor behind a red mark, casting your old book.
 - **Learned moves.** Beat the Hearth Warden, then meet him again: a banner says what he has learned.
 - **Deeds.** The Wall of Deeds stands at the west side of the Hearth. Pin a deed there and it shows at the left of the screen in a climb.
+- **Callings.** Climb, then "Calling", or the button beside "Go to a climb pad". Does each feel like another way to play, and is any clearly the best or the worst? Bots do not feel the Warden's slow walk or the Dancer's missing heart, so those two need your hands most.
 - **Relics.** Look at the foot of a relic's card: green helps your book, red hurts it, gold does some of both. Is the choice worth a thought now?
 - **Great Relics.** One stand waits after a boss, and the Training Yard lends one to try. With Charged Wick, hold to fill the five lights under the crosshair and let go. With Storm Kite, jump again in the air. With Comet Stride, dash through a crowd.
 - **Foe outlines.** From across a dim room, can you tell every foe by its shape alone?
@@ -572,6 +574,7 @@ roblox/
     SoundSheet           where each effect sits in the sound sheet, and the loops' lengths
     Waking               what sleeps in the tower and what wakes, grudges, bosses' lessons, where they wait
     Deeds                the seventeen deeds: what counts, what each opens, pins
+    Callings             the eight ways to climb: what each gives and takes, which are open
     Goals, Callouts      the results' Next goal card; ping kinds and quick chat lines
     Foes, Net            every foe's numbers, remote events
     FoeLooks             every foe's outline (at most six parts more than its body) and how it holds itself
@@ -599,7 +602,7 @@ roblox/
                          Residue (what lies on the floor), Hazards (pools, vents, blades),
                          Powers (relic powers), RelicPowers (the newer relics' powers),
                          Rules (relics that change a rule), Greats (the twelve Great Relics),
-                         Tricks (the ten relics woken foes leave),
+                         Tricks (the ten relics woken foes leave), Called (what the eight Callings do),
                          TreePowers (the tree's named powers),
                          Weaving (casts living spellbooks), PageStand (torn pages),
                          Memory (wakings, grudges and deeds in a climb), Traits (the six elite

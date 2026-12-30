@@ -48,6 +48,7 @@ local Actives = require(script.Parent.Actives)
 local Traits = require(script.Parent.Traits)
 local TreePowers = require(script.Parent.TreePowers)
 local Altar = require(script.Parent.Altar)
+local Called = require(script.Parent.Called)
 local Foes = require(script.Parent.Foes)
 local Fights = require(script.Parent.Fights)
 local Folk = require(script.Parent.Folk)
@@ -502,6 +503,7 @@ function RunDirector.saveClimb(run)
 		curses = curses,
 		tuned = tuned,
 		told = (climber :: any).told,
+		calling = (climber :: any).calling,
 		summary = summary,
 		discoveries = table.clone(climber.summary.newDiscoveries),
 		roomsCleared = run.roomsCleared,
@@ -591,6 +593,8 @@ local function loadTree(run, climber)
 			return
 		end
 		climber.treeSet = Growth.forClimb(data)
+		-- A climb picked up goes on as it was, whatever is chosen by now.
+		Called.take(run, climber, if run.resume and data.resume then data.resume.calling else data.calling)
 		-- The gifts that can turn up are those of what they woke themselves.
 		climber.woken = if run.remembers or run.mode.practice then table.clone(data.waking.woken) else {}
 		climber.last = data.folk.last
@@ -831,6 +835,7 @@ function RunDirector.removeClimber(run, player: Player)
 		end
 	end
 	Greats.clear(climber)
+	Called.clear(climber)
 	Party.clear(player)
 	refreshPartySize(run)
 	if run.phase ~= "results" then
@@ -1358,6 +1363,9 @@ function RunDirector.toFloor(run, number: number)
 	Gifts.clearFloor(run)
 	Rules.clearFloor(run)
 	Greats.clearFloor(run)
+	for _, climber in run.climbersList do
+		Called.clear(climber)
+	end
 	Footing.clearFloor(run)
 	Fights.clearFloor(run)
 	Folk.clearFloor(run)
@@ -1941,6 +1949,9 @@ function RunDirector.destroy(run)
 	Gifts.clearFloor(run)
 	Rules.clearFloor(run)
 	Greats.clearFloor(run)
+	for _, climber in run.climbersList do
+		Called.clear(climber)
+	end
 	Fights.clearFloor(run)
 	Folk.clearFloor(run)
 	Life.clearFloor(run)
@@ -2141,6 +2152,7 @@ function RunDirector.start(players: { Player }, seed: number, opts)
 		Gifts = Gifts,
 		Tricks = Tricks,
 		Greats = Greats,
+		Called = Called,
 		Life = Life,
 		Fights = Fights,
 		Memory = Memory,

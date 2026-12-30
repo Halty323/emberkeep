@@ -338,6 +338,10 @@ function Gifts.lure(run, foe): Vector3?
 	if twin then
 		return twin
 	end
+	local golem = run.Called.lure(run, foe)
+	if golem then
+		return golem
+	end
 	if foe.boss or not run.flocks then
 		return nil
 	end
