@@ -277,6 +277,9 @@ function Retention.state(data: Progression.Profile, now: number): { [string]: an
 		community = data.community,
 		raid = Raids.clean(data.raid, Daily.weekOf(today)),
 		owned = owned,
+		waking = data.waking,
+		deeds = data.deeds,
+		wins = data.wins,
 	}
 	for k, v in Growth.state(data) do
 		state[k] = v
@@ -790,10 +793,10 @@ function Retention.afterClimb(player: Player, data: Progression.Profile, climb: 
 			bargains = numbers.bargains or 0,
 			trialsWon = numbers.trialsWon or 0,
 			reactionsKnown = count(data.reactions),
-			relicsKnown = count(data.discovered),
+			relicsKnown = Relics.journalFound(data.discovered),
 			raids = data.raid.firsts,
 			reactionsTotal = #Reactions.ORDER,
-			relicsTotal = #Relics.list,
+			relicsTotal = Relics.journalCount(),
 		})
 	do
 		award(player, data, key)

@@ -11,6 +11,7 @@ local Workspace = game:GetService("Workspace")
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Config = require(Shared.Config)
 
+local Gifts = require(script.Parent.Gifts)
 local Party = require(script.Parent.Party)
 local RelicPowers = require(script.Parent.RelicPowers)
 local TreePowers = require(script.Parent.TreePowers)
@@ -378,6 +379,8 @@ function Powers.onKill(run, climber, foe)
 	end
 	TreePowers.onKill(run, climber, foe)
 	RelicPowers.onKill(run, climber, foe)
+	Gifts.onKill(run, climber, foe)
+	run.Memory.felled(run, climber, foe)
 end
 
 -- Dashing -----------------------------------------------------------------------
@@ -437,6 +440,7 @@ function Powers.onDashThrough(run, climber, foe)
 			foe.markOwners[climber.book.element] = climber
 		end
 	end
+	Gifts.onDashThrough(run, climber, foe)
 end
 
 -- Being hurt --------------------------------------------------------------------
@@ -499,6 +503,7 @@ end
 -- A fight begins in the climber's room.
 function Powers.onFightBegan(run, climber)
 	RelicPowers.onFightBegan(run, climber)
+	Gifts.onFightBegan(run, climber)
 end
 
 -- A climber fell, or was about to: Phoenix Ash may catch it.

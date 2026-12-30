@@ -402,9 +402,21 @@ local function addShots(message)
 			mirror = mirror,
 			side = 0,
 			low = message.y,
+			-- A foe casting a climber's book: where it came from.
+			foe = message.foe,
+			home = message.hm,
 		}
 	end
 	castSound(`cast_{message.e}`, message.o, message.shots[1][2])
+end
+
+-- Every foe's ember has the same dark rim, so a book turned against its
+-- owner never looks like one of the party's.
+local function rim(v, r: number)
+	local dark = ball(r * 2.3, Color3.fromHex("2a0d0a"))
+	dark.Material = Enum.Material.SmoothPlastic
+	dark.Transparency = 0.45
+	piece(v, dark, CFrame.identity)
 end
 
 local function endShot(shot, burst: boolean)
@@ -424,6 +436,9 @@ local function show(shot)
 		local half = if shot.book.lines.body.id == "blade" then shot.radius else nil
 		v = build(shot.book, shot.color, if half then 0.5 else math.max(shot.radius * 1.1, 0.7), half, shot.owner)
 		shot.visual = v
+		if shot.foe then
+			rim(v, math.max(shot.radius, 0.7))
+		end
 	end
 	place(v, shot.pos, shot.dir)
 end
@@ -442,6 +457,16 @@ end
 local function stepShot(shot, dt: number, cast, wind: Vector3?, bodies: () -> { BasePart })
 	if shot.visual then
 		shot.visual.age += dt
+	end
+	if shot.held then
+		shot.held -= dt
+		if shot.held <= 0 then
+			shot.held = nil
+		end
+		if shot.visual then
+			show(shot)
+		end
+		return
 	end
 	if shot.wait then
 		shot.wait -= dt
@@ -481,7 +506,7 @@ local function stepShot(shot, dt: number, cast, wind: Vector3?, bodies: () -> { 
 		show(shot)
 		return
 	end
-	local home = if Flight.goesHome(shot.path) and not shot.straight then handOf(shot.owner) else nil
+	local home = if Flight.goesHome(shot.path) and not shot.straight then shot.home or handOf(shot.owner) else nil
 	local target = if shot.homing > 0 then nearestFoe(shot.pos, bodies()) else nil
 	local from = shot.pos
 	local to = Flight.fly(shot, dt, home, target, shot.homing)
@@ -811,6 +836,12 @@ function WovenFx.onSpell(message)
 			if message.s then
 				shot.life = message.s
 				shot.straight = true
+			end
+		end
+	elseif message.k == "hold" then
+		for _, id in message.ids do
+			if shots[id] then
+				shots[id].held = message.d
 			end
 		end
 	end

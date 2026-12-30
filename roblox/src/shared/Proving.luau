@@ -88,6 +88,7 @@ export type World = {
 	path: Flight.Path,
 	home: boolean,
 	boss: boolean,
+	lone: boolean?,
 	show: boolean,
 	rng: Rng.Rng,
 	s: { [string]: number },
@@ -140,7 +141,7 @@ local KEYS = {
 }
 local SCALES = { "damage", "rate", "size", "range", "shot_speed" }
 
--- `scene` is "boss" or "pack"; `stats` are a climber's, or nil for none.
+-- `scene` is "boss", "pack" or "lone"; `stats` are a climber's, or nil for none.
 function Proving.new(book: any, scene: string, stats: { [string]: number }?, seed: number?, show: boolean?): World
 	local rng = Rng.new(seed or 5)
 	local s: { [string]: number } = {}
@@ -182,6 +183,9 @@ function Proving.new(book: any, scene: string, stats: { [string]: number }?, see
 	end
 	if world.boss then
 		foe(0, 7, 1.1)
+	elseif scene == "lone" then
+		foe(0, 5, 0.35)
+		world.lone = true
 	else
 		for _ = 1, 6 do
 			foe(rng:float(-4, 4), rng:float(5, 9), 0.5)
@@ -196,6 +200,14 @@ local function foeStep(w: World, dt: number)
 		f.flash = math.max(0, f.flash - dt * 5)
 		f.x = math.sin(w.t * 1.4) * 2.4
 		f.z = 7 + math.sin(w.t * 0.6) * 1.2
+		return
+	end
+	if w.lone then
+		-- One small foe, straight ahead, coming and going.
+		local f = w.foes[1]
+		f.flash = math.max(0, f.flash - dt * 5)
+		f.x = math.sin(w.t * 0.9) * 0.5
+		f.z = 5 + math.sin(w.t * 0.75) * 2.2
 		return
 	end
 	-- The pack walks in, circles, then falls back and comes again.

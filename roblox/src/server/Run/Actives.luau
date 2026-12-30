@@ -259,6 +259,7 @@ function handlers.rally(run, climber, def, root)
 		if r and flat(r.Position - root.Position).Magnitude <= radius then
 			if other.downed then
 				Party.revive(other)
+				run.Memory.count(run, climber, "lifelight")
 				run.Director.announce(run, `{other.player.DisplayName} is rekindled`, `{climber.player.DisplayName}'s horn`, def.color)
 			end
 			other.wards = math.min(other.wards + 1, 3)
@@ -486,6 +487,9 @@ function Actives.detonate(run, bomb)
 	for _, foe in table.clone(run.foes) do
 		if foe.alive and foe.targetable and flat(foe.position - at).Magnitude < radius + foe.radius then
 			run.Foes.damage(run, foe, Actives.BOMB_DAMAGE, { owner = climber, cause = "blast", dir = flat(foe.position - at).Unit })
+			if not foe.alive and not foe.inert then
+				run.Memory.count(run, climber, "bombardier")
+			end
 		end
 	end
 	local root = Party.root(climber)

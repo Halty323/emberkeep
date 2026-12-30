@@ -531,6 +531,7 @@ Forge.LIVING_BUDGET = 31
 -- What a book must do in the arena, as shares of its budget.
 Forge.BOSS_SHARE = 0.5
 Forge.PACK_SHARE = 0.75
+Forge.LONE_SHARE = 0.4
 Forge.FIRST_HIT = 1.8 -- seconds
 Forge.MOST_SPELLS = 48
 Forge.MOST_DAMAGE = 95
@@ -608,6 +609,10 @@ local function prove(roots: Roots, tier: number, boost: number): (Book?, string?
 		fault = "too much at once"
 	elseif fair > Forge.MOST_DAMAGE then
 		fault = "one huge hit"
+	elseif Proving.measure(book, "lone", nil, Forge.PROVING_SECONDS).damage * fair < Forge.LIVING_BUDGET * Forge.LONE_SHARE then
+		-- Strong in a crowd and on a boss, and helpless against the last
+		-- mote in the room.
+		fault = "misses one small foe"
 	end
 	return made, fault
 end

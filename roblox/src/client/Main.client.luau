@@ -40,6 +40,7 @@ local QuestsPanel = require(script.Parent.Panels.QuestsPanel)
 local SatchelPanel = require(script.Parent.Panels.SatchelPanel)
 local RaidPanel = require(script.Parent.Panels.RaidPanel)
 local ShopPanel = require(script.Parent.Panels.ShopPanel)
+local TowerTabs = require(script.Parent.Panels.TowerTabs)
 local TreePanel = require(script.Parent.Panels.TreePanel)
 
 local player = Players.LocalPlayer
@@ -88,6 +89,7 @@ ShopPanel.start()
 PaintingPanel.start()
 Cues.start()
 Music.start()
+TowerTabs.start()
 RaidPanel.start()
 GuildState.start()
 Prompts.setBlockedCheck(busy)
@@ -95,7 +97,15 @@ Prompts.start()
 
 -- The menu bar, in the order the plan gives. Friends
 -- open from the party strip at the top, the Quick Join board and More.
-MenuBar.add({ key = "climb", label = "Climb", order = 10, open = ClimbPanel.open })
+MenuBar.add({
+	key = "climb",
+	label = "Climb",
+	order = 10,
+	open = function()
+		ClimbPanel.open(if TowerTabs.waiting() then 2 else 1)
+	end,
+	dot = TowerTabs.waiting,
+})
 MenuBar.add({
 	key = "tree",
 	label = "Tree",
@@ -210,8 +220,8 @@ end
 
 -- The Hearth's stations: a prompt names the screen it opens (and its tab).
 local stations = {
-	climb = function()
-		ClimbPanel.open()
+	climb = function(tab)
+		ClimbPanel.open(tab)
 	end,
 	tree = function(tab)
 		TreePanel.open(tab)
@@ -253,7 +263,12 @@ end)
 if Title.justArrived() then
 	Title.show({
 		{ text = "Enter the Hearth" },
-		{ text = "Climb the tower", open = ClimbPanel.open },
+		{
+			text = "Climb the tower",
+			open = function()
+				ClimbPanel.open()
+			end,
+		},
 		{
 			text = "Climb together",
 			open = function()

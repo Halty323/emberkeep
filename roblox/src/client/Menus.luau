@@ -10,11 +10,13 @@ local Players = game:GetService("Players")
 local StarterGui = game:GetService("StarterGui")
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local Deeds = require(Shared.Deeds)
 local Format = require(Shared.Format)
 local Goals = require(Shared.Goals)
 local Net = require(Shared.Net)
 local Raids = require(Shared.Raids)
 local Relics = require(Shared.Relics)
+local Waking = require(Shared.Waking)
 
 local BookPreview = require(script.Parent.BookPreview)
 local Icons = require(script.Parent.Icons)
@@ -22,6 +24,7 @@ local Lamplight = require(script.Parent.Lamplight)
 local Motion = require(script.Parent.Motion)
 local Sounds = require(script.Parent.Sounds)
 local Ui = require(script.Parent.Ui)
+local WakeCards = require(script.Parent.WakeCards)
 
 local Menus = {}
 
@@ -51,7 +54,9 @@ end
 -- The dark over the room, with the hearth's emblem, a title and a quiet
 -- line at the top. What comes under them goes in the frame it returns, a
 -- list from top to bottom. `slab` puts it all on one piece of stone.
-local function overlay(title: string, line: string?, width: number, height: number, slab: boolean?, color: Color3?): Frame
+-- `tight` sets the emblem beside the title, for a page that needs a small
+-- phone's whole height.
+local function overlay(title: string, line: string?, width: number, height: number, slab: boolean?, color: Color3?, tight: boolean?): Frame
 	close()
 	local shade = Ui.frame(gui, { Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.fromRGB(6, 8, 8), BackgroundTransparency = 0.28 })
 	shade.Active = true
@@ -80,8 +85,8 @@ local function overlay(title: string, line: string?, width: number, height: numb
 		emblem.BackgroundTransparency = 0
 		emblem.ZIndex = 3
 	else
-		local top = Ui.frame(panel, { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 42), LayoutOrder = 0 })
-		emblem = Ui.emblem(top, UDim2.new(0.5, 0, 0, 20), 11, color)
+		local top = Ui.frame(panel, { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, if tight then 0 else 42), LayoutOrder = 0 })
+		emblem = Ui.emblem(top, if tight then UDim2.new(0.5, -250, 0, 30) else UDim2.new(0.5, 0, 0, 20), 11, color)
 	end
 	Ui.list(panel, Enum.FillDirection.Vertical, if slab then 10 else 8, Enum.HorizontalAlignment.Center)
 	Ui.text(panel, title, 32, Ui.colors.text, {
@@ -552,6 +557,131 @@ local function shelfCard(parent: Instance, shelf, order: number)
 	end
 end
 
+-- The way out of the results: when the server sends everyone home.
+local function countdown(parent: Instance, deadline: number, props: { [string]: any }?)
+	local auto = Ui.text(parent, "", 14, Ui.colors.muted, props or { TextXAlignment = Enum.TextXAlignment.Center, LayoutOrder = 8 })
+	task.spawn(function()
+		while current and auto.Parent do
+			auto.Text = `Back to the Hearth in {math.max(0, math.ceil(deadline - os.clock()))}s`
+			task.wait(0.5)
+		end
+	end)
+end
+
+local GRUDGE = Color3.fromHex("ff8a72")
+
+-- "a charger" and "The Hearth Warden", inside a sentence.
+local function inside(kind: string): string
+	return if string.sub(kind, 1, 4) == "The " then "the " .. string.sub(kind, 5) else kind
+end
+
+-- Who felled you, what it took, and where it waits.
+local function grudgeText(grudge): string
+	local text = `<b>{grudge.name}</b>, {inside(grudge.kind)}, `
+	text ..= if grudge.wins > 1 then `has felled you {Format.times(grudge.wins)}` else "put your light out"
+	text ..= `. It waits on floor {grudge.floor}, casting your {grudge.book}`
+	if #grudge.took > 0 then
+		text ..= `, and it holds your {Format.list(grudge.took)}`
+	end
+	return text .. ". Beat it to take everything back."
+end
+
+local function deedText(ids: { string }): string
+	local says = {}
+	for i, id in ids do
+		local deed = Deeds.byId[id]
+		if i <= 2 and deed then
+			table.insert(
+				says,
+				`<b>{deed.text}</b> ({Deeds.KINDS[deed.opens]}: {deed.name}{if Deeds.ARRIVED[id] then "" else ", kept for you"})`
+			)
+		end
+	end
+	return table.concat(says, " · ") .. (if #ids > 2 then ` and {#ids - 2} more` else "")
+end
+
+-- The first page after a climb: how the tower has changed. Whoever felled
+-- you has a name now, and one of three things wakes. What the climb paid
+-- comes after it.
+local function towerPage(message, title: string, sub: string, deadline: number, next: () -> ())
+	local wake = message.wake or {}
+	local noted = message.grudge ~= nil or (message.deeds ~= nil and #message.deeds > 0)
+	local panel = overlay(title, sub, WIDE, if noted then 544 else 508, false, if message.won then nil else Color3.fromHex("c9845a"), noted)
+	local strip =
+		Ui.frame(panel, { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 3 })
+	Ui.list(strip, Enum.FillDirection.Horizontal, 14, Enum.HorizontalAlignment.Center)
+	local parts = {}
+	if message.grudge then
+		table.insert(parts, { "Someone holds a grudge", grudgeText(message.grudge), GRUDGE })
+	end
+	if message.deeds and #message.deeds > 0 then
+		table.insert(parts, { if #message.deeds == 1 then "A deed done" else "Deeds done", deedText(message.deeds), Ui.colors.gold })
+	end
+	for i, part in parts do
+		local note = Ui.frame(strip, {
+			Size = UDim2.fromOffset(if #parts == 1 then 820 else 556, 76),
+			BackgroundColor3 = Ui.colors.shadow,
+			BackgroundTransparency = 0.25,
+			LayoutOrder = i,
+		})
+		Ui.inset(note, part[3])
+		Ui.text(note, string.upper(part[1]), 12, part[3], { Position = UDim2.fromOffset(14, 7), Size = UDim2.new(1, -28, 0, 17) })
+		Ui.text(note, part[2], 15, Ui.colors.text, {
+			Position = UDim2.fromOffset(14, 26),
+			Size = UDim2.new(1, -28, 0, 48),
+			TextWrapped = true,
+			TextYAlignment = Enum.TextYAlignment.Top,
+			RichText = true,
+			Font = Ui.bodyFont,
+		})
+	end
+	local ask = if #wake > 0
+		then "Something in the tower stirs. Choose what wakes for your next climb."
+		else "Clear a floor, and you choose what wakes in the tower next."
+	local line = Ui.text(panel, ask, 18, Ui.colors.gold, {
+		TextXAlignment = Enum.TextXAlignment.Center,
+		Size = UDim2.new(1, 0, 0, 26),
+		LayoutOrder = 4,
+	})
+	local go
+	if #wake > 0 then
+		local row = Ui.frame(panel, { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, WakeCards.TALL + 6), LayoutOrder = 5 })
+		local layout = Ui.list(row, Enum.FillDirection.Horizontal, GAP, Enum.HorizontalAlignment.Center)
+		layout.VerticalAlignment = Enum.VerticalAlignment.Center
+		local cards = {}
+		for i, id in wake do
+			local place = Ui.frame(row, { BackgroundTransparency = 1, Size = UDim2.fromOffset(350, WakeCards.TALL), LayoutOrder = i })
+			cards[id] = WakeCards.card(place, id, function()
+				chooseEvent:FireServer({ kind = "wake", key = id })
+				WakeCards.taken(cards, id)
+				Sounds.play("levelup")
+				line.Text = WakeCards.woken(Waking.byId[id])
+				line.TextColor3 = Waking.byId[id].color
+				go.Text = "See what this climb paid"
+			end)
+			Motion.rise(cards[id], UDim2.new(), 70, 0.12 * i)
+		end
+	end
+	local buttons = Ui.frame(panel, { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 46), LayoutOrder = 7 })
+	go = Ui.button(buttons, if #wake > 0 then "Choose later in the Hearth" else "See what this climb paid", nil, {
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.fromScale(0.5, 0),
+		Size = UDim2.fromOffset(300, 44),
+		TextSize = 18,
+	})
+	go.Activated:Connect(function()
+		Sounds.play("click")
+		next()
+	end)
+	-- Beside the button: on a phone there is no room under it.
+	countdown(buttons, deadline, {
+		Position = UDim2.new(0.5, 170, 0, 12),
+		Size = UDim2.fromOffset(260, 20),
+	})
+end
+
+local receipt: (any, string, string, number) -> ()
+
 function Menus.results(message)
 	local quick = message.mode == "quick"
 	local raid = Raids.ofMode(message.mode)
@@ -582,7 +712,23 @@ function Menus.results(message)
 	if not message.won and message.cause and not raid then
 		sub ..= ` · felled by {message.cause}`
 	end
-	local panel = overlay(title, sub, 900, 556, true, if message.won then nil else Color3.fromHex("c9845a"))
+	local deadline = os.clock() + (message.autoReturn or 60)
+	if message.wake or message.grudge or message.deeds then
+		towerPage(message, title, sub, deadline, function()
+			receipt(message, title, sub, deadline)
+		end)
+		staysOpen = message.left == true
+	else
+		receipt(message, title, sub, deadline)
+	end
+end
+
+-- What the climb paid, what happened in it, and where to go next.
+function receipt(message, title: string, sub: string, deadline: number)
+	local quick, raid = message.mode == "quick", Raids.ofMode(message.mode)
+	-- After the first page the title has been read already.
+	local heading = if message.wake or message.grudge or message.deeds then "What it paid" else title
+	local panel = overlay(heading, sub, 900, 556, true, if message.won then nil else Color3.fromHex("c9845a"))
 	staysOpen = message.left == true
 
 	local body = Instance.new("ScrollingFrame")
@@ -689,14 +835,7 @@ function Menus.results(message)
 	if message.left then
 		again:Destroy() -- the others are still in there
 	end
-	local auto = Ui.text(panel, "", 14, Ui.colors.muted, { TextXAlignment = Enum.TextXAlignment.Center, LayoutOrder = 8 })
-	local deadline = os.clock() + (message.autoReturn or 60)
-	task.spawn(function()
-		while current and auto.Parent do
-			auto.Text = `Back to the Hearth in {math.max(0, math.ceil(deadline - os.clock()))}s`
-			task.wait(0.5)
-		end
-	end)
+	countdown(panel, deadline)
 	back.Activated:Connect(function()
 		chooseEvent:FireServer({ kind = "results", key = "lobby" })
 		close()

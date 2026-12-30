@@ -19,6 +19,7 @@ local Ui = require(script.Parent.Parent.Ui)
 local FriendsPanel = require(script.Parent.FriendsPanel)
 local Panel = require(script.Parent.Panel)
 local RaidPanel = require(script.Parent.RaidPanel)
+local TowerTabs = require(script.Parent.TowerTabs)
 
 local ClimbPanel = {}
 
@@ -218,8 +219,17 @@ local function buildClimb(body: ScrollingFrame)
 	end
 end
 
-function ClimbPanel.open()
-	Panel.open({ key = "climb", title = "Climb", tabs = { { name = "Climb", build = buildClimb } } })
+function ClimbPanel.open(tab: number?)
+	Panel.open({
+		key = "climb",
+		title = "Climb",
+		tab = tab,
+		tabs = {
+			{ name = "Climb", build = buildClimb },
+			{ name = "The tower", build = TowerTabs.tower },
+			{ name = "Deeds", build = TowerTabs.deeds },
+		},
+	})
 end
 
 return ClimbPanel

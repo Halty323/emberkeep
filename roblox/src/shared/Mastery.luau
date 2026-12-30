@@ -93,7 +93,7 @@ function Mastery.journalTotal(): number
 	for _ in Relics.resonance do
 		resonances += 1
 	end
-	return #Relics.list + #Relics.pairings + resonances
+	return Relics.journalCount() + #Relics.pairings + resonances
 end
 
 function Mastery.journalSteps(found: number): number

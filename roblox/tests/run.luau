@@ -317,7 +317,7 @@ end)
 
 test("Every foe a floor names exists, and has server behaviour", function()
 	local specs = ""
-	for _, name in { "Classic", "Theme", "Bosses", "Yard", "Raid" } do
+	for _, name in { "Classic", "Theme", "Bosses", "Yard", "Raid", "Champions" } do
 		specs ..= fs.readFile(`src/server/Run/Kinds/{name}.luau`)
 	end
 	for _, floor in Floors.byId do
@@ -561,12 +561,14 @@ test("Relics: unique ids, pools grow with level", function()
 	check(#Relics.list >= 25, "about 25 relics or more")
 	check(#Relics.poolFor(1) >= 12, "a new player has a real pool")
 	check(#Relics.poolFor(1) < #Relics.poolFor(10), "levels unlock more relics")
-	equal(#Relics.list, 110, "every relic of the Godot game, and thirty new")
+	equal(Relics.journalCount(), 110, "every relic of the Godot game, and thirty new")
+	equal(#Relics.list, 116, "and the six gifts of the tower's elites")
 	local everyRoot = {}
 	for element in Relics.resonance do
 		everyRoot[element] = true
 	end
-	equal(#Relics.poolFor(100, everyRoot) + #Relics.darkPool(), #Relics.list, "everything but dark relics unlocks eventually")
+	local awake = load("Waking").ELITES
+	equal(#Relics.poolFor(100, everyRoot, awake) + #Relics.darkPool(), #Relics.list, "everything but dark relics unlocks eventually")
 	equal(#Relics.darkPool(), 9, "nine dark relics for Death's altar")
 	for _, relic in Relics.darkPool() do
 		check((relic.cost or 0) > 0, `dark relic {relic.id} has a price`)
@@ -778,7 +780,28 @@ test("Drop tables: deterministic, coins split, held items only from chests", fun
 		end
 		equal(skip, 0, `never the item already in hand ({item.id})`)
 	end
-	equal(#Items.actives, 12, "twelve held items: the Godot game's eight and four new")
+	equal(#Items.actives, 18, "eighteen held items: the Godot game's eight, four new and six champions' gifts")
+	local champions = load("Waking").CHAMPIONS
+	local gifts, asleep = {}, 0
+	for seed = 1, 1500 do
+		for _, d in Items.roll("secret_cache", Rng.new(seed), 0, 0, nil, "chest", champions) do
+			if d.active and Items.activeById[d.active].wakes then
+				gifts[d.active] = true
+			end
+		end
+		for _, d in Items.roll("secret_cache", Rng.new(seed), 0, 0, nil, "chest", { champions[1] }) do
+			local wakes = d.active and Items.activeById[d.active].wakes
+			if wakes and wakes ~= champions[1] then
+				asleep += 1
+			end
+		end
+	end
+	local found = 0
+	for _ in gifts do
+		found += 1
+	end
+	equal(found, 6, "every woken champion's item turns up in chests")
+	equal(asleep, 0, "a sleeping champion's item never does")
 	for id, pickup in Items.pickups do
 		check(pickup.visual and pickup.kind, `pickup {id} is complete`)
 	end
@@ -3293,6 +3316,178 @@ test("Every product, pack and badge has its picture, and every loop its file", f
 	for _, p in load("Paintings").list do
 		there(`../assets/paintings/{p.id}.jpg`)
 	end
+end)
+
+-- The tower remembers -------------------------------------------------------------
+
+local Waking = load("Waking")
+local Deeds = load("Deeds")
+
+test("Waking: every thing has a real gift, and every gift a thing", function()
+	equal(#Waking.ELITES, 6)
+	equal(#Waking.CHAMPIONS, 6)
+	local FoeKinds = load("Foes")
+	for _, t in Waking.list do
+		if t.kind == "elite" then
+			check(FoeKinds.ELITE_COLOR[t.id], `{t.id} has a colour in the fight`)
+			equal(Relics.byId[t.gift.id].wakes, t.id, "its relic waits for it")
+		else
+			check(FoeKinds[t.id] and FoeKinds[t.id].health, `{t.id} is a foe`)
+			equal(Items.activeById[t.gift.id].wakes, t.id, "its held item waits for it")
+		end
+	end
+	for _, relic in Relics.list do
+		equal(Waking.giftOf(relic.id), relic.wakes, relic.id)
+	end
+	check(Waking.has(nil, "warm_wax"), "an ordinary relic needs nothing woken")
+	check(not Waking.has({}, "lamp_oil") and Waking.has({ "tethered" }, "lamp_oil"))
+	equal(#Relics.poolFor(1, nil, { "tethered" }), #Relics.poolFor(1) + 1, "waking one adds its relic, at any level")
+end)
+
+test("Waking: cards after a climb, until all are awake", function()
+	local record = Waking.newRecord()
+	local firsts = {}
+	for user = 1, 40 do
+		firsts[table.concat(Waking.offer(record, user), ",")] = true
+	end
+	local orders = 0
+	for _ in firsts do
+		orders += 1
+	end
+	check(orders > 20, `players meet the tower in different orders: {orders}`)
+	for climb = 1, 12 do
+		record.offer = Waking.offer(record, 7)
+		equal(#record.offer, math.min(3, 13 - climb), `cards after climb {climb}`)
+		local kinds = {}
+		for _, id in record.offer do
+			check(not table.find(record.woken, id), "only what still sleeps")
+			kinds[Waking.byId[id].kind] = true
+		end
+		if climb <= 4 then
+			check(kinds.elite and kinds.champion, "a trait and a champion to choose between")
+		end
+		check(not Waking.wake(record, "nothing"), "not a card")
+		check(Waking.wake(record, record.offer[1]))
+		equal(#record.offer, 0, "one choice")
+	end
+	equal(#Waking.offer(record, 7), 0, "everything is awake")
+	equal(#record.woken, 12)
+end)
+
+test("Waking: fresh things are certain, champions one a floor, and walls never move", function()
+	local combat = 0
+	for seed = 1, 120 do
+		local plan = FloorGen.generate(seed, 1)
+		local tower = Waking.cleanTower({ woken = { "mirrored", "kegmaster", "haunted" }, fresh = { "mirrored", "kegmaster" } })
+		local before = #plan.order
+		local placed = Waking.place(plan, tower)
+		equal(#plan.order, before)
+		check(placed.champion and placed.champion.id == "kegmaster" and placed.champion.fresh, "the champion is on the first floor")
+		equal(plan.rooms[placed.champion.room].type, "combat")
+		local found = nil
+		for room, id in placed.elites do
+			equal(plan.rooms[room].type, "combat")
+			found = id
+		end
+		equal(found, "mirrored", "so is the trait")
+		-- Nothing fresh: a quiet first floor, and champions now and then above.
+		local calm = Waking.cleanTower({ woken = { "kegmaster", "duelist" } })
+		check(Waking.place(plan, calm).champion == nil, "a first floor without a fresh champion")
+		local above = Waking.place(FloorGen.generate(seed, 2), calm)
+		combat += if above.champion then 1 else 0
+	end
+	check(combat > 40 and combat < 80, `a champion on about half the floors above: {combat} of 120`)
+	local none = Waking.place(FloorGen.generate(5, 3), Waking.emptyTower())
+	check(none.champion == nil and next(none.elites) == nil and next(none.grudges) == nil, "nothing woken, nothing changes")
+end)
+
+test("Grudges: a name, the book, a relic, and more each time it wins", function()
+	local record = Waking.newRecord()
+	check(Waking.fell(record, 7, "not_a_foe", 1, "b", {}, 3, false) == nil)
+	check(Waking.fell(record, 7, "ember", 1, "b", {}, 3, false) == nil, "scenery holds no grudge")
+	local g = Waking.fell(record, 7, "charger", 1, "book-1", { "warm_wax" }, 3, false)
+	check(g and #g.name > 4 and g.book == "book-1" and g.wins == 1)
+	equal(table.concat(g.relics, ","), "warm_wax")
+	local name = g.name
+	g = Waking.fell(record, 7, "charger", 2, "book-2", { "warm_wax", "quick_wick" }, 4, true)
+	equal(g.name, name, "it keeps its name")
+	equal(g.wins, 2)
+	equal(g.floor, 2)
+	equal(table.concat(g.relics, ","), "warm_wax,quick_wick", "and what it took")
+	local boss = Waking.fell(record, 7, "warden", 1, "", {}, 5, false)
+	check(boss.boss and #boss.relics == 0 and boss.name ~= nil)
+	local tower = Waking.cleanTower({ grudges = { { user = 7, grudge = g }, { user = 8, grudge = boss }, { user = 9 } } })
+	equal(#tower.grudges, 2, "a broken grudge is dropped")
+	local placed = Waking.place(FloorGen.generate(9, 2), tower)
+	local waiting = 0
+	for _, list in placed.grudges do
+		waiting += #list
+	end
+	equal(waiting, 1, "it waits on the floor where it won")
+	equal(#Waking.place(FloorGen.generate(9, 1), tower).boss, 1, "a boss passes its grudge to the floor's boss")
+end)
+
+test("A party's tower: everything any of them has woken", function()
+	local a, b = Waking.newRecord(), Waking.newRecord()
+	a.woken, a.fresh = { "mirrored", "duelist" }, { "duelist" }
+	b.woken = { "mirrored", "haunted" }
+	Waking.fell(b, 2, "mote", 1, "", {}, 1, false)
+	local tower = Waking.tower({
+		{ user = 1, record = a, bosses = { cellar = 0 } },
+		{ user = 2, record = b, bosses = { cellar = 3, kiln = 0 } },
+	})
+	equal(table.concat(tower.woken, ","), "mirrored,duelist,haunted")
+	equal(table.concat(tower.fresh, ","), "duelist")
+	equal(table.concat(tower.learned, ","), "cellar,kiln")
+	equal(tower.grudges[1].user, 2)
+	local copy = Waking.cleanTower(tower)
+	equal(#copy.woken, 3)
+	equal(#copy.learned, 2)
+	equal(copy.grudges[1].grudge.name, tower.grudges[1].grudge.name, "a teleport brings it whole")
+	local Climbs = load("Climbs")
+	check(Climbs.remembers("climb") and Climbs.remembers("quick"))
+	check(
+		not Climbs.remembers("daily") and not Climbs.remembers("gauntlet") and not Climbs.remembers("raid") and not Climbs.remembers("yard")
+	)
+	check(Climbs.wakes("quick", 1) and Climbs.wakes("daily", 1) and not Climbs.wakes("climb", 0) and not Climbs.wakes("raid", 3))
+end)
+
+test("Deeds: counting, keeping, pins and what a profile already proves", function()
+	equal(#Deeds.list, 17)
+	local record = Deeds.newRecord()
+	local facts = { wins = 0, bosses = {} }
+	Deeds.keep(record, { lamplighter = 60, lamplit_choir = 7 })
+	Deeds.keep(record, { lamplighter = 30, lamplit_choir = 4 })
+	equal(record.counts.lamplighter, 90, "a total adds up")
+	equal(record.counts.lamplit_choir, 7, "a climb's best stays")
+	equal(#Deeds.settle(record, facts, { lamplighter = 9 }), 0)
+	local new = Deeds.settle(record, facts, { lamplighter = 10, lamplit_choir = 3 })
+	equal(#new, 1)
+	equal(new[1].id, "lamplighter")
+	equal(#Deeds.settle(record, facts, { lamplighter = 10 }), 0, "once")
+	equal(Deeds.progress(Deeds.byId.lamplighter, record, facts), 100)
+	-- An old save's wins and bosses count.
+	local old = Deeds.newRecord()
+	local names = {}
+	for _, d in Deeds.settle(old, { wins = 2, bosses = { crypt = 0, kiln = 0, halls = 3, archive = 0, cellar = 6 } }) do
+		names[d.id] = true
+	end
+	check(names.observatory and names.wax_twin and names.theatre and not names.waxwright)
+	for _, id in { "dancer", "warden", "gambler", "lamplighter" } do
+		Deeds.pin(old, id)
+	end
+	equal(table.concat(old.pins, ","), "warden,gambler,lamplighter", "three pins, the oldest makes room")
+	Deeds.pin(old, "gambler")
+	equal(#Deeds.pinned(old), 2, "pressed again, it comes off")
+	check(not Deeds.pin(old, "observatory"), "a deed that is done needs no pin")
+	local clean = Deeds.clean({
+		counts = { warden = 0 / 0, dancer = 1, nonsense = 4 },
+		done = { theatre = true, x = true },
+		pins = { "x", "dancer" },
+	})
+	equal(clean.counts.dancer, 1)
+	check(clean.counts.warden == nil and clean.counts.nonsense == nil and clean.done.theatre and not clean.done.x)
+	equal(#clean.pins, 1)
 end)
 
 -- Report -------------------------------------------------------------------------

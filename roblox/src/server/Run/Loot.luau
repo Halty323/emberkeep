@@ -55,7 +55,7 @@ end
 
 -- Rolls a table for each climber and scatters what it gives.
 function Loot.rollFor(run, climber, tableId: string, position: Vector3, rng, source: string?)
-	local drops = Items.roll(tableId, rng or run.rng, climber.stats.luck, coinBonus(run, climber), climber.active, source)
+	local drops = Items.roll(tableId, rng or run.rng, climber.stats.luck, coinBonus(run, climber), climber.active, source, climber.woken)
 	for _, d in drops do
 		if d.def then
 			Loot.place(run, climber, d.def, position, if #drops > 1 then 3 else 0.5)
@@ -184,7 +184,8 @@ local function markTaken(prompt: ProximityPrompt, climber)
 end
 
 -- A relic offer for one climber, the same every time they ask.
-function Loot.offerRelics(run, climber, key: string, count: number, boost: number): { string }
+-- `sure` are relics that must be among them, if they can still be had.
+function Loot.offerRelics(run, climber, key: string, count: number, boost: number, sure: { string }?): { string }
 	local level = climber.player:GetAttribute("Level") or 1
 	local rng = Rng.derive("relic-offer", run.seed, key, climber.player.UserId)
 	local owned = {}
@@ -194,7 +195,7 @@ function Loot.offerRelics(run, climber, key: string, count: number, boost: numbe
 	local pool = {}
 	-- A Root's relics join once the climber's tree holds one of its notables.
 	local roots = if climber.tree then climber.tree.roots else nil
-	for _, relic in Relics.poolFor(level, roots) do
+	for _, relic in Relics.poolFor(level, roots, climber.woken) do
 		if not owned[relic.id] then
 			table.insert(pool, relic)
 		end
@@ -211,7 +212,13 @@ function Loot.offerRelics(run, climber, key: string, count: number, boost: numbe
 		end
 	end
 	local picks = {}
-	for _ = 1, count do
+	for _, relic in table.clone(pool) do
+		if sure and table.find(sure, relic.id) and #picks < count then
+			table.insert(picks, relic.id)
+			table.remove(pool, table.find(pool, relic) :: number)
+		end
+	end
+	for _ = #picks + 1, count do
 		local relic = rng:weighted(pool, function(r)
 			local w = Relics.RARITY_WEIGHT[r.rarity] or 1
 			if r.rarity == "rare" or r.rarity == "mythic" then
@@ -245,10 +252,19 @@ end
 
 -- Lays relics out for one climber to pick from, the same ones each time
 -- the same key is asked for. Returns false if there are none left to offer.
-function Loot.offer(run, climber, key: string, count: number, boost: number, title: string, prompt: ProximityPrompt?): boolean
+function Loot.offer(
+	run,
+	climber,
+	key: string,
+	count: number,
+	boost: number,
+	title: string,
+	prompt: ProximityPrompt?,
+	sure: { string }?
+): boolean
 	-- Treasure Sense (Ember Tree): one more relic to choose from.
 	local extra = if climber.tree and climber.tree.flags.treasure_sense then 1 else 0
-	local ids = Loot.offerRelics(run, climber, key, count + extra, boost)
+	local ids = Loot.offerRelics(run, climber, key, count + extra, boost, sure)
 	if #ids == 0 then
 		return false
 	end
@@ -300,7 +316,7 @@ local function pedestal(run, position: Vector3, color: Color3, label: string): (
 end
 
 -- A reliquary: every climber picks one of `count` relics of their own.
-function Loot.reliquary(run, position: Vector3, count: number, boost: number, key: string)
+function Loot.reliquary(run, position: Vector3, count: number, boost: number, key: string, sure: { string }?)
 	local _, prompt = pedestal(run, position, Color3.fromHex("ffd27a"), "Choose a relic")
 	prompt.ObjectText = "Reliquary"
 	prompt.Triggered:Connect(function(player)
@@ -317,7 +333,7 @@ function Loot.reliquary(run, position: Vector3, count: number, boost: number, ke
 			notify:FireClient(player, { title = "You took your relic here", line = "", color = Color3.fromHex("d8c8a8"), kind = "small" })
 			return
 		end
-		Loot.offer(run, climber, offerKey, count, boost, "Choose a relic", prompt)
+		Loot.offer(run, climber, offerKey, count, boost, "Choose a relic", prompt, sure)
 	end)
 end
 
@@ -394,6 +410,8 @@ function Loot.shop(run, room)
 				return
 			end
 			climber.coins -= cost
+			climber.boughtOn = climber.boughtOn or {}
+			climber.boughtOn[run.floorNumber] = true
 			climber.takenHere[key] = true
 			markTaken(prompt, climber)
 			if isHeart then

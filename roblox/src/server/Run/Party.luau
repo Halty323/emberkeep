@@ -266,7 +266,11 @@ function Party.heal(climber: Climber, halfHearts: number)
 	end
 	climber.hp = math.min(climber.stats.max_hp, climber.hp + halfHearts)
 	Party.publish(climber)
+	Party.onHeal(climber, halfHearts)
 end
+
+-- What else healing does (Gifts: Shared Bread).
+Party.onHeal = function(_climber: Climber, _halfHearts: number) end
 
 -- A quick kill feeds the flame.
 function Party.stoke(climber: Climber)
@@ -385,6 +389,7 @@ function Party.clear(player: Player)
 			"ActiveWait",
 			"Curses",
 			"TrialLine",
+			"Pins",
 		}
 	do
 		player:SetAttribute(name, nil)

@@ -17,6 +17,7 @@ export type Relic = {
 	unlockLevel: number,
 	cost: number?,
 	root: string?, -- an Ember Tree Root whose notables open it
+	wakes: string?, -- what has to be woken for it (Shared/Waking): it is that thing's gift
 }
 
 export type Pairing = { id: string, name: string, relics: { string }, color: Color3, description: string, hint: string }
@@ -1069,6 +1070,74 @@ for _, relic in rootRelics do
 	table.insert(list, relic)
 end
 
+-- Gifts of what wakes in the tower. Each joins a player's pool with the
+-- thing that brings it, whatever their level.
+local gifts: { Relic } = {
+	{
+		id = "return_to_sender",
+		name = "Return to Sender",
+		description = "Dash into an ember and it flies back at whoever cast it, striking hard.",
+		rarity = "rare",
+		tag = "MOTION",
+		effects = { return_to_sender = 1 },
+		unlockLevel = 1,
+		wakes = "mirrored",
+	},
+	{
+		id = "lamp_oil",
+		name = "Lamp Oil",
+		description = "Relighting a lantern sends out a ring of fire.",
+		rarity = "common",
+		tag = "LIGHT",
+		effects = { lamp_oil = 1 },
+		unlockLevel = 1,
+		wakes = "tethered",
+	},
+	{
+		id = "shared_bread",
+		name = "Shared Bread",
+		description = "When you heal, the nearest ally heals half as much. Alone, every second heal gives half a heart more.",
+		rarity = "common",
+		tag = "VITALITY",
+		effects = { shared_bread = 1 },
+		unlockLevel = 1,
+		wakes = "leeching",
+	},
+	{
+		id = "swap_charm",
+		name = "Swap Charm",
+		description = "Dash into a foe and you trade places. It is left stunned.",
+		rarity = "rare",
+		tag = "MOTION",
+		effects = { swap_charm = 1 },
+		unlockLevel = 1,
+		wakes = "blinking",
+	},
+	{
+		id = "elemental_dice",
+		name = "Elemental Dice",
+		description = "Every cast carries a second element, picked at random.",
+		rarity = "rare",
+		tag = "REACTION",
+		effects = { elemental_dice = 1 },
+		unlockLevel = 1,
+		wakes = "stormbound",
+	},
+	{
+		id = "bone_candle",
+		name = "Bone Candle",
+		description = "The first foe you fell in each fight gets back up and fights for you.",
+		rarity = "rare",
+		tag = "COMPANION",
+		effects = { bone_candle = 1 },
+		unlockLevel = 1,
+		wakes = "haunted",
+	},
+}
+for _, relic in gifts do
+	table.insert(list, relic)
+end
+
 Relics.list = list
 Relics.byId = {} :: { [string]: Relic }
 for _, relic in list do
@@ -1442,10 +1511,14 @@ Relics.resonance = {
 -- Root's relics only join for a climber whose tree opens that Root
 -- (`roots`, from Tree.effects); shared pools such as the merchant's leave
 -- them out.
-function Relics.poolFor(level: number, roots: { [string]: boolean }?): { Relic }
+-- A gift joins only for a climber who has woken what brings it (`woken`).
+function Relics.poolFor(level: number, roots: { [string]: boolean }?, woken: { string }?): { Relic }
 	local pool = {}
 	for _, relic in list do
 		local open = relic.root == nil or (roots ~= nil and roots[relic.root] == true)
+		if relic.wakes and not (woken and table.find(woken, relic.wakes)) then
+			open = false
+		end
 		if relic.rarity ~= "dark" and relic.unlockLevel <= level and open then
 			table.insert(pool, relic)
 		end
@@ -1492,6 +1565,30 @@ function Relics.resonanceOf(element: string, inventory: { string }): number
 		end
 	end
 	return count
+end
+
+-- The journal counts the relics there have always been: gifts of the tower
+-- are counted on the deed wall, so nobody's journal grows longer.
+function Relics.inJournal(relic: Relic): boolean
+	return relic.wakes == nil
+end
+
+function Relics.journalCount(): number
+	local n = 0
+	for _, relic in list do
+		n += if Relics.inJournal(relic) then 1 else 0
+	end
+	return n
+end
+
+-- How many of a player's discoveries the journal counts.
+function Relics.journalFound(discovered: { [string]: boolean }): number
+	local n = 0
+	for id in discovered do
+		local relic = Relics.byId[id]
+		n += if relic and not Relics.inJournal(relic) then 0 else 1
+	end
+	return n
 end
 
 return Relics

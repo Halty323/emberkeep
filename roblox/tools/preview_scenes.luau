@@ -72,6 +72,7 @@ local RUN = {
 	BookColor = roblox.Color3.fromHex("ff8a5c"),
 	Relics = "warm_wax,twin_flame",
 	Active = "ember_flask",
+	Pins = "lamplit_choir:4,comet_stride:0,bombardier:13",
 }
 local HOME = {
 	Level = 34,
@@ -104,7 +105,35 @@ local function home(rig, w, h)
 		quest.progress = math.floor(quest.need * i / 3)
 		quest.done = i == 3
 	end
-	local s = rig.stateOf(client, { daily = daily, weekly = weekly, heatUnlocked = 6, boxReady = true, boxesOpened = 9, embers = 1240 })
+	local s = rig.stateOf(client, {
+		wins = 1,
+		mastery = { b = { cellar = 3, cistern = 1, crypt = 1 } },
+		waking = {
+			woken = { "tethered", "grand_mimic", "haunted" },
+			fresh = { "haunted" },
+			offer = { "mirrored", "duelist", "lamp_thief" },
+			grudge = {
+				name = "Old Tamsin Who Waited",
+				kind = "charger",
+				boss = false,
+				floor = 2,
+				book = "",
+				relics = { "warm_wax", "twin_flame" },
+				wins = 2,
+			},
+		},
+		deeds = {
+			counts = { lamplighter = 41, bombardier = 13, lamplit_choir = 6 },
+			done = { wax_twin = true, observatory = true, dancer = true },
+			pins = { "lamplighter", "lamplit_choir" },
+		},
+		daily = daily,
+		weekly = weekly,
+		heatUnlocked = 6,
+		boxReady = true,
+		boxesOpened = 9,
+		embers = 1240,
+	})
 	s.season.light, s.season.claimed = 1240, 3
 	client.receive("Meta", s)
 	return client
@@ -233,7 +262,7 @@ function Scenes.bargain(rig, w, h)
 	return client
 end
 
-function Scenes.results(rig, w, h)
+function Scenes.results(rig, w, h, extra)
 	local client = run(rig, w, h)
 	local Pages, Woven = client.shared("Pages"), client.shared("Woven")
 	local book, lines = client.shared("Forge").starters(24)[2], {}
@@ -241,7 +270,7 @@ function Scenes.results(rig, w, h)
 		local page = Pages.of(book, line)
 		lines[i] = { line = line, name = Woven.LINE_NAMES[line], says = Pages.say(page), page = Pages.write(page) }
 	end
-	client.receive("Results", {
+	local message = {
 		shelf = { lines = lines, kept = lines[3].page, keptSays = lines[3].says },
 		won = false,
 		mode = "climb",
@@ -272,7 +301,86 @@ function Scenes.results(rig, w, h)
 		party = {},
 		goal = { kind = "quest", title = "Two foes from a finished quest", line = "Defeat 2 more foes to finish today's quest." },
 		autoReturn = 60,
-	})
+	}
+	for k, v in extra or {} do
+		message[k] = v
+	end
+	client.receive("Results", message)
+	return client
+end
+
+-- The first page after a climb: a grudge, a deed and three cards.
+local CHANGED = {
+	wake = { "mirrored", "grand_mimic", "lamp_thief" },
+	grudge = {
+		name = "Grizzock of the Third Step",
+		kind = "a clinker",
+		boss = false,
+		floor = 3,
+		wins = 2,
+		took = { "Warm Wax", "Twin Flame" },
+		book = "Scorching Moth",
+	},
+	deeds = { "lamplit_choir", "theatre" },
+}
+function Scenes.wake(rig, w, h)
+	return Scenes.results(rig, w, h, CHANGED)
+end
+
+function Scenes.woken(rig, w, h)
+	local client = Scenes.results(rig, w, h, { wake = { "haunted", "duelist", "bellringer" } })
+	for _, item in client.gui:GetDescendants() do
+		if item.Name == "Wake_duelist" then
+			rig.signalOf(item, "Activated").fire()
+		end
+	end
+	return client
+end
+
+function Scenes.wake2(rig, w, h)
+	return Scenes.results(rig, w, h, { wake = { "tethered", "kegmaster", "swarm_mother" } })
+end
+
+function Scenes.wake3(rig, w, h)
+	return Scenes.results(rig, w, h, { wake = { "leeching", "blinking", "stormbound" } })
+end
+
+-- Felled on the first floor: nothing wakes, but someone remembers.
+function Scenes.grudge(rig, w, h)
+	return Scenes.results(rig, w, h, { grudge = CHANGED.grudge })
+end
+
+-- The whole map, with what waits where.
+function Scenes.map(rig, w, h)
+	local client = run(rig, w, h)
+	local FloorGen = client.shared("FloorGen")
+	local plan = FloorGen.generate(83, 3)
+	local rooms, portals = {}, {}
+	local marks = { "champion", "grudge", "woken" }
+	for i, id in plan.order do
+		local cells = {}
+		for _, c in plan.rooms[id].cells do
+			table.insert(cells, { c.x, c.z })
+		end
+		local mark = nil
+		if plan.rooms[id].type == "combat" and i > 1 then
+			mark = table.remove(marks, 1)
+		end
+		table.insert(rooms, { id = id, t = plan.rooms[id].type, cells = cells, m = mark })
+	end
+	for id, portal in plan.portals do
+		table.insert(
+			portals,
+			{ id = id, x = portal.cell.x, z = portal.cell.z, dx = portal.dir.x, dz = portal.dir.z, a = portal.a, b = portal.b }
+		)
+	end
+	client.receive("Map", { op = "floor", floor = 2, origin = roblox.Vector3.zero, cell = 40, rooms = rooms, portals = portals })
+	for i, room in rooms do
+		if i <= 5 and room.t ~= "secret" then
+			client.stand(roblox.Vector3.new((room.cells[1][1] + 0.5) * 40, 0, (room.cells[1][2] + 0.5) * 40))
+		end
+	end
+	client.module("MapView").toggle()
 	return client
 end
 
@@ -323,6 +431,8 @@ function Scenes.lobby(rig, w, h)
 end
 
 Scenes.climb = panel("ClimbPanel")
+Scenes.tower = panel("ClimbPanel", 2)
+Scenes.deeds = panel("ClimbPanel", 3)
 Scenes.quests = panel("QuestsPanel", 1)
 Scenes.calendar = panel("QuestsPanel", 3)
 Scenes.events = panel("EventsPanel", 1)

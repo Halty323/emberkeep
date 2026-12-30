@@ -15,13 +15,16 @@ local RunService = game:GetService("RunService")
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Calendar = require(Shared.Calendar)
+local Climbs = require(Shared.Climbs)
 local Config = require(Shared.Config)
 local Daily = require(Shared.Daily)
+local Deeds = require(Shared.Deeds)
 local Leagues = require(Shared.Leagues)
 local Net = require(Shared.Net)
 local Progression = require(Shared.Progression)
 local Raids = require(Shared.Raids)
 local Tree = require(Shared.Tree)
+local Waking = require(Shared.Waking)
 
 local Growth = require(script.Parent.Growth)
 local LiveOps = require(script.Parent.LiveOps)
@@ -195,6 +198,31 @@ function Profiles.raidWing(players: { Player }, difficulty: string): number
 		end
 	end
 	return Raids.startWing(records, difficulty)
+end
+
+-- The tower this party climbs: everything any of them has woken, whoever
+-- holds a grudge against one of them, and the bosses that have learned.
+function Profiles.tower(players: { Player }, mode: string): Waking.Tower?
+	if not Climbs.remembers(mode) then
+		return nil
+	end
+	local members = {}
+	for _, player in players do
+		local data = Profiles.get(player, 5)
+		if data then
+			table.insert(members, { user = player.UserId, record = data.waking, bosses = data.mastery.b })
+		end
+	end
+	return Waking.tower(members)
+end
+
+-- Wakes one of the cards a finished climb offered. False if it is not one.
+function Profiles.wake(player: Player, id: string): boolean
+	local done = false
+	Profiles.update(player, function(data)
+		done = Waking.wake(data.waking, id)
+	end)
+	return done
 end
 
 -- Saves now and says whether it worked. Yields.
@@ -431,6 +459,16 @@ local function onMeta(player: Player, message: any)
 		end
 	elseif message.op == "state" then
 		metaEvent:FireClient(player, Retention.state(data, now))
+	elseif message.op == "pin" and type(message.id) == "string" then
+		if Deeds.pin(data.deeds, message.id) then
+			entry.dirty = true
+			publish(player, data)
+		end
+	elseif message.op == "wake" and type(message.id) == "string" and player:GetAttribute("InRun") ~= true then
+		-- A card left on the table after a climb: the offer waits in the Hearth.
+		if Profiles.wake(player, message.id) then
+			publish(player, data)
+		end
 	elseif message.op == "abandon" and player:GetAttribute("InRun") ~= true then
 		abandon(player, data)
 	end

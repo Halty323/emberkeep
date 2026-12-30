@@ -19,6 +19,7 @@ local Rng = require(Shared.Rng)
 
 local Party = require(script.Parent.Party)
 local Spells = require(script.Parent.Spells)
+local Traits = require(script.Parent.Traits)
 local WorldBuilder = require(script.Parent.WorldBuilder)
 
 local Foes = {}
@@ -304,6 +305,7 @@ function Foes.spawn(run, kind: string, room, position: Vector3, opts)
 		elite = "",
 		summoned = opts and opts.summoned or false,
 		dashedBy = {},
+		learned = opts and opts.learned or false, -- a boss that remembers being beaten
 		bar = if opts and opts.second then "Boss2" else "Boss", -- which health bar is its
 		rng = Rng.derive("foe", run.seed, run.floorNumber, run.nextFoeId),
 	}
@@ -337,7 +339,11 @@ end
 
 -- Elites ----------------------------------------------------------------
 
-function Foes.makeElite(_run, foe, twist: string, partner)
+function Foes.makeElite(run, foe, twist: string, partner)
+	local trait = Traits.list[twist]
+	if trait and trait.begin and trait.begin(run, foe) == false then
+		twist = "volatile" -- nothing here to chain it to
+	end
 	foe.elite = twist
 	local tint = FoeKinds.ELITE_COLOR[twist]
 	local ring = Foes.addPiece(
@@ -424,7 +430,8 @@ end
 function Foes.target(run, foe)
 	local best, bestDist = nil, math.huge
 	for _, climber in run.climbersList do
-		if not climber.downed and not climber.spectating then
+		local hidden = (climber.hiddenUntil or 0) > os.clock() and not foe.boss -- the Pocket Dark
+		if not climber.downed and not climber.spectating and not hidden then
 			local root = Party.root(climber)
 			if root then
 				local d = dist2(root.Position, foe.position)
@@ -445,6 +452,10 @@ function Foes.groundOf(run, p: Vector3): Vector3
 end
 
 function Foes.targetPosition(run, foe): Vector3?
+	local lured = run.Gifts and run.Gifts.lure(run, foe)
+	if lured then
+		return lured
+	end
 	local climber = foe.focus or Foes.target(run, foe)
 	if not climber then
 		return nil
@@ -596,6 +607,7 @@ end
 local function stepWaves(run, dt: number)
 	for i = #run.waves, 1, -1 do
 		local wave = run.waves[i]
+		run.actor = wave.foe
 		wave.radius += wave.speed * dt
 		for _, climber in run.climbersList do
 			if wave.hit[climber] or climber.downed or climber.spectating then
@@ -624,6 +636,7 @@ local function stepWaves(run, dt: number)
 	for i = #run.lobs, 1, -1 do
 		local lob = run.lobs[i]
 		lob.time -= dt
+		run.actor = lob.foe
 		if lob.time <= 0 then
 			table.remove(run.lobs, i)
 			if not lob.foe or lob.foe.alive or lob.always then
@@ -631,6 +644,7 @@ local function stepWaves(run, dt: number)
 			end
 		end
 	end
+	run.actor = nil
 end
 
 -- Damage -----------------------------------------------------------------
@@ -702,6 +716,16 @@ function Foes.damage(run, foe, amount: number, info): number
 	end
 	local now = os.clock()
 	local cause = info.cause or "hit"
+	local trait = Traits.list[foe.elite]
+	if trait and trait.guard and trait.guard(run, foe, info) then
+		if cause ~= "dot" then
+			table.insert(
+				run.hitQueue,
+				{ p = Foes.center(foe) + Vector3.new(0, foe.height / 2, 0), d = 0, c = FoeKinds.ELITE_COLOR[foe.elite], g = true }
+			)
+		end
+		return 0
+	end
 	if foe.wardUp then
 		if cause == "blast" or cause == "reaction" or cause == "dash" then
 			popWard(run, foe)
@@ -780,6 +804,9 @@ function Foes.damage(run, foe, amount: number, info): number
 	if foe.spec.onHit then
 		foe.spec.onHit(run, foe, dealt, info)
 	end
+	if trait and trait.hit and foe.hp > 0 then
+		trait.hit(run, foe, info)
+	end
 	local colour = if cause == "dot" then Color3.fromHex("ffb27a") elseif info.crit then Color3.fromHex("ffe27a") else Color3.new(1, 1, 1)
 	table.insert(run.hitQueue, {
 		p = Foes.center(foe) + Vector3.new(0, foe.height / 2, 0),
@@ -856,11 +883,19 @@ function Foes.kill(run, foe, killer)
 		end
 	end
 	if foe.elite == "volatile" then
+		local actor = run.actor
+		run.actor = foe
 		for i = 0, 9 do
 			local d = Spells.yaw(Vector3.new(1, 0, 0), math.pi * 2 * i / 10 + foe.age)
 			Spells.hostile(run, at + d * (foe.radius + 0.6), d, 4.5 * S)
 		end
+		run.actor = actor
 	end
+	local trait = Traits.list[foe.elite]
+	if trait and trait.death then
+		trait.death(run, foe)
+	end
+	run.Memory.defeated(run, foe)
 	if foe.twin and foe.twin.alive then
 		Foes.kill(run, foe.twin, killer)
 	end
@@ -1034,6 +1069,7 @@ function Foes.step(run, dt: number)
 	local now = os.clock()
 	stepWaves(run, dt)
 	for _, foe in table.clone(run.foes) do
+		run.actor = nil
 		if not foe.alive then
 			continue
 		end
@@ -1091,8 +1127,23 @@ function Foes.step(run, dt: number)
 		if not foe.alive then
 			continue
 		end
+		-- From here on, whatever hurts a climber is this foe's doing.
+		run.actor = foe
+		if foe.ghostly then
+			Traits.stepGhost(run, foe)
+			if not foe.alive then
+				continue
+			end
+		end
 		local move = Vector3.zero
-		local frozen = foe.frozenUntil > now
+		local frozen = foe.frozenUntil > now or (foe.dazedUntil or 0) > now
+		local trait = Traits.list[foe.elite]
+		if trait and trait.step and not frozen then
+			trait.step(run, foe, dt)
+		end
+		if foe.grudges and not frozen then
+			run.Memory.step(run, foe, dt)
+		end
 		if frozen then
 			move = Vector3.zero -- frozen solid: no movement or attacks
 		elseif foe.windup > 0 then
@@ -1113,7 +1164,7 @@ function Foes.step(run, dt: number)
 			local c = { climber = climber, to = nil, dir = Vector3.zero, dist = math.huge }
 			local root = climber and Party.root(climber)
 			if root then
-				c.to = Foes.groundOf(run, root.Position)
+				c.to = run.Gifts.lure(run, foe) or Foes.groundOf(run, root.Position)
 				c.dir = flat(c.to - foe.position)
 				c.dist = dist2(c.to, foe.position)
 			end
@@ -1152,7 +1203,7 @@ function Foes.step(run, dt: number)
 			foe.facing = foe.chargeDir
 		end
 		-- Touch damage.
-		if foe.contact and foe.targetable and now > foe.graceUntil and not frozen then
+		if foe.contact and (foe.targetable or foe.ghostly) and now > foe.graceUntil and not frozen then
 			for _, climber in run.climbersList do
 				local root = Party.root(climber)
 				if root and not climber.downed and not climber.spectating then
@@ -1183,6 +1234,7 @@ function Foes.step(run, dt: number)
 			end
 		end
 	end
+	run.actor = nil
 	-- Keep foes from stacking into one blob.
 	local list = run.foes
 	for i = 1, #list do
@@ -1250,7 +1302,9 @@ end
 
 -- An encounter's foes: { kind, elite, partner, twin }, from the room's own
 -- seeded stream so the same seed always brings the same fight.
-function Foes.compose(roster, chance: number, count: number, rng)
+-- `traits` is what an elite can be here (Memory.traits); without it, the
+-- four every tower has.
+function Foes.compose(roster, chance: number, count: number, rng, traits: { string }?)
 	local plan = {}
 	local taken = {}
 	while #plan < count do
@@ -1277,7 +1331,7 @@ function Foes.compose(roster, chance: number, count: number, rng)
 		if def.noElite or entry.elite ~= "" or rng:next() >= chance then
 			continue
 		end
-		local twist = rng:pick(FoeKinds.ELITES)
+		local twist = rng:pick(traits or FoeKinds.ELITES)
 		if twist == "twinned" then
 			local mate = nil
 			for j = i + 1, #plan do
@@ -1339,7 +1393,7 @@ end
 function Foes.spawnEncounter(run, room, opts)
 	local rng = Rng.derive("encounter", run.seed, run.floorNumber, room.id, opts and opts.wave or 0)
 	if room.plan.type == "boss" and not (opts and opts.kinds) then
-		Foes.spawn(run, run.world.floor.boss.kind, room, room.center, nil)
+		Foes.spawn(run, run.world.floor.boss.kind, room, room.center, { learned = run.Memory.learned(run) })
 		return
 	end
 	local plan
@@ -1357,7 +1411,14 @@ function Foes.spawnEncounter(run, room, opts)
 			table.insert(plan, { kind = kind, elite = opts.elite or "" })
 		end
 	else
-		plan = Foes.compose(Foes.rosterFor(run), Foes.eliteChance(run), Foes.encounterCount(run, room), rng)
+		local roster = Foes.rosterFor(run)
+		plan = Foes.compose(roster, Foes.eliteChance(run), Foes.encounterCount(run, room), rng, run.Memory.traits(run))
+		if not opts then
+			-- What has woken, and whoever holds a grudge.
+			plan = run.Memory.reshape(run, room, plan, function(count)
+				return Foes.compose(roster, 0, count, rng)
+			end)
+		end
 	end
 	local spawned = {}
 	local positions = {}
@@ -1460,7 +1521,7 @@ function Foes.register(map)
 	end
 end
 
-for _, name in { "Classic", "Theme", "Bosses", "Raid", "Yard" } do
+for _, name in { "Classic", "Theme", "Bosses", "Raid", "Yard", "Champions" } do
 	Foes.register(require(script.Parent.Kinds[name])(Foes, Spells, Party, WorldBuilder))
 end
 

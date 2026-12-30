@@ -17,6 +17,7 @@ local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Deeds = require(Shared.Deeds)
 local Net = require(Shared.Net)
 local Items = require(Shared.Items)
 local Relics = require(Shared.Relics)
@@ -55,6 +56,7 @@ local itemName: TextLabel
 local itemWait: TextLabel
 local relicRow: Frame
 local cursesLabel: TextLabel
+local pinRows: Frame
 local trialLabel: TextLabel
 local crosshair: Frame
 type Plate = { frame: Frame, name: TextLabel, fill: Frame, trail: Frame }
@@ -214,6 +216,46 @@ local function refreshItem()
 	itemWait.TextColor3 = if wait > 0 then C.muted else C.gold
 end
 
+-- "id:progress" for each deed this player pinned (server Run/Memory).
+local shownPins = nil
+local function refreshPins()
+	local pins = player:GetAttribute("Pins") or ""
+	pinRows.Position = UDim2.fromOffset(6, if cursesLabel.Visible then 166 else 148)
+	if pins == shownPins then
+		return
+	end
+	shownPins = pins
+	for _, child in pinRows:GetChildren() do
+		if child:IsA("GuiObject") then
+			child:Destroy()
+		end
+	end
+	local order = 0
+	for id, n in string.gmatch(pins, "([%w_]+):(%d+)") do
+		local deed = Deeds.byId[id]
+		if deed then
+			order += 1
+			local row = Ui.frame(pinRows, { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 18), LayoutOrder = order })
+			Ui.diamond(row, Vector2.new(6, 9), 4.5, Deeds.COLORS[deed.opens])
+			local counts = deed.need > 1
+			Ui.text(row, deed.text, 11, C.text, {
+				Position = UDim2.fromOffset(17, 0),
+				Size = UDim2.new(1, if counts then -72 else -17, 1, 0),
+				TextTruncate = Enum.TextTruncate.AtEnd,
+				Font = Ui.bodyFont,
+			})
+			if counts then
+				Ui.text(row, `{n}/{deed.need}`, 11, C.gold, {
+					AnchorPoint = Vector2.new(1, 0),
+					Position = UDim2.fromScale(1, 0),
+					Size = UDim2.new(0, 52, 1, 0),
+					TextXAlignment = Enum.TextXAlignment.Right,
+				})
+			end
+		end
+	end
+end
+
 local function refreshRun()
 	local inRun = player:GetAttribute("InRun") == true
 	leftGroup.Visible = inRun
@@ -254,6 +296,7 @@ local function refreshRun()
 	local curses = player:GetAttribute("Curses") or ""
 	cursesLabel.Text = if curses == "" then "" else "CURSED · " .. string.upper(curses)
 	cursesLabel.Visible = curses ~= ""
+	refreshPins()
 	local trial = player:GetAttribute("TrialLine") or ""
 	trialLabel.Text = trial
 	trialLabel.Visible = trial ~= ""
@@ -557,6 +600,15 @@ local function buildLeft()
 		TextXAlignment = Enum.TextXAlignment.Right,
 	})
 	relicRow = Ui.frame(leftGroup, { BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 127), Size = UDim2.fromOffset(292, 16) })
+	-- The deeds pinned at the wall, under everything else.
+	pinRows = Ui.frame(leftGroup, {
+		Name = "Pins",
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(6, 166),
+		Size = UDim2.fromOffset(292, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+	})
+	Ui.list(pinRows, Enum.FillDirection.Vertical, 2)
 	cursesLabel = label(leftGroup, "", 12, C.curse, Vector2.new(6, 155), {
 		Size = UDim2.fromOffset(292, 16),
 		TextWrapped = true,
@@ -856,6 +908,7 @@ function Hud.start()
 			"ActiveWait",
 			"Curses",
 			"TrialLine",
+			"Pins",
 		}
 	do
 		player:GetAttributeChangedSignal(name):Connect(refreshRun)
