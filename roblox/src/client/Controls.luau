@@ -154,14 +154,16 @@ function Controls.useItem()
 	end
 end
 
-function Controls.bomb()
-	if canAct() then
-		actEvent:FireServer("bomb")
-	end
-end
-
 local function aimNow(root: BasePart): Vector3
 	return CameraController.aim(root.Position + Vector3.new(0, 1.4, 0) + CameraController.flatLook() * 2)
+end
+
+function Controls.bomb()
+	if canAct() then
+		local root = rootPart()
+		-- Where you aim: a Bottle Rocket flies there.
+		actEvent:FireServer("bomb", if root then aimNow(root) else nil)
+	end
 end
 
 function Controls.setFiring(on: boolean, assisted: boolean?)

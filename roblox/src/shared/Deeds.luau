@@ -194,6 +194,11 @@ local function proven(id: string, facts: Facts): number
 				n += 1
 			end
 		end
+		for _, floor in Floors.versions do
+			if floor.band == "middle" and facts.bosses[floor.id] then
+				n += 1
+			end
+		end
 		return n
 	end
 	return 0

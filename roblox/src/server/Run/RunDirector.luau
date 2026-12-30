@@ -56,6 +56,7 @@ local Footing = require(script.Parent.Footing)
 local Gallery = require(script.Parent.Gallery)
 local Gifts = require(script.Parent.Gifts)
 local Tricks = require(script.Parent.Tricks)
+local Versions = require(script.Parent.Versions)
 local Greats = require(script.Parent.Greats)
 local Guests = require(script.Parent.Guests)
 local Hazards = require(script.Parent.Hazards)
@@ -858,6 +859,7 @@ end
 -- (Shared/Fights).
 local function beginFight(run, room, trigger, kind: string?)
 	run.activeRoom = room.id
+	run.foughtSince = os.clock()
 	run.roomState[room.id] = "fighting"
 	setRoomDoors(run, room, true)
 	Spells.fx(run, { t = "shake", m = 0.25, p = room.center })
@@ -1010,7 +1012,7 @@ local function clearRoom(run, room)
 	run.roomsCleared += 1
 	-- For floor masteries: rooms cleared on each floor theme.
 	run.floorRooms = run.floorRooms or {}
-	local theme = run.world.floor.id
+	local theme = Floors.home(run.world.floor.id)
 	run.floorRooms[theme] = (run.floorRooms[theme] or 0) + 1
 	setRoomDoors(run, room, false)
 	Spells.clearAll(run)
@@ -1020,7 +1022,7 @@ local function clearRoom(run, room)
 	Memory.roomCleared(run, room)
 	Fights.roomCleared(run, room, kind)
 	if room.plan.type == "boss" then
-		Loot.reliquary(run, room.center + Vector3.new(0, 0, -12), 3, 2.5, `boss:{run.floorNumber}`)
+		Loot.reliquary(run, room.center + Vector3.new(0, 0, -12), 3, 2.5, `boss:{run.floorNumber}`, Memory.floorGift(run))
 		local ways = Folk.ways(run)
 		if ways then
 			for i, way in ways do
@@ -1370,6 +1372,7 @@ function RunDirector.toFloor(run, number: number)
 	Fights.clearFloor(run)
 	Folk.clearFloor(run)
 	Life.clearFloor(run)
+	Versions.clear(run)
 	Foes.clearAll(run)
 	Spells.clearAll(run)
 	Loot.clearAll(run)
@@ -1602,7 +1605,7 @@ local function pay(run, climber, won: boolean, wing: { seconds: number }?, done:
 		numbers = numbers,
 		reactionsSeen = c.reactionsSeen or {},
 		combos = combos,
-		floors = if run.raid then {} else run.floorIds or {}, -- the journal lists the tower's
+		floors = if run.raid then {} else Floors.reached(run.floorIds or {}), -- the journal lists the tower's
 		element = if climber.book then climber.book.element else nil,
 		pattern = if climber.book then climber.book.pattern else nil,
 		floorRooms = if run.raid then {} else floorRooms,
@@ -1901,6 +1904,7 @@ function RunDirector.finish(run, won: boolean)
 	Fights.clearFloor(run)
 	Folk.clearFloor(run)
 	Life.clearFloor(run)
+	Versions.clear(run)
 	Foes.clearAll(run)
 	local seconds = os.clock() - run.startedAt
 	local party = partyOf(run)
@@ -1955,6 +1959,7 @@ function RunDirector.destroy(run)
 	Fights.clearFloor(run)
 	Folk.clearFloor(run)
 	Life.clearFloor(run)
+	Versions.clear(run)
 	Foes.clearAll(run)
 	Spells.clearAll(run)
 	Loot.clearAll(run)
@@ -2261,7 +2266,7 @@ function RunDirector.bindRemotes(onReturn: ((Player) -> ())?)
 			end
 		end
 	end)
-	Net.event("Act").OnServerEvent:Connect(function(player, what)
+	Net.event("Act").OnServerEvent:Connect(function(player, what, aim)
 		local run = active
 		local climber = run and run.climbers[player]
 		if not climber then
@@ -2270,7 +2275,7 @@ function RunDirector.bindRemotes(onReturn: ((Player) -> ())?)
 		if what == "item" then
 			Actives.use(run, climber)
 		elseif what == "bomb" then
-			Actives.placeBomb(run, climber)
+			Actives.placeBomb(run, climber, aim)
 		end
 	end)
 	Net.event("Choose").OnServerEvent:Connect(function(player, payload)

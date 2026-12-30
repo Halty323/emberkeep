@@ -612,8 +612,10 @@ local function buildLeft()
 		Motion.breathe(flame)
 		flames[i] = flame
 	end
-	for i = 1, 3 do
-		sparkDots[i] = Ui.circle(slab, Vector2.new(276 - 32 - 22 - (i - 1) * 9, 23), 2.6, Color3.fromHex("fff3c4"), { Visible = false })
+	-- Six with an Ember Net: a second row of three.
+	for i = 1, 6 do
+		local at = Vector2.new(276 - 32 - 22 - (i - 1) % 3 * 9, if i > 3 then 32 else 23)
+		sparkDots[i] = Ui.circle(slab, at, 2.6, Color3.fromHex("fff3c4"), { Visible = false })
 	end
 	coinIcon(slab, Vector2.new(20, 50))
 	coinsLabel = label(slab, "00", 18, C.gold, Vector2.new(31, 50))

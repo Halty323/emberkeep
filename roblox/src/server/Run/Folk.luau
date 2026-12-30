@@ -14,6 +14,7 @@ local Items = require(Shared.Items)
 local Net = require(Shared.Net)
 local Relics = require(Shared.Relics)
 local Rng = require(Shared.Rng)
+local Waking = require(Shared.Waking)
 
 local Profiles = require(script.Parent.Parent.Profiles)
 local Memory = require(script.Parent.Memory)
@@ -68,7 +69,8 @@ function Folk.bent(run)
 		table.insert(tower.visits, FolkRules.resident(run.seed, at, run.lastFloor, tower.freed, tower.visits))
 	end
 	local way = tower.ways[tostring(floor)]
-	return { folk = tower.visits[floor], floor = way and way.floor, twist = way and way.twist }
+	local home = Floors.home(way and way.floor or Waking.themes(tower, run.seed)[floor])
+	return { folk = tower.visits[floor], floor = Waking.version(tower, run.seed, home), twist = way and way.twist }
 end
 
 local function stands(run, who: string, at: CFrame, parent: Instance)
@@ -762,7 +764,16 @@ function Folk.ways(run)
 	if not run.remembers or run.floorNumber >= run.lastFloor or not table.find(run.tower.freed, "mapmaker") then
 		return nil
 	end
-	return FolkRules.ways(run.seed, run.floorNumber + 1, run.floorIds or {})
+	local climbed = {}
+	for _, id in run.floorIds or {} do
+		table.insert(climbed, Floors.home(id))
+	end
+	local ways = FolkRules.ways(run.seed, run.floorNumber + 1, climbed, Waking.themes(run.tower, run.seed))
+	for _, way in ways do
+		way.floor = Waking.version(run.tower, run.seed, way.floor)
+		way.twist = Floors.twistOn(way.floor, way.twist)
+	end
+	return ways
 end
 
 -- What a stair's sign says.

@@ -135,6 +135,8 @@ local function ledge(parent: Instance, origin: Vector3, r: Ways.Rect, height: nu
 	return { rect = r, inner = inner, height = height }
 end
 
+Furnish.ledge = ledge
+
 -- The looks of each kind, given its solid box and where its foot stands.
 type Dress = (box: Part, foot: Vector3, w: number, d: number, h: number, look: Floors.Look, rng: Rng.Rng) -> ()
 

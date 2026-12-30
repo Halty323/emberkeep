@@ -1772,7 +1772,7 @@ function Foes.register(map)
 	end
 end
 
-for _, name in { "Classic", "Theme", "Bosses", "Raid", "Yard", "Champions", "Woken" } do
+for _, name in { "Classic", "Theme", "Bosses", "Raid", "Yard", "Champions", "Woken", "Others" } do
 	Foes.register(require(script.Parent.Kinds[name])(Foes, Spells, Party, WorldBuilder))
 end
 

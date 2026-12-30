@@ -421,12 +421,27 @@ local function met(run, id: string)
 	end
 end
 
+-- Another version of a floor, just woken: a fight won there is meeting it.
+local function arrived(run)
+	local id = run.world.floor.id
+	if Waking.byId[id] and table.find(run.tower.fresh, id) then
+		met(run, id)
+	end
+end
+
+-- What its boss leaves among its relics, the first time: the gift.
+function Memory.floorGift(run): { string }?
+	local t = Waking.byId[run.world.floor.id]
+	return if run.remembers and t and table.find(run.tower.fresh, t.id) then { t.gift.id } else nil
+end
+
 -- The fight is won: what woke here leaves its gift.
 function Memory.roomCleared(run, room)
 	local placed = run.placed
 	if not placed then
 		return
 	end
+	arrived(run)
 	local at = room.center + Vector3.new(9, 0, 0)
 	local trait = placed.elites[room.id]
 	if trait then
@@ -555,7 +570,7 @@ function Memory.settleClimb(run, climber, profile, won: boolean, floorsCleared: 
 		end
 	end
 	if Climbs.wakes(run.mode.id, floorsCleared) then
-		profile.waking.offer = Waking.offer(profile.waking, user)
+		profile.waking.offer = Waking.offer(profile.waking, user, profile.mastery.b)
 	end
 	if #profile.waking.offer > 0 then
 		out.wake = table.clone(profile.waking.offer)

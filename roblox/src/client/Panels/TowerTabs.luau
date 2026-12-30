@@ -61,7 +61,7 @@ local function cell(parent: Instance, order: number, edge: Color3?): Frame
 	return f
 end
 
-local ASLEEP_AS = { elite = "An elite trait", champion = "A champion", foe = "A foe" }
+local ASLEEP_AS = { elite = "An elite trait", champion = "A champion", foe = "A foe", floor = "Another floor" }
 
 local function says(parent: Instance, text: string, size: number, color: Color3, x: number, y: number, right: number, h: number): TextLabel
 	return Ui.text(parent, text, size, color, {
@@ -147,12 +147,24 @@ function TowerTabs.tower(body: ScrollingFrame)
 		end
 	end
 
-	local learned = Waking.learnedOf(bosses(s))
-	Panel.heading(body, `Bosses that learned from you: {#learned} of {#Floors.list}`)
+	-- The eight, and the bosses of whatever other floors are awake.
+	local met = {}
+	for _, floor in Waking.floors() do
+		if not floor.of or table.find(waking.woken, floor.id) then
+			table.insert(met, floor)
+		end
+	end
+	local learned = {}
+	for _, id in Waking.learnedOf(bosses(s)) do
+		if table.find(met, Floors.byId[id]) then
+			table.insert(learned, id)
+		end
+	end
+	Panel.heading(body, `Bosses that learned from you: {#learned} of {#met}`)
 	if #learned == 0 then
 		Panel.para(body, "A boss you have beaten knows one more trick the next time you meet.")
 	end
-	for _, floor in Floors.list do
+	for _, floor in met do
 		if table.find(learned, floor.id) then
 			local card = Panel.card(body, LEARNED)
 			Panel.para(card, `<b>{Waking.kindName(floor.boss.kind)}</b> · {Waking.LESSONS[floor.id]}`, C.text)

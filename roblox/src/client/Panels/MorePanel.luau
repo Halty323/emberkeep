@@ -9,6 +9,7 @@ local Floors = require(Shared.Floors)
 local Net = require(Shared.Net)
 local Reactions = require(Shared.Reactions)
 local Relics = require(Shared.Relics)
+local Waking = require(Shared.Waking)
 
 local Settings = require(script.Parent.Parent.Settings)
 local SocialState = require(script.Parent.Parent.SocialState)
@@ -117,6 +118,17 @@ local function buildJournal(body: ScrollingFrame)
 	local fcard = Panel.card(body)
 	Panel.heading(fcard, `Floors reached · {fcount} of {#Floors.list}`)
 	nameGrid(fcard, floors)
+	-- The floors' other versions are only spoken of once one was seen.
+	local others = {}
+	for _, f in Floors.versions do
+		if reached[f.id] then
+			table.insert(others, { name = f.name, color = Waking.byId[f.id].color, found = true })
+		end
+	end
+	if #others > 0 then
+		Panel.heading(fcard, `Changed floors · {#others} of {#Floors.versions}`)
+		nameGrid(fcard, others)
+	end
 
 	local pairings, resonances = 0, 0
 	for _, id in journal.combos or {} do

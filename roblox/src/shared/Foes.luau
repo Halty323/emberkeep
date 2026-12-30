@@ -131,6 +131,13 @@ local Foes = {
 	kilnmother = kind(320, 0, 1.3, "6a4a3a", { coins = 0, boss = true, shape = "block", height = 3.2 }),
 	hourkeeper = kind(300, 0, 1.1, "c9a860", { coins = 0, boss = true, shape = "tall", height = 2.6 }),
 	last_light = kind(300, 2.2, 0.8, "4a3a6e", { coins = 0, boss = true, height = 2.2 }),
+	-- The bosses of the floors' second versions, and what they bring
+	collector = kind(290, 1.1, 0.9, "8a7a9c", { coins = 0, boss = true, shape = "block", height = 2.7 }),
+	diver = kind(290, 0.95, 0.95, "b8923e", { coins = 0, boss = true, shape = "tall", height = 2.8 }),
+	coupling = kind(40, 0, 0.42, "d8a24a", { contact = false, inert = true, coins = 0, shape = "tall", height = 1.6 }),
+	stag = kind(310, 1.6, 0.95, "7a6a60", { coins = 0, boss = true, height = 1.9 }),
+	gravedigger = kind(290, 1.2, 0.8, "6e7088", { coins = 0, boss = true, shape = "tall", height = 2.9 }),
+	grave = kind(20, 0, 0.8, "3a332c", { contact = false, inert = true, coins = 0, shape = "flat", height = 0.5 }),
 	-- The raid's bosses: a whole party's work (healthFor counts the party)
 	dawn = kind(560, 1.5, 0.95, "f0b060", { coins = 0, boss = true, shape = "block", height = 2.8 }),
 	dusk = kind(560, 1.1, 0.85, "7a68c8", { coins = 0, boss = true, shape = "tall", height = 3.0 }),

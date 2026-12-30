@@ -1,6 +1,6 @@
 --!nonstrict
--- What the ten foes that wake in the tower leave behind (Shared/Waking says
--- which leaves what). Each is a stat on the climber; Powers, Actives, Foes
+-- What the foes and the floors that wake in the tower leave behind
+-- (Shared/Waking says which leaves what). Each is a stat on the climber; Powers, Actives, Foes
 -- and the director call in here at the moment each one answers.
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
@@ -205,7 +205,7 @@ function Tricks.bombed(run, climber, foe)
 end
 
 function Tricks.taken(climber, id: string)
-	if id == "powder_trail" then
+	if id == "powder_trail" or id == "bottle_rocket" then
 		climber.bombs += Tricks.TRAIL_BOMBS
 		Party.publish(climber)
 	end
@@ -228,6 +228,9 @@ Tricks.TROPHIES = {
 }
 
 function Tricks.onKill(run, climber, foe)
+	if has(climber, "spore_pouch") and run.residue and not foe.inert then
+		run.residue:addCloud(foe.position, Tricks.POUCH_REACH, "spores", true)
+	end
 	local trophy = Tricks.TROPHIES[foe.elite]
 	if not has(climber, "trophy_hook") or not trophy or climber.trophy == foe.elite then
 		return
@@ -365,6 +368,36 @@ local function stepSun(run, climber, dt: number)
 			end
 		end
 	end)
+end
+
+-- Spore Pouch: see Tricks.onKill -------------------------------------------------------------------------------
+
+Tricks.POUCH_REACH = 2.2 * S
+
+-- Moth Lantern: the lanterns first, then you -------------------------------------------------------------------
+
+Tricks.MOTH_TIME = 6
+
+function Tricks.lure(run, foe): Vector3?
+	if not foe.room or foe.room.id ~= run.activeRoom or os.clock() - (run.foughtSince or 0) > Tricks.MOTH_TIME then
+		return nil
+	end
+	local anyone = false
+	for _, climber in run.climbersList do
+		anyone = anyone or (has(climber, "moth_lantern") and not climber.downed)
+	end
+	if not anyone then
+		return nil
+	end
+	-- The nearest, a burning one before a dead one.
+	local best, least = nil, math.huge
+	for _, lantern in foe.room.lanterns do
+		local d = flat(lantern.position - foe.position).Magnitude + (if lantern.burning then 0 else 200)
+		if d < least then
+			best, least = lantern, d
+		end
+	end
+	return best and run.Foes.groundOf(run, best.position)
 end
 
 -- The clock -----------------------------------------------------------------------------------------------------------

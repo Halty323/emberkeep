@@ -10,6 +10,7 @@
 
 local Config = require(script.Parent.Config)
 local FloorGen = require(script.Parent.FloorGen)
+local Floors = require(script.Parent.Floors)
 local Rng = require(script.Parent.Rng)
 local Ways = require(script.Parent.Ways)
 
@@ -515,7 +516,7 @@ function Layouts.furnishRoom(plan: FloorGen.FloorPlan, room: FloorGen.Room, open
 	local turns = fits(room)
 	while #pool > 0 do
 		local layout = rng:weighted(pool, function(l: Layout)
-			return (l.likes and l.likes[plan.floorId]) or 1
+			return (l.likes and (l.likes[plan.floorId] or l.likes[Floors.home(plan.floorId)])) or 1
 		end) :: Layout
 		table.remove(pool, table.find(pool, layout) :: number)
 		-- An L has one way round and no mirror image but its own.

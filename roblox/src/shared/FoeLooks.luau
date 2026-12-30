@@ -1069,6 +1069,221 @@ looks.lure = {
 	end,
 }
 
+-- The bosses of the floors' second versions. There is only ever one of
+-- each, so they may have twice as many parts.
+FoeLooks.MOST_BOSS = 14
+
+-- A hoarder in a tall hat, a lens over one eye and jars at his belt. (The
+-- great jar on his back fills up, so the server hangs that.)
+looks.collector = {
+	gait = "stomp",
+	strike = -14,
+	parts = function(r, h, add)
+		add("Brim", ROD, v(0.2, 2.7, 2.7) * r, "2f2838", at(0, h * 0.5 + r * 0.05, 0) * turn(0, 0, 4), UP)
+		add("Crown", ROD, v(1.25, 1.6, 1.6) * r, "3a3146", at(0, h * 0.5 + r * 0.7, 0) * turn(0, 0, 4), UP)
+		add("Band", ROD, v(0.24, 1.68, 1.68) * r, "c9a04a", at(0, h * 0.5 + r * 0.26, 0) * turn(0, 0, 4), UP)
+		add("Lens", ROD, v(0.24, 0.78, 0.78) * r, "ffe3a0", at(r * 0.36, h * 0.16, -r * 1.0), FORTH, { glow = true })
+		add("Rim", ROD, v(0.16, 0.98, 0.98) * r, "c9a04a", at(r * 0.36, h * 0.16, -r * 0.98), FORTH, { metal = true })
+		add("Apron", BLOCK, v(1.6, h * 0.42 / r, 0.16) * r, "5a4a3a", at(0, -h * 0.24, -r * 1.02), CFrame.identity)
+		for i, side in { -1, 0, 1 } do
+			add(
+				"BeltJar",
+				BLOCK,
+				v(0.42, 0.55, 0.42) * r,
+				({ "c9b0ff", "ffd98a", "9fd8ff" })[i],
+				at(side * r * 0.62, -h * 0.12, -r * 1.25),
+				at(0, -r * 0.2, 0),
+				{ glow = true, move = "hang", amount = 0.12 }
+			)
+		end
+		for _, side in { -1, 1 } do
+			add(
+				"Arm",
+				BLOCK,
+				v(0.5, 1.9, 0.5) * r,
+				"4a4058",
+				at(side * r * 1.2, h * 0.2, -r * 0.1),
+				at(0, -r * 0.8, 0),
+				{ move = "arms", side = side }
+			)
+			add(
+				"Boot",
+				BLOCK,
+				v(0.75, 0.5, 1.1) * r,
+				"2a2028",
+				at(side * r * 0.5, -h * 0.5 + r * 0.25, -r * 0.1),
+				at(0, 0, -r * 0.15),
+				{ move = "step", side = side, amount = 0.5 }
+			)
+		end
+	end,
+}
+
+-- An old brass suit: a round helmet with one lit window, and lead boots.
+looks.diver = {
+	gait = "drag",
+	strike = 12,
+	parts = function(r, h, add)
+		add("Helmet", BALL, v(2.1, 2.1, 2.1) * r, "c99a3e", at(0, h * 0.5 + r * 0.45, 0), CFrame.identity, { metal = true })
+		add("Window", ROD, v(0.3, 1.1, 1.1) * r, "bff5e6", at(0, h * 0.5 + r * 0.5, -r * 0.98), FORTH, { glow = true })
+		add("Frame", ROD, v(0.24, 1.4, 1.4) * r, "7d5c22", at(0, h * 0.5 + r * 0.5, -r * 0.93), FORTH, { metal = true })
+		add("Collar", ROD, v(0.4, 2.7, 2.7) * r, "8a6a2c", at(0, h * 0.5 - r * 0.35, 0), UP, { metal = true })
+		add("Weight", BLOCK, v(1.1, 0.8, 0.4) * r, "4b4f55", at(0, h * 0.12, -r * 1.0), CFrame.identity, { metal = true })
+		add("Belt", ROD, v(0.35, 2.05, 2.05) * r, "4a3524", at(0, -h * 0.12, 0), UP)
+		add("Valve", ROD, v(0.5, 0.6, 0.6) * r, "e0b860", at(0, h * 0.5 + r * 0.6, r * 1.05), FORTH, { metal = true })
+		for _, side in { -1, 1 } do
+			add(
+				"Arm",
+				BLOCK,
+				v(0.62, 2.0, 0.62) * r,
+				"8f7a4c",
+				at(side * r * 1.25, h * 0.28, 0),
+				at(0, -r * 0.85, 0),
+				{ move = "arms", side = side, amount = 0.7 }
+			)
+			add(
+				"Boot",
+				BLOCK,
+				v(0.95, 0.8, 1.4) * r,
+				"4b4f55",
+				at(side * r * 0.58, -h * 0.5 + r * 0.4, 0),
+				at(0, 0, -r * 0.2),
+				{ move = "step", side = side, metal = true, amount = 0.5 }
+			)
+		end
+		add(
+			"Harpoon",
+			ROD,
+			v(4.6, 0.2, 0.2) * r,
+			"d8d8d0",
+			at(r * 1.3, h * 0.05, -r * 0.6),
+			FORTH,
+			{ metal = true, move = "swing", amount = 0.3 }
+		)
+	end,
+}
+looks.coupling = {
+	gait = "still",
+	strike = 0,
+	still = true,
+	parts = function(r, h, add)
+		add("Flange", ROD, v(0.4, 2.8, 2.8) * r, "7d5c22", at(0, -h * 0.5 + r * 0.2, 0), UP, { metal = true })
+		add("Wheel", ROD, v(0.24, 2.4, 2.4) * r, "c8493a", at(0, h * 0.5 + r * 0.3, 0), UP, { metal = true, move = "spin", rate = 0.6 })
+		add("Spoke", BLOCK, v(2.7, 0.3, 0.3) * r, "8a2f24", at(0, h * 0.5 + r * 0.34, 0), CFrame.identity, { move = "spin", rate = 0.6 })
+	end,
+}
+
+-- A great deer burnt black, with fire still in its antlers.
+looks.stag = {
+	gait = "gallop",
+	strike = -24,
+	parts = function(r, h, add)
+		add("Hind", BALL, v(1.7, 1.6, 1.9) * r, "4a413b", at(0, h * 0.02, r * 1.0), CFrame.identity, { round = true })
+		add("Neck", BLOCK, v(0.8, 1.5, 0.8) * r, "4a413b", at(0, h * 0.35, -r * 0.75) * turn(-34, 0, 0), at(0, r * 0.4, 0))
+		add("Head", BLOCK, v(0.75, 0.7, 1.3) * r, "3a322d", at(0, h * 0.5 + r * 0.7, -r * 1.35), at(0, 0, -r * 0.25))
+		add("Eyes", BLOCK, v(0.82, 0.16, 0.2) * r, "ffb14a", at(0, h * 0.5 + r * 0.82, -r * 1.55), CFrame.identity, { glow = true })
+		for _, side in { -1, 1 } do
+			add(
+				"Antler",
+				BLOCK,
+				v(0.2, 1.5, 0.2) * r,
+				"2a231f",
+				at(side * r * 0.3, h * 0.5 + r * 0.95, -r * 1.2) * turn(30, 0, side * -48),
+				at(0, r * 0.7, 0)
+			)
+			add(
+				"Tine",
+				WEDGE,
+				v(0.18, 0.8, 0.4) * r,
+				"ff8a3a",
+				at(side * r * 0.8, h * 0.5 + r * 1.3, -r * 1.1) * turn(-26, 0, side * 6),
+				at(0, r * 0.3, 0),
+				{ glow = true, move = "flame", side = side }
+			)
+			add(
+				"Tip",
+				WEDGE,
+				v(0.18, 0.95, 0.4) * r,
+				"ffc05a",
+				at(side * r * 1.35, h * 0.5 + r * 1.75, -r * 0.8) * turn(10, 0, side * -24),
+				at(0, r * 0.35, 0),
+				{ glow = true, move = "flame", side = side }
+			)
+			for _, back in { -1, 1 } do
+				add(
+					"Leg",
+					BLOCK,
+					v(0.32, 1.7, 0.36) * r,
+					"2f2723",
+					at(side * r * 0.5, -h * 0.18, back * r * 0.85 + r * 0.1),
+					at(0, -r * 0.35, 0),
+					{ move = "step", side = side * back }
+				)
+			end
+		end
+	end,
+}
+
+-- A long coat, a flat hat and a spade.
+looks.gravedigger = {
+	gait = "waddle",
+	strike = -18,
+	parts = function(r, h, add)
+		add("Brim", ROD, v(0.16, 3.0, 3.0) * r, "23242e", at(0, h * 0.44, 0) * turn(-7, 0, 0), UP)
+		add("Hat", ROD, v(0.8, 1.5, 1.5) * r, "2b2c38", at(0, h * 0.44 + r * 0.4, 0) * turn(-7, 0, 0), UP)
+		add("Eyes", BLOCK, v(1.0, 0.16, 0.12) * r, "c6d0ff", at(0, h * 0.3, -r * 0.98), CFrame.identity, { glow = true })
+		add("Scarf", ROD, v(0.5, 1.95, 1.95) * r, "5d4a63", at(0, h * 0.17, 0), UP)
+		add(
+			"Coat",
+			WEDGE,
+			v(2.2, h * 0.72 / r, 1.2) * r,
+			"34364a",
+			at(0, h * 0.12, r * 0.6),
+			at(0, -h * 0.24, r * 0.35),
+			{ move = "tail", amount = 0.3 }
+		)
+		for _, side in { -1, 1 } do
+			add(
+				"Arm",
+				BLOCK,
+				v(0.46, 1.9, 0.46) * r,
+				"3a3c50",
+				at(side * r * 1.1, h * 0.16, -r * 0.1),
+				at(0, -r * 0.75, -r * 0.1),
+				{ move = "arms", side = side, amount = 0.9 }
+			)
+		end
+		add(
+			"Shaft",
+			ROD,
+			v(4.4, 0.2, 0.2) * r,
+			"7a5230",
+			at(r * 1.25, h * 0.02, -r * 0.7) * turn(0, 0, 8),
+			UP,
+			{ move = "swing", amount = 0.6 }
+		)
+		add(
+			"Spade",
+			BLOCK,
+			v(1.1, 1.3, 0.16) * r,
+			"a8b0bc",
+			at(r * 1.25, h * 0.02, -r * 0.7) * turn(0, 0, 8),
+			at(0, r * 2.6, 0),
+			{ move = "swing", amount = 0.6, metal = true }
+		)
+	end,
+}
+looks.grave = {
+	gait = "still",
+	strike = 0,
+	still = true,
+	parts = function(r, h, add)
+		add("Hole", ROD, v(0.12, 1.5, 1.5) * r, "050507", at(0, h * 0.5 + 0.05, -r * 0.1), UP)
+		add("Stone", BLOCK, v(1.1, 1.5, 0.28) * r, "7c7f8e", at(0, h * 0.5 + r * 0.45, r * 0.95) * turn(9, 0, 4), CFrame.identity)
+		add("Cross", BLOCK, v(0.7, 0.14, 0.32) * r, "4a4c58", at(0, h * 0.5 + r * 0.7, r * 0.93) * turn(9, 0, 4), CFrame.identity)
+	end,
+}
+
 -- Reading a look ----------------------------------------------------------------------------
 
 -- The parts of a kind at a size, or none.

@@ -504,6 +504,61 @@ function draw.calling_warden(p)
 	p.bar(18, 13, 18, 4, Color3.fromHex("5a7a9c"), 0, 1)
 end
 
+-- The floors that wake: a jar broken open, the tide at a stair, an antler
+-- on fire and one candle in the dark.
+function draw.stores(p)
+	local glass, light = Color3.fromHex("8a7ab0"), Color3.fromHex("c9b0ff")
+	p.bar(18, 5.6, 14, 5, LEATHER, 0, 1)
+	p.bar(18, 21, 23, 26, glass, 0, 6)
+	p.bar(18, 21.6, 18, 21, Color3.fromHex("3a3050"), 0, 4)
+	p.gem(14, 26, 4.4, light)
+	p.gem(22, 22, 3.6, EMBER)
+	p.gem(15, 16.6, 2.8, Color3.fromHex("fff0c6"))
+	p.bar(24.6, 13, 1.6, 11, light, 35)
+	p.bar(27, 19, 1.6, 8, light, -40)
+end
+
+function draw.tidal(p)
+	local water, foam = Color3.fromHex("3f8f8a"), Color3.fromHex("8fe0cc")
+	p.disc(18, 13, 10.6, BRASS)
+	p.disc(18, 13, 7.2, DARK)
+	p.disc(18, 13, 5.6, foam)
+	p.bar(18, 13, 1.8, 13, BRASS)
+	for _, x in { 5.4, 30.6 } do
+		p.disc(x, 13, 2.6, BRASS)
+	end
+	p.bar(18, 28, 32, 10, water, 0, 3)
+	for i = -1, 1 do
+		p.gem(18 + i * 10, 24, 4.4, foam)
+	end
+	p.bar(18, 30, 30, 8, water, 0, 2)
+end
+
+function draw.burnt(p)
+	local horn = Color3.fromHex("4a3f3a")
+	for _, side in { -1, 1 } do
+		p.bar(18 + side * 6, 19, 3, 16, horn, side * 32, 1)
+		p.bar(18 + side * 11.4, 11, 2.6, 13, horn, side * 8, 1)
+		p.bar(18 + side * 5.4, 11.6, 2.4, 10, horn, side * -14, 1)
+		p.gem(18 + side * 12.6, 5.6, 4, EMBER)
+		p.gem(18 + side * 4, 6.6, 3, Color3.fromHex("ff8a3a"))
+	end
+	p.gem(18, 27, 7.4, horn)
+	p.bar(18, 29.6, 6, 9, horn, 0, 2)
+	p.disc(15, 26, 1.6, EMBER)
+	p.disc(21, 26, 1.6, EMBER)
+end
+
+function draw.blind(p)
+	p.disc(18, 18, 16, Color3.fromHex("20222e"))
+	p.disc(18, 13, 9.6, Color3.fromHex("3f4260"))
+	p.disc(18, 13, 5.6, Color3.fromHex("6d72a0"))
+	p.bar(18, 25, 6.4, 14, PARCHMENT, 0, 2)
+	p.bar(18, 31.6, 13, 2.6, BRASS, 0, 1)
+	p.gem(18, 13, 4.4, EMBER)
+	p.gem(18, 14, 2, Color3.fromHex("fff0c6"))
+end
+
 function draw.calling_lifelight(p)
 	local leaf = Color3.fromHex("a8e0b0")
 	p.disc(18, 18, 13, Color3.fromHex("3c5a44"))

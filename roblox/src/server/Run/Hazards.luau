@@ -10,6 +10,7 @@ local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Config = require(Shared.Config)
 local Rng = require(Shared.Rng)
 
+local Versions = require(script.Parent.Versions)
 local WorldBuilder = require(script.Parent.WorldBuilder)
 
 local Hazards = {}
@@ -24,6 +25,7 @@ local PATCHES = {
 	wax = { "wax", 2, 3, 1.2, 2.0 },
 	frost = { "ice", 2, 3, 1.2, 2.0 },
 	overgrown = { "moss", 2, 3, 1.0, 1.8 },
+	cinders = { "moss", 2, 3, 1.0, 1.8 }, -- dead and dry
 }
 Hazards.PATCHES = PATCHES
 
@@ -167,6 +169,7 @@ function Hazards.layRoom(run, room)
 	if not fight then
 		return
 	end
+	Versions.layRoom(run, room, rng)
 	if floor.hazard == "vents" then
 		for _, cell in room.plan.cells do
 			for _ = 1, 2 do
@@ -197,6 +200,7 @@ function Hazards.build(run)
 	run.vents = {}
 	run.pendulums = {}
 	run.hazardTime = 0
+	Versions.newFloor(run)
 	for _, id in run.world.plan.order do
 		Hazards.layRoom(run, run.world.rooms[id])
 	end
@@ -302,6 +306,7 @@ function Hazards.step(run, dt: number)
 		return
 	end
 	run.hazardTime += dt
+	Versions.step(run, dt)
 	for _, vent in run.vents do
 		stepVent(run, vent, dt)
 	end

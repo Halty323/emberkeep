@@ -11,6 +11,7 @@ What is in so far:
 - **The whole tower.** A climb is five seeded floors drawn from eight themes: the Waking Cellar first, three of the Drowned Cistern, Mosslit Halls, Candle Crypt, Frostbound Archive, Ashen Kiln and Clockwork Belfry, and the Last Hearth at the top. The seed picks the themes and each floor's twist (Guttering, Overgrown, Gilded, Flooded, Swarming, Restless, Windswept).
 - **Every foe.** The five classics, every theme's own foes, ten more you wake yourself, foes from floors already climbed coming back rarer, and elites (gilded, twinned, volatile, warded) from floor 2 up. All 35 have an outline of their own, so you know what is coming from its shadow.
 - **All eight bosses,** one for each theme, each with its own rules: the Hearth Warden, the Sluice Mother, the Mosskeeper, the Chandler, the Hoarfrost Archivist, the Kilnmother, the Hour Keeper and the Last Light.
+- **Second versions of floors.** Beat a floor's boss, and another version of that floor may be among the cards you wake after a climb: the Shattered Stores (shelves of jarred sparks to break, and the Collector, who swallows spells until his jar bursts), the Tidal Cistern (a tide that comes and goes, and the Old Diver on his air line), the Burnt Halls (lines of fire with a gap in them, and the Stag of Ash, which only a wall stops) and the Blind Crypt (no light but the one you carry, and the Gravedigger). Your next climb goes through it, and from then on it is there about half the time.
 - **What lies on the floor.** Water, wax, fire, ice, moss, glass and ink, plus spore and steam clouds, all reacting to your spells. Fire vents in the Kiln and pendulum blades in the Belfry.
 - **All twelve reactions,** including the ones the floor sets up (a foe in water is soaked, in wax waxed, on ice chilled).
 - **Rooms.** Each floor has fights, a boss, a rest room with a fire that mends a heart, and usually a reliquary and a shop. Most floors hide a secret room behind a cracked wall that a bomb opens (a cache or a gallery), and from floor 2 Death sometimes keeps an altar.
@@ -19,14 +20,14 @@ What is in so far:
 - **Foes with an evening of their own.** Look through a doorway and they polish lanterns, doze and chase each other, or two kinds are fighting. Until one notices you, your first hit counts double.
 - **Six people to free.** Each climb a cage hangs over one fight, on one of the first floors. Win the fight and whoever is in it is free for good, with a room in your later climbs: the Tinker makes a relic half as strong again, the Mapmaker finds a second stair after each boss, the Nurse trades relics and hearts, the Toymaker swaps your held item, the Fortune Teller pays for a feat, and the Old Warden pays for a rule against yourself. They stand in the Hearth afterwards, and they talk about your last climb.
 - **Mice, moths and a cat.** Mice keep to the walls and run from you, moths gather at lanterns and follow bright spells, and some climbs a cat picks one of you to follow. You can stroke it.
-- **150 relics,** with the 33 pairings, the 8 element resonances and every relic power (orbiting motes, echoes, meteors, thunder, the phoenix and the rest). Nine of them are dark, and only Death offers those.
+- **154 relics,** with the 33 pairings, the 8 element resonances and every relic power (orbiting motes, echoes, meteors, thunder, the phoenix and the rest). Nine of them are dark, and only Death offers those.
 - **Relics that cut both ways.** Sixteen are a gift for one book and a burden for another: Burning Glass melts a cast into one spell, Backwards Ink sends spells home to you, Short Fuse trades reach for strength. The card casts your own book with and without the relic and says what it would change. Sixteen plain ones are still about, and a choice never holds more than one of them.
 - **Great Relics.** After each boss you may take one of three relics that change how you play: charge five casts into one, drop a bomb with every dash, carry two books, have lanterns cast your spell. You carry one at a time. Four are open from the start and eight more come from the Wall of Deeds.
 - **Living spellbooks.** No two books are alike. Each is six rolled lines: the hand (how a cast leaves you), the body (sparks, blades, orbs, beams, eruptions), the path it flies, its ending, its rhythm and its ink (one of 8 elements), with its own shape, trail and impact. The forge test-casts every book before anyone gets it, so none is weak, and every relic power works with all of them. The cards show each book really casting.
 - **Torn pages.** One lies on every floor. Lay it in your book to rewrite one line, hand it to a friend, or burn it for coins. Death sells dark pages for a heart. After a climb one line stays on your shelf, and one of your next four books is written with it.
-- **The tower remembers.** After a climb that cleared a floor you choose one of three sleeping things to wake, one of each kind: six elite traits (Mirrored, Tethered, Leeching, Blinking, Stormbound, Haunted) and six champions (the Grand Mimic, the Kegmaster, the Lamp Thief King, the Swarm Mother, the Duelist, the Bellringer) and ten foes (the Doorkeeper, the Pilferer, the Mender, the Kegling, the Sighter, the Mimic, the Angler, the Tocker, the Shade, the Sunspot). It is certain to be in your next climb, marked on the map, and what it leaves (a relic or a held item) is new to your climbs for good. A woken foe takes another's place, so the tower gets wider, not harder.
+- **The tower remembers.** After a climb that cleared a floor you choose one of three sleeping things to wake: six elite traits (Mirrored, Tethered, Leeching, Blinking, Stormbound, Haunted) and six champions (the Grand Mimic, the Kegmaster, the Lamp Thief King, the Swarm Mother, the Duelist, the Bellringer) and ten foes (the Doorkeeper, the Pilferer, the Mender, the Kegling, the Sighter, the Mimic, the Angler, the Tocker, the Shade, the Sunspot). It is certain to be in your next climb, marked on the map, and what it leaves (a relic or a held item) is new to your climbs for good. A woken foe takes another's place, so the tower gets wider, not harder.
 - **Grudges.** Whoever felled you gets a name. It waits on that floor in your next climb, casts the book you carried and holds a relic of yours. Beat it to take everything back.
-- **Bosses that learn.** Each of the eight has one more move for players who have beaten it.
+- **Bosses that learn.** Each of the twelve has one more move for players who have beaten it.
 - **Eight Callings.** Choose what kind of climber you are before you go in. Everyone starts as a Captive Spark, and seven deeds open the rest: the Bombardier (bombs for every fight, that never hurt you), the Lamplighter (lanterns light as you pass and burn the foes around them), the Dancer (two dashes that strike), the Waxwright (a golem of wax that fights ahead of you, and casts what you cast), the Gambler (one more relic in every choice, some of them face down), the Warden (a shield that throws foes back and grows again) and the Lifelight (your spells mend friends, and alone a small light fights beside you). Each gives something and takes something, so none is simply better. The daily climb and the Gauntlet are climbed as a Captive Spark by all.
 - **The Wall of Deeds.** Seventeen feats. Eight open a Great Relic each and seven a Calling; the last two will open new floors when those arrive. Pin three and they follow you through a climb.
 - **Pickups and chests.** Copper and silver coins, hearts, wards, keys, bombs and batteries from the game's drop tables. Locked chests take a key.
@@ -107,6 +108,8 @@ downed teammate by standing near them for 3 seconds.
 - **Learned moves.** Beat the Hearth Warden, then meet him again: a banner says what he has learned.
 - **Deeds.** The Wall of Deeds stands at the west side of the Hearth. Pin a deed there and it shows at the left of the screen in a climb.
 - **Callings.** Climb, then "Calling", or the button beside "Go to a climb pad". Does each feel like another way to play, and is any clearly the best or the worst? Bots do not feel the Warden's slow walk or the Dancer's missing heart, so those two need your hands most.
+- **Other floors.** Beat a floor's boss, finish the climb and look for a card that says "Another floor". The next climb must pass through it. In the Stores, break shelves and grab the sparks before the foes do. In the Tidal Cistern, get onto a ledge when the water rises. In the Burnt Halls, stand in the gap of the fire line. In the Blind Crypt, a lantern you light burns only nine seconds. Is the crypt too dark to enjoy on a phone?
+- **Their bosses.** Fill the Collector's jar until it bursts, cut the Diver's air line at its coupling (or dash through the hose), bait the Stag into a wall, and fill in every grave while the Gravedigger is under the floor.
 - **Relics.** Look at the foot of a relic's card: green helps your book, red hurts it, gold does some of both. Is the choice worth a thought now?
 - **Great Relics.** One stand waits after a boss, and the Training Yard lends one to try. With Charged Wick, hold to fill the five lights under the crosshair and let go. With Storm Kite, jump again in the air. With Comet Stride, dash through a crowd.
 - **Foe outlines.** From across a dim room, can you tell every foe by its shape alone?
@@ -544,7 +547,7 @@ roblox/
     Woven, Flight        a living book's six lines and its look; how each path flies
     Proving              a flat arena that casts a book: sets its damage, and fills the cards' windows
     Pages                torn pages, dark pages and the shelf
-    Relics, Stats        150 relics (24 opened by the tree's Roots, 12 Great), 33 pairings, 8 resonances, stat totals
+    Relics, Stats        154 relics (24 opened by the tree's Roots, 12 Great), 33 pairings, 8 resonances, stat totals
     Bends, Gauge         how relics reshape a cast; what a relic would do to the book you hold
     Dashes               how many dashes are ready, counted alike by the screen and the server
     Items                pickups, the 12 held items and the drop tables
@@ -600,9 +603,10 @@ roblox/
     Growth               the tree (learn, forget, respec, builds), masteries, the Journey
     Run/                 one climb: RunDirector, WorldBuilder, Party, Spells, Foes, Loot,
                          Residue (what lies on the floor), Hazards (pools, vents, blades),
+                         Versions (what the floors' second versions do: jars, tide, running fire, dark),
                          Powers (relic powers), RelicPowers (the newer relics' powers),
                          Rules (relics that change a rule), Greats (the twelve Great Relics),
-                         Tricks (the ten relics woken foes leave), Called (what the eight Callings do),
+                         Tricks (the relics woken foes and floors leave), Called (what the eight Callings do),
                          TreePowers (the tree's named powers),
                          Weaving (casts living spellbooks), PageStand (torn pages),
                          Memory (wakings, grudges and deeds in a climb), Traits (the six elite
@@ -614,7 +618,8 @@ roblox/
                          Guests (friends joining a climb in progress),
                          Raid (the gate, second chances, the way home),
                          Gallery (the paintings on a floor's walls)
-    Run/Kinds/           how each foe behaves: Classic, Theme, Woken (the ten you wake), Champions, Bosses, Lessons (what bosses learn),
+    Run/Kinds/           how each foe behaves: Classic, Theme, Woken (the ten you wake), Champions, Bosses,
+                         Others (the bosses of the second versions), Lessons (what bosses learn),
                          Raid, Yard (dummies)
   src/client/            StarterPlayerScripts.Client
     CameraController     over-the-shoulder camera, first-person toggle

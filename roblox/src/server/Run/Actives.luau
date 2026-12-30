@@ -442,7 +442,31 @@ local function bombModel(run, at: Vector3): BasePart
 	return ball
 end
 
-function Actives.placeBomb(run, climber)
+-- Bottle Rocket: a lit bomb in flight, until it meets something.
+Actives.ROCKET_SPEED = 62
+Actives.ROCKET_TIME = 1
+
+local function flies(run, bomb, dt: number)
+	local flight = bomb.flight
+	local from = bomb.position + Vector3.new(0, 3, 0)
+	local to = from + flight.dir * Actives.ROCKET_SPEED * dt
+	local wall = run.Spells.wallHit(run, from, to, true)
+	flight.left -= dt
+	local at = if wall then wall.Position - flight.dir * 1.5 else to
+	bomb.position = run.Foes.groundOf(run, at)
+	bomb.part.Position = bomb.position + Vector3.new(0, 3, 0)
+	local met = wall ~= nil or flight.left <= 0
+	for _, foe in run.foes do
+		met = met or (foe.alive and foe.targetable and flat(foe.position - at).Magnitude < foe.radius + 1.6)
+	end
+	if met then
+		bomb.flight = nil
+		bomb.fuse = 0
+	end
+end
+
+-- `aim` is where the climber looks.
+function Actives.placeBomb(run, climber, aim)
 	if run.phase ~= "play" or climber.downed or not climber.book then
 		return
 	end
@@ -465,8 +489,17 @@ function Actives.placeBomb(run, climber)
 	end
 	local at = run.Foes.groundOf(run, root.Position)
 	climber.bombs -= 1
-	table.insert(run.bombs, { owner = climber, position = at, fuse = Actives.BOMB_FUSE, part = bombModel(run, at) })
-	run.Spells.fx(run, { t = "warn", p = at, r = Actives.BOMB_RADIUS, c = Color3.fromHex("e88a64"), d = Actives.BOMB_FUSE })
+	local bomb: any = { owner = climber, position = at, fuse = Actives.BOMB_FUSE, part = bombModel(run, at) }
+	table.insert(run.bombs, bomb)
+	if (climber.stats.bottle_rocket or 0) > 0 then
+		if typeof(aim) ~= "Vector3" or not (aim.Magnitude < 1000) or flat(aim).Magnitude < 0.1 then
+			aim = climber.aim or root.CFrame.LookVector
+		end
+		bomb.flight = { dir = flat(aim).Unit, left = Actives.ROCKET_TIME }
+		run.Spells.fx(run, { t = "burst", p = at + Vector3.new(0, 3, 0), c = Color3.fromHex("ffd27a"), n = 8 })
+	else
+		run.Spells.fx(run, { t = "warn", p = at, r = Actives.BOMB_RADIUS, c = Color3.fromHex("e88a64"), d = Actives.BOMB_FUSE })
+	end
 	Party.publish(climber)
 end
 
@@ -622,7 +655,11 @@ function Actives.step(run, dt: number)
 	if run.bombs then
 		for i = #run.bombs, 1, -1 do
 			local bomb = run.bombs[i]
-			bomb.fuse -= dt
+			if bomb.flight then
+				flies(run, bomb, dt)
+			else
+				bomb.fuse -= dt
+			end
 			if bomb.fuse <= 0 then
 				table.remove(run.bombs, i)
 				Actives.detonate(run, bomb)

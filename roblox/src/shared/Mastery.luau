@@ -110,8 +110,10 @@ function Mastery.points(m: Record, journalFound: number): number
 	for _, score in m.f do
 		points += if Mastery.floorRank(score) >= Mastery.FLOOR_RANKS then 1 else 0
 	end
-	for _, best in m.b do
-		points += if Mastery.bossTier(best) >= #Mastery.BOSS_TIERS then 1 else 0
+	-- Only the eight floors' usual bosses pay: more bosses must not mean more
+	-- of the tree.
+	for _, id in Mastery.FLOORS do
+		points += if Mastery.bossTier(m.b[id]) >= #Mastery.BOSS_TIERS then 1 else 0
 	end
 	return points + Mastery.journalSteps(journalFound)
 end
@@ -158,12 +160,12 @@ function Mastery.advance(m: Record, climb: Climb): { string }
 	end
 	local beatenHere: { [string]: boolean } = {}
 	for _, id in climb.bossesBeaten do
-		beatenHere[id] = true
+		beatenHere[Floors.home(id)] = true
 		local before = Mastery.bossTier(m.b[id])
 		m.b[id] = math.max(m.b[id] or -1, climb.heat)
 		local after = Mastery.bossTier(m.b[id])
 		if after > before then
-			local point = if after >= #Mastery.BOSS_TIERS then " · +1 tree point" else ""
+			local point = if after >= #Mastery.BOSS_TIERS and Floors.home(id) == id then " · +1 tree point" else ""
 			table.insert(lines, `{bossName(id)} beaten at heat {Mastery.BOSS_TIERS[after]}{point}`)
 		end
 	end

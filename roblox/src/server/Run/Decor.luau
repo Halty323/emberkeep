@@ -97,8 +97,14 @@ local function light(parent: Instance, range: number, brightness: number, color:
 	return l
 end
 
+-- No candle burns on a floor that was never given any (Floors.Look.candles).
+local cold = false
+
 -- One candle standing on `at` (the floor or a table top).
 local function candle(parent: Instance, at: Vector3, height: number)
+	if cold then
+		return
+	end
 	cylinder(parent, "Candle", 0.55, height, at + Vector3.new(0, height / 2, 0), WAX, Enum.Material.SmoothPlastic)
 	flame(parent, at + Vector3.new(0, height + 0.3, 0), 0.32)
 end
@@ -323,6 +329,9 @@ local function sconce(parent: Instance, centre: Vector3, d: { x: number, z: numb
 	local cup = onWall(centre, d, along, 8.6, 1.4)
 	bit(parent, "SconceCup", Vector3.new(0.9, 0.25, 0.9), cup, IRON, Enum.Material.Metal)
 	local base = cup.Position + Vector3.new(0, 0.12, 0)
+	if cold then
+		return
+	end
 	candle(parent, base, 1.1)
 	local holder = bit(parent, "SconceLight", Vector3.one * 0.2, CFrame.new(base + Vector3.new(0, 1.6, 0)), IRON, Enum.Material.Metal)
 	holder.Transparency = 1
@@ -498,6 +507,7 @@ function Decor.wallSide(
 	picture: boolean? -- a painting hangs in the middle
 )
 	local fight = roomType == "combat" or roomType == "boss"
+	cold = look.candles == 0
 	if hidden then
 		-- A hidden doorway keeps a bare wall: nothing to give it away, and
 		-- nothing left hanging once a bomb opens it.
@@ -513,7 +523,7 @@ function Decor.wallSide(
 		if fight then
 			if rng:chance(0.3) then
 				banner(parent, centre, d, along, rng)
-			elseif rng:chance(0.35) then
+			elseif rng:chance(0.35) and not cold then
 				candleCluster(parent, centre, d, along, rng)
 			end
 		else
@@ -524,7 +534,7 @@ function Decor.wallSide(
 				table_(parent, centre, d, along, rng)
 			elseif roll < 0.7 then
 				banner(parent, centre, d, along, rng)
-				if rng:chance(0.5) then
+				if rng:chance(0.5) and not cold then
 					candleCluster(parent, centre, d, along, rng)
 				end
 			end

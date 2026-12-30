@@ -1508,10 +1508,10 @@ local function stepHostile(run, shot, dt: number)
 				-- A dash that grazes an ember catches it as a spark.
 				local returns = (climber.stats.return_to_sender or 0) > 0
 				local gust = (climber.stats.gust or 0) > 0 -- Second Wind: the dash is back at once
-				if now < climber.dashUntil and (returns or gust or climber.sparks < Config.MAX_SPARKS) then
+				if now < climber.dashUntil and (returns or gust or climber.sparks < Party.mostSparks(climber)) then
 					local q = touch(from, stop, p, Config.SPARK_CATCH_RANGE, p.Y - 3, p.Y + 3)
 					if q then
-						climber.sparks = math.min(Config.MAX_SPARKS, climber.sparks + 1)
+						climber.sparks = math.min(Party.mostSparks(climber), climber.sparks + 1)
 						Party.publish(climber)
 						if gust then
 							Dashes.give(climber.dashes)

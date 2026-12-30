@@ -815,9 +815,11 @@ function Bots.fight(server: any, run: any, player: any, prefer: ((any) -> number
 	local here = Bots.at(player)
 	local best, bestScore = nil, math.huge
 	for _, foe in run.foes do
-		-- An Angler comes up only for its lure.
-		if foe.alive and foe.targetable and (not foe.inert or foe.kind == "lure") then
-			local d = (foe.position - here).Magnitude + (if prefer then prefer(foe) else 0)
+		-- An Angler comes up only for its lure. The Diver's coupling is worth
+		-- more than his brass, and a grave only while its digger is in one.
+		local scenery = foe.kind == "lure" or foe.kind == "coupling" or (foe.kind == "grave" and run.boss and run.boss.under)
+		if foe.alive and foe.targetable and (not foe.inert or scenery) then
+			local d = (foe.position - here).Magnitude + (if prefer then prefer(foe) else 0) - (if foe.kind == "coupling" then 200 else 0)
 			if d < bestScore then
 				best, bestScore = foe, d
 			end
@@ -834,7 +836,8 @@ function Bots.fight(server: any, run: any, player: any, prefer: ((any) -> number
 	-- So is a Doorkeeper's door.
 	local shut = best.wardUp or (best.bigDoor and not best.bigDoor.downUntil)
 	local near = best.radius + (if shut then 1 else 8)
-	if far.Magnitude > (if shut then near else 22) or far.Magnitude < near or blocked then
+	local reach = if shut then near elseif best.kind == "coupling" then 12 else 22
+	if far.Magnitude > reach or far.Magnitude < near or blocked then
 		local way = if far.Magnitude > 0.5 then far.Unit else Vector3.new(1, 0, 0)
 		if far.Magnitude < near then
 			way = -way
@@ -3746,8 +3749,7 @@ test("A saved climb keeps the tower it began with, and its deeds", function()
 end)
 
 test("Each boss that remembers has its new move, and can still be won", function()
-	local floors = newServer().shared("Floors")
-	for _, floor in floors.list do
+	for _, floor in newServer().shared("Waking").floors() do
 		local times = {}
 		for _, learned in { false, true } do
 			local server, run = towerWith({ "Ann", "Bo" }, "climb", function(data)
@@ -3803,8 +3805,20 @@ test("What each boss learned happens, without anyone provoking it", function()
 		last_light = function(boss)
 			return (boss.bookCasts or 0) > 0
 		end,
+		collector = function(boss)
+			return boss.threw == true
+		end,
+		diver = function(boss)
+			return boss.mined == true
+		end,
+		stag = function(boss)
+			return boss.returned == true
+		end,
+		gravedigger = function(_, run)
+			return find(run, "wisp") ~= nil
+		end,
 	}
-	for _, floor in newServer().shared("Floors").list do
+	for _, floor in newServer().shared("Waking").floors() do
 		local server, run = towerWith({ "Ann" }, "climb", function(data)
 			data.mastery.b[floor.id] = 0
 		end)
@@ -5138,6 +5152,528 @@ test("Every Calling climbs from the first room to the light", function()
 		end
 		equal(run.phase, "results", calling.id)
 	end
+end)
+
+-- Second versions of the floors (update 7) ----------------------------------------------------------
+
+-- A climb standing on a floor's other version, as somebody who just woke it
+-- would come there.
+local function onVersion(id: string, names: { string }?, prepare: ((any) -> ())?): (any, any)
+	local seed = 4242
+	local server, run = towerWith(names or { "Ann" }, "climb", function(data)
+		awake(id)(data)
+		if prepare then
+			prepare(data)
+		end
+	end, seed)
+	local Waking = server.shared("Waking")
+	local home = Waking.byId[id].home
+	local number = table.find(Waking.themes(run.tower, seed), home)
+	if number > 1 then
+		server.director.toFloor(run, number)
+		server.pass(0.5)
+	end
+	equal(run.world.floor.id, id, `floor {number} is the version just woken`)
+	return server, run
+end
+
+-- Up against its boss, which nobody can be hurt by.
+local function atBoss(id: string, learned: boolean?): (any, any, any, any)
+	local server, run = onVersion(id, nil, function(data)
+		if learned then
+			data.mastery.b[id] = 0
+		end
+	end)
+	walkIn(server, run, bossRoom(run))
+	untouchable(run)
+	return server, run, run.boss, run.climbers[server.players[1]]
+end
+
+test("Each floor's other version is climbed, its boss beaten, and its relic won", function()
+	for _, id in newServer().shared("Waking").VERSIONS do
+		local server, run = onVersion(id, { "Ann", "Bo" })
+		local ann = server.players[1]
+		local thing = server.shared("Waking").byId[id]
+		check(server.told(ann, thing.name), "the floor is named")
+		local times = {}
+		local gift, number = nil, run.floorNumber
+		for _, roomId in run.world.plan.order do
+			local room = run.world.rooms[roomId]
+			if room.plan.type == "combat" and run.roomState[roomId] ~= "cleared" then
+				walkIn(server, run, room)
+				local took, hits = brawl(server, run, 200)
+				table.insert(times, `{math.floor(took)} s {hits}`)
+				check(not table.find(profileOf(server, ann).waking.fresh, id), "met with its first fight")
+			end
+		end
+		local room = bossRoom(run)
+		walkIn(server, run, room)
+		equal(run.boss.kind, run.world.floor.boss.kind)
+		local took, hits = brawl(server, run, 300)
+		table.insert(times, `boss {math.floor(took)} s {hits}`)
+		gift = laidOut(server, run, ann, room.center + Vector3.new(0, 0, -12))
+		check(table.find(gift, thing.gift.id), `{thing.gift.id} is among the three`)
+		if measure then
+			print(`      {id}: {table.concat(times, ", ")}`)
+		end
+		local stair = run.world.interact:FindFirstChild("Stair")
+		server.trigger(stair.PromptPoint:FindFirstChildOfClass("ProximityPrompt"), ann)
+		server.pass(3)
+		equal(run.floorNumber, number + 1, "and the way up is open")
+		-- Leaving pays the climb, and counts its boss as the version's own.
+		server.director.finish(run, false)
+		server.pass(1)
+		check(profileOf(server, ann).mastery.b[id], "its boss learns from it")
+	end
+end)
+
+test("A saved climb comes back to the version it was on, and the journal has both", function()
+	local server, run = onVersion("stores")
+	local ann = server.players[1]
+	climbFloor(server, run)
+	local saved = profileOf(server, ann).resume
+	server.director.destroy(run)
+	local again = server.director.start({ ann }, saved.seed, {
+		studio = true,
+		mode = "climb",
+		resume = true,
+		floor = 1,
+		tower = saved.tower,
+	})
+	server.pass(1)
+	equal(again.world.floor.id, "stores", "though it is no longer fresh")
+	server.director.destroy(again)
+end)
+
+test("The Shattered Stores: a shelf spills sparks for whoever is quick", function()
+	local server, run = onVersion("stores")
+	local ann = server.players[1]
+	local a = run.climbers[ann]
+	local shelves = 0
+	for _, id in run.world.plan.order do
+		local room = run.world.rooms[id]
+		local n = 0
+		for _, prop in room.props do
+			n += if prop.kind == "sparks" then 1 else 0
+		end
+		check(n == 0 or room.plan.type == "combat" or room.plan.type == "boss", `shelves in a {room.plan.type}`)
+		shelves += n
+	end
+	check(shelves >= 6, `{shelves} shelves`)
+	local room, shelf
+	for _, id in run.world.plan.order do
+		for _, prop in run.world.rooms[id].props do
+			if not shelf and prop.kind == "sparks" and run.world.rooms[id].plan.type == "combat" then
+				room, shelf = run.world.rooms[id], prop
+			end
+		end
+	end
+	walkIn(server, run, room)
+	untouchable(run)
+	run.Foes.clearAll(run)
+	run.Foes.spawnEncounter(run, room, { kinds = { "brute" } })
+	local brute = run.foes[1]
+	brute.speed = 0
+	Bots.put(ann, room.anchor + Vector3.new(0, 3, 0))
+	run.Loot.breakProp(run, shelf, a)
+	equal(#run.loose, 3, "three of them")
+	a.sparks = 0
+	server.pass(0.5)
+	brute.position = run.loose[1].at
+	server.pass(0.1)
+	equal(#run.loose, 2, "the brute had one")
+	check(brute.auraHaste > now, "and is quicker for it")
+	brute.position = room.anchor + Vector3.new(0, 0, 0)
+	Bots.put(ann, run.loose[1].at + Vector3.new(0, 1, 0))
+	local before = a.sparks
+	server.pass(0.1)
+	check(a.sparks > before, "she has the next")
+	a.sparks = run.Party.mostSparks(a)
+	Bots.put(ann, room.anchor + Vector3.new(0, 3, 0))
+	server.pass(13)
+	equal(#run.loose, 0, "none is left to lie about")
+end)
+
+test("The Tidal Cistern: high water drowns the slow, and a ledge is dry", function()
+	local server, run = onVersion("tidal")
+	local ann = server.players[1]
+	local a = run.climbers[ann]
+	local room = combatRoom(run)
+	walkIn(server, run, room)
+	run.Foes.clearAll(run)
+	run.Foes.spawnEncounter(run, room, { kinds = { "brute" } })
+	for _, foe in run.foes do
+		foe.speed, foe.timer, foe.contact = 0, 1e9, false
+	end
+	local function waitFor(state: string)
+		for _ = 1, 400 do
+			if run.tide and run.tide.state == state then
+				return
+			end
+			a.graceUntil = now + 1
+			server.pass(0.1)
+		end
+		error(`the tide is never {state}`)
+	end
+	-- Low ground, clear of the ledges.
+	local low = nil
+	for _ = 1, 200 do
+		local at = run.Builder.randomPoint(run.world, room, run.rng, 4)
+		if not low and run.Builder.groundAt(run.world, at) <= run.world.origin.Y + 0.01 then
+			low = at
+		end
+	end
+	waitFor("high")
+	Bots.put(ann, low + Vector3.new(0, 3, 0))
+	a.graceUntil = 0
+	a.hp = a.stats.max_hp
+	equal(run.residue:kindAt(low), "water", "every low floor is water now")
+	server.pass(2)
+	equal(a.hp, a.stats.max_hp, "there is time to get out")
+	server.pass(1.6)
+	check(a.hp < a.stats.max_hp, "but not for ever")
+	waitFor("low")
+	check(run.residue:kindAt(low) ~= "water", "it goes again")
+	-- A ledge by a lantern stands over it.
+	local ledge, high = nil, 0
+	for _ = 1, 600 do
+		local at = run.Builder.randomPoint(run.world, room, run.rng, 2)
+		local up = run.Builder.groundAt(run.world, at) - run.world.origin.Y
+		if up > high then
+			ledge, high = at, up
+		end
+	end
+	check(ledge and high >= 2.6, `a ledge {high} high`)
+	waitFor("high")
+	Bots.put(ann, Vector3.new(ledge.X, run.world.origin.Y + high + 3, ledge.Z))
+	a.graceUntil = 0
+	a.hp = a.stats.max_hp
+	server.pass(5)
+	equal(a.hp, a.stats.max_hp, "dry feet up there")
+	-- Leaky Boots walk on under it all.
+	run.Director.giveRelic(run, a, "leaky_boots")
+	waitFor("low")
+	waitFor("high")
+	Bots.put(ann, low + Vector3.new(0, 3, 0))
+	a.graceUntil = 0
+	a.hp = a.stats.max_hp
+	server.pass(5)
+	equal(a.hp, a.stats.max_hp, "boots that leak do not mind")
+	run.Foes.clearAll(run)
+	server.pass(1)
+	check(run.tide == nil and run.residue.sheet == nil, "won, the water stays away")
+end)
+
+test("The Burnt Halls: fire crosses the room, with a gap in it, and burns foes too", function()
+	local server, run = onVersion("burnt")
+	local ann = server.players[1]
+	local a = run.climbers[ann]
+	local room = combatRoom(run)
+	walkIn(server, run, room)
+	run.Foes.clearAll(run)
+	run.Foes.spawnEncounter(run, room, { kinds = { "brute" } })
+	local brute = run.foes[1]
+	brute.speed, brute.timer, brute.contact = 0, 1e9, false
+	local Versions = server.run("Versions")
+	run.wildfire = { room = room, left = 1e9, rng = run.rng }
+	local ahead = Vector3.new(1, 0, 0)
+	-- One lane's worth of floor, in a gap or in the fire.
+	local function placeIn(front, open: boolean): any
+		for _ = 1, 400 do
+			local at = run.Builder.randomPoint(run.world, room, run.rng, 4)
+			local to = at - front.corner
+			local lane = front.lanes[math.floor(to:Dot(front.across) / Versions.FRONT.lane)]
+			if (lane == nil) == open and run.Builder.groundAt(run.world, at) <= run.world.origin.Y + 0.01 then
+				return at
+			end
+		end
+		error("no such place")
+	end
+	local function sweep()
+		for _ = 1, 200 do
+			if #run.fronts == 0 then
+				return
+			end
+			server.pass(0.1)
+		end
+		error("the fire never leaves")
+	end
+	local front = Versions.front(run, room, run.rng, ahead)
+	brute.position = placeIn(front, false)
+	local hp = brute.hp
+	Bots.put(ann, placeIn(front, false) + Vector3.new(0, 3, 0))
+	a.graceUntil, a.hp = 0, a.stats.max_hp
+	server.pass(1.2)
+	equal(a.hp, a.stats.max_hp, "the line glows before it runs")
+	sweep()
+	equal(a.hp, a.stats.max_hp - 1, "once")
+	check(brute.hp < hp, "the brute is burnt as well")
+	front = Versions.front(run, room, run.rng, -ahead)
+	brute.position = placeIn(front, true)
+	Bots.put(ann, placeIn(front, true) + Vector3.new(0, 3, 0))
+	a.graceUntil, a.hp = 0, a.stats.max_hp
+	sweep()
+	equal(a.hp, a.stats.max_hp, "a gap is a gap")
+	-- Water in its way puts a lane out for good.
+	front = Versions.front(run, room, run.rng, ahead)
+	local wet = placeIn(front, false)
+	local lanes = 0
+	for _ in front.lanes do
+		lanes += 1
+	end
+	run.residue:add("water", wet, 6)
+	equal(run.residue:kindAt(wet), "water")
+	local out = false
+	for _ = 1, 200 do
+		if #run.fronts == 0 then
+			break
+		end
+		server.pass(0.1)
+		local left = 0
+		for _ in front.lanes do
+			left += 1
+		end
+		out = out or left < lanes
+	end
+	check(out, "water stops it")
+	-- Left to itself it comes again and again.
+	run.wildfire = nil
+	server.pass(5)
+	check(run.fronts and #run.fronts > 0, "the halls burn on their own")
+	run.Foes.clearAll(run)
+	server.pass(0.5)
+	equal(#run.fronts, 0, "until the fight is won")
+end)
+
+test("The Blind Crypt: a light of your own, and lanterns that do not last", function()
+	local server, run = onVersion("blind")
+	local ann = server.players[1]
+	local a = run.climbers[ann]
+	local room = combatRoom(run)
+	server.pass(0.5)
+	local light = Bots.root(ann):FindFirstChild("CarriedLight")
+	check(light and light.Enabled, "she carries it")
+	local range = light.Range
+	for _, lantern in room.lanterns do
+		check(not lantern.burning, "nothing burns there")
+	end
+	walkIn(server, run, room)
+	untouchable(run)
+	run.Foes.clearAll(run)
+	run.Foes.spawnEncounter(run, room, { kinds = { "brute" } })
+	run.foes[1].speed = 0
+	run.foes[1].hp, run.foes[1].maxHp = 1e6, 1e6
+	a.kindleHeat = 1e3
+	server.pass(0.3)
+	check(light.Range > range, "a kindled light reaches further")
+	local lantern = room.lanterns[1]
+	run.Director.relight(run, room, lantern, a)
+	check(lantern.burning, "it can be lit")
+	server.pass(5)
+	check(lantern.burning, "for a while")
+	server.pass(6)
+	check(not lantern.burning, "and is out again")
+	run.Foes.clearAll(run)
+	server.pass(1)
+	server.director.toFloor(run, run.floorNumber + 1)
+	server.pass(0.5)
+	check(Bots.root(ann):FindFirstChild("CarriedLight") == nil, "left behind with the crypt")
+end)
+
+test("The Collector's jar: spells fill it, full it bursts, and he feels it", function()
+	local _server, run, boss, a = atBoss("stores")
+	local function strike(n: number): number
+		local hp = boss.hp
+		run.Foes.damage(run, boss, n, { owner = a, cause = "hit" })
+		return hp - boss.hp
+	end
+	local little = strike(10)
+	check(little < 5, `most of it goes into the jar: {little}`)
+	check(boss.fill > 0 and boss.dazed == 0)
+	boss.spec.swallows(run, boss)
+	local loose = #(run.loose or {})
+	while boss.dazed <= 0 do
+		strike(10)
+	end
+	check(#run.loose > loose, "his own sparks fly out")
+	check(strike(10) > 12, "now it tells")
+	-- One great blow does not end him while he reels.
+	local hp = boss.hp
+	strike(boss.maxHp * 0.25)
+	check(boss.hp < hp - boss.maxHp * 0.3)
+	check(boss.dazed <= 0.25, "he shakes it off")
+	_server.pass(1)
+	equal(boss.fill, 0, "a new jar")
+	equal(boss.dazed <= 0, true)
+end)
+
+test("The Old Diver's air: cut or kinked, and he can be hurt", function()
+	local server, run, boss, a = atBoss("tidal")
+	local ann = server.players[1]
+	local coupling = boss.coupling
+	check(coupling and coupling.alive and coupling.def.inert, "a line to the wall")
+	local hp = boss.hp
+	run.Foes.damage(run, boss, 10, { owner = a, cause = "hit" })
+	check(hp - boss.hp < 3, "brass")
+	-- Straight through the hose, twice.
+	boss.speed, boss.harpoon, boss.anchor = 0, 99, 99
+	local middle = boss.position:Lerp(coupling.position, 0.5)
+	local before = coupling.hp
+	Bots.put(ann, middle + Vector3.new(0, 3, 0))
+	a.dashUntil = now + 0.3
+	server.pass(0.1)
+	check(coupling.hp < before, "a dash through the hose kinks it")
+	run.Foes.damage(run, coupling, 1e4, { owner = a, cause = "hit" })
+	check(boss.dazed > 0, "no air")
+	hp = boss.hp
+	run.Foes.damage(run, boss, 10, { owner = a, cause = "hit" })
+	check(hp - boss.hp >= 15, `he feels it: {hp - boss.hp}`)
+	server.pass(6)
+	check(boss.coupling.alive and boss.coupling ~= coupling, "and couples it again, elsewhere")
+	run.Foes.damage(run, boss, 1e6, { owner = a, cause = "hit" })
+	server.pass(0.5)
+	check(not find(run, "coupling"), "it goes with him")
+end)
+
+test("The Stag of Ash breaks pillars, and only a wall stops it", function()
+	local server, run, boss, a = atBoss("burnt")
+	local ann = server.players[1]
+	local pillars = #run.world.rooms[run.activeRoom].pillars
+	local stunned, fell = false, false
+	local hp = boss.hp
+	run.Foes.damage(run, boss, 10, { owner = a, cause = "hit" })
+	check(hp - boss.hp < 6, "running, it hardly feels a spell")
+	-- Whoever stands across the room from it brings it into something.
+	for _ = 1, 900 do
+		local room = run.world.rooms[run.activeRoom]
+		if run.Foes.dist2(Bots.at(ann), boss.position) < 16 and boss.chargeTime <= 0 then
+			local best, far = nil, 0
+			for _ = 1, 12 do
+				local at = run.Builder.randomPoint(run.world, room, run.rng, 3)
+				local d = run.Foes.dist2(at, boss.position)
+				if d > far then
+					best, far = at, d
+				end
+			end
+			Bots.put(ann, best + Vector3.new(0, 3, 0))
+		end
+		server.pass(0.1)
+		stunned = stunned or boss.dazed > 0
+		fell = fell or #room.pillars < pillars
+	end
+	check(stunned, "it ran into a wall")
+	check(pillars == 0 or fell, "and through a pillar")
+	boss.dazed = 1
+	boss.dazedTo = 0
+	hp = boss.hp
+	run.Foes.damage(run, boss, 10, { owner = a, cause = "hit" })
+	check(hp - boss.hp > 15, "then it is yours")
+end)
+
+test("The Gravedigger comes up from an open grave, or with none left, stunned", function()
+	local server, run, boss, a = atBoss("blind")
+	local ann = server.players[1]
+	local function graves(): { any }
+		local out = {}
+		for _, foe in run.foes do
+			if foe.alive and foe.kind == "grave" then
+				table.insert(out, foe)
+			end
+		end
+		return out
+	end
+	local function untilUnder(under: boolean)
+		for _ = 1, 400 do
+			if (boss.under ~= nil) == under then
+				return
+			end
+			server.pass(0.1)
+		end
+		error(`never {if under then "below" else "above"}`)
+	end
+	Bots.put(ann, run.world.rooms[run.activeRoom].anchor + Vector3.new(0, 3, 0))
+	boss.hp, boss.maxHp = 1e5, 1e5
+	untilUnder(true)
+	check(#graves() >= 2, "holes to choose from")
+	check(not boss.targetable, "out of reach")
+	untilUnder(false)
+	local near = math.huge
+	for _, grave in graves() do
+		near = math.min(near, run.Foes.dist2(grave.position, boss.position))
+	end
+	check(near < 8, `up out of one: {near}`)
+	equal(boss.dazed, 0)
+	untilUnder(true)
+	for _, grave in graves() do
+		run.Foes.damage(run, grave, 1e6, { owner = a, cause = "hit" })
+	end
+	server.pass(0.2)
+	check(boss.under == nil and boss.dazed > 3, "nowhere to go")
+	run.Foes.damage(run, boss, 1e7, { owner = a, cause = "hit" })
+	server.pass(0.2)
+	run.Foes.damage(run, boss, 1e7, { owner = a, cause = "hit" })
+	equal(#graves(), 0, "his graves close with him")
+end)
+
+test("Ember Net, Bottle Rocket, Spore Pouch and a Moth Lantern", function()
+	local server, run, ann, a, room = wearing({ "ember_net" })
+	equal(run.Party.mostSparks(a), 6, "twice the room for sparks")
+	-- A rocket flies to what it is aimed at.
+	local bombs = a.bombs
+	run.Director.giveRelic(run, a, "bottle_rocket")
+	equal(a.bombs, bombs + 3, "three to begin with")
+	run.Foes.clearAll(run)
+	run.Foes.spawnEncounter(run, room, { kinds = { "brute", "brute" } })
+	local foe = run.foes[1]
+	for _, f in run.foes do
+		f.speed, f.timer = 0, 1e9
+	end
+	foe.position = room.anchor
+	run.foes[2].position = beside(run, room, room.anchor, 40)
+	local from = beside(run, room, room.anchor, 24)
+	Bots.put(ann, from + Vector3.new(0, 3, 0))
+	local hp = foe.hp
+	server.fire(ann, "Act", "bomb", foe.position - from)
+	equal(#run.bombs, 1)
+	server.pass(0.9)
+	check(foe.hp < hp, "it burst on the brute")
+	equal(#run.bombs, 0)
+	-- Nonsense for an aim is not a crash.
+	for _, aim in { 5, "north", Vector3.new(0 / 0, 0, 0), Vector3.new(math.huge, 0, 0), Vector3.zero } do
+		a.bombs, a.bombWait = 1, 0
+		server.fire(ann, "Act", "bomb", aim)
+		server.pass(2)
+	end
+	for _, f in run.foes do
+		check(f.position == f.position, "everyone is still somewhere")
+	end
+	-- Spore Pouch: what falls leaves a cloud.
+	run.Director.giveRelic(run, a, "spore_pouch")
+	local clouds = #run.residue.clouds
+	local at = foe.position
+	run.Foes.damage(run, foe, 1e6, { owner = a, cause = "hit" })
+	server.pass(0.2)
+	check(#run.residue.clouds > clouds, "spores")
+	local near = false
+	for _, cloud in run.residue.clouds do
+		near = near or run.Foes.dist2(cloud.at, at) < 4
+	end
+	check(near, "where it fell")
+	-- Moth Lantern: for six seconds they want the light.
+	server, run, ann, a, room = wearing({ "moth_lantern" })
+	run.Foes.clearAll(run)
+	run.Foes.spawnEncounter(run, room, { kinds = { "charger", "charger" } })
+	run.foughtSince = now
+	local mover = run.foes[1]
+	local lure = run.Tricks.lure(run, mover)
+	check(lure, "a lantern to go for")
+	local least = math.huge
+	for _, lantern in room.lanterns do
+		least = math.min(least, run.Foes.dist2(lantern.position, lure))
+	end
+	check(least < 1, "one of the room's own")
+	server.pass(6.2)
+	check(run.Tricks.lure(run, mover) == nil, "and then they remember you")
 end)
 
 test("Shards that throw shards come to an end", function()

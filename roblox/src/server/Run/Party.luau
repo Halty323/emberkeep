@@ -430,6 +430,11 @@ function Party.newRoom(climber: Climber)
 end
 
 -- How far the glow a climber carries reaches: brighter as kindle rises.
+-- Caught sparks a climber can hold (more with an Ember Net).
+function Party.mostSparks(climber: Climber): number
+	return Config.MAX_SPARKS + math.floor((climber.stats :: any).ember_net or 0)
+end
+
 function Party.lightRadius(climber: Climber): number
 	return (3.2 + 0.6 * Party.kindleLevel(climber)) * Config.STUDS_PER_METRE
 end

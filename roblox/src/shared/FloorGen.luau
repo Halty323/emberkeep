@@ -558,7 +558,7 @@ function FloorGen.generate(seed: number, number: number, bent: Bent?): FloorPlan
 	if bent and bent.floor then
 		result.floorId = bent.floor
 	end
-	local twist = if bent and bent.twist then bent.twist else Floors.climb(seed).twists[number]
+	local twist = Floors.twistOn(result.floorId, if bent and bent.twist then bent.twist else Floors.climb(seed).twists[number])
 	result.twist = if twist and twist ~= "" then twist else nil
 	return result
 end

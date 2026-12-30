@@ -342,7 +342,14 @@ function Gifts.lure(run, foe): Vector3?
 	if golem then
 		return golem
 	end
-	if foe.boss or not run.flocks then
+	if foe.boss then
+		return nil
+	end
+	local lamp = run.Tricks.lure(run, foe)
+	if lamp then
+		return lamp
+	end
+	if not run.flocks then
 		return nil
 	end
 	for _, flock in run.flocks do
