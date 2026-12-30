@@ -59,7 +59,20 @@ end
 
 local passed, failed = 0, 0
 
+-- "3/4" runs the third of four shares, so shares can run side by side; any
+-- other word runs the tests with it in their name.
+local asked = require("@lune/process").args[1]
+local share, shares = string.match(asked or "", "^(%d+)/(%d+)$")
+local turn = 0
 local function test(name: string, body: () -> ())
+	turn += 1
+	if share then
+		if turn % tonumber(shares) ~= tonumber(share) % tonumber(shares) then
+			return
+		end
+	elseif asked and not string.find(name, asked, 1, true) then
+		return
+	end
 	local ok, problem = pcall(body)
 	if ok then
 		passed += 1
@@ -324,10 +337,11 @@ end)
 -- Forge ------------------------------------------------------------------------
 
 local Forge = load("Forge")
+local Proving = load("Proving")
 
-test("Forge starters: four books, no shared element or pattern, one flies", function()
+test("Forge version 2 starters: four books, no shared element or pattern, one flies", function()
 	for seed = 1, 300 do
-		local books = Forge.starters(seed)
+		local books = Forge.starters(seed, 2)
 		equal(#books, 4, "four starters")
 		local elements, patterns, flying, rays = {}, {}, 0, 0
 		for _, book in books do
@@ -395,9 +409,125 @@ test("Forge version 2: every archetype, element and trait turns up, and suits", 
 	check(old and table.find({ "ember", "frost", "storm", "venom" }, old.element), "version 1 ids still rebuild with version 1 elements")
 end)
 
+test("Living books: four of a set are unlike each other, and each proves itself", function()
+	local Woven = load("Woven")
+	local masteries = {}
+	local boss, pack = {}, {}
+	for seed = 1, 40 do
+		local books = Forge.starters(seed)
+		equal(#books, 4, "book count")
+		local inks, hands, names = {}, {}, {}
+		for _, book in books do
+			check(book.lines and book.roots, "a living book has its six lines")
+			for _, line in Woven.ORDER do
+				check(book.lines[line] ~= nil, `seed {seed}: no {line}`)
+			end
+			check(not inks[book.element], `seed {seed}: element {book.element} repeats`)
+			inks[book.element] = true
+			local hand = Woven.idOf("hand", book.lines.hand)
+			check(not hands[hand], `seed {seed}: two books are cast by {hand}`)
+			hands[hand] = true
+			check(not names[book.name], `seed {seed}: two books called {book.name}`)
+			names[book.name] = true
+			masteries[book.pattern] = true
+			check(book.damage >= 1 and book.damage <= Forge.MOST_DAMAGE, `seed {seed}: {book.name} hits for {book.damage}`)
+			check(book.cooldown > 0, "it can be cast")
+			local again = Forge.lookup(book.id)
+			equal(again.id, book.id, "an id rebuilds its book")
+			equal(again.name, book.name, "with its name")
+			equal(again.damage, book.damage, "its damage")
+			equal(again.cooldown, book.cooldown, "its cooldown")
+			equal(again.description, book.description, "and its words")
+			if #boss < 60 then
+				table.insert(boss, Proving.measure(book, "boss", nil, 5).damage)
+				table.insert(pack, Proving.measure(book, "pack", nil, 5).damage)
+			end
+		end
+		for i, book in Forge.starters(seed) do
+			equal(book.id, books[i].id, "one seed, one set of books")
+		end
+	end
+	for i, alone in boss do
+		check(alone > 5 or pack[i] > 5, `book {i} hits nothing: {alone}, {pack[i]}`)
+	end
+	local count = 0
+	for _ in masteries do
+		count += 1
+	end
+	check(count >= 9, `most masteries can be practised: {count}`)
+end)
+
+test("Living books: junk ids are refused", function()
+	local id = Forge.starters(7)[1].id
+	for _, junk in
+		{
+			"forged:3",
+			"forged:3:0:0:0",
+			id .. ".5",
+			string.gsub(id, "^forged:3", "forged:4"),
+			string.gsub(id, "%.%d+$", ""),
+			string.gsub(id, "%.%d+$", ".99999999999999"),
+		}
+	do
+		equal(Forge.lookup(junk), nil, `{junk} is no book`)
+	end
+end)
+
+test("Torn pages: written, read, laid", function()
+	local Pages = load("Pages")
+	local Woven = load("Woven")
+	equal(Pages.write(Pages.read("path:123456")), "path:123456", "a page reads back")
+	equal(Pages.write(Pages.read("ink:7*")), "ink:7*", "and a dark one")
+	for _, junk in { "", "path", "look:5", "path:-4", "path:1.5", "path:99999999999", "nose:5", 5, {}, "path:5**" } do
+		equal(Pages.read(junk), nil, "junk is no page")
+	end
+	equal(Pages.read(nil), nil, "nothing is no page")
+	equal(Pages.find("k", Forge.make(1, 1, 0)), nil, "a book from before lines takes no page")
+	local turned = {}
+	for seed = 1, 60 do
+		local book = Forge.starters(seed)[seed % 4 + 1]
+		local page, after = Pages.find(`t:{seed}`, book)
+		check(page and after, `seed {seed}: a page is found`)
+		turned[page.line] = true
+		equal(Pages.write(Pages.find(`t:{seed}`, book)), Pages.write(page), "the same key finds the same page")
+		check(#Pages.say(page) > 0, "it says what it does")
+		check(Woven.idOf(page.line, after.lines[page.line]) ~= Woven.idOf(page.line, book.lines[page.line]), "it changes its line")
+		for _, line in Woven.ORDER do
+			equal(after.roots[line], if line == page.line then page.root else book.roots[line], `{line} is as it should be`)
+		end
+		equal(after.boost, (book.boost or 0) + Forge.PAGE_BOOST, "a page makes a book a little stronger")
+		equal(Forge.lookup(after.id).name, after.name, "the new book rebuilds")
+		local dark = Forge.lay(book, page.line, page.root, true)
+		equal(dark.boost, (book.boost or 0) + Forge.DARK_PAGE_BOOST, "a dark page more so")
+	end
+	for _, line in Woven.PAGES do
+		check(turned[line], `a page of {line} turns up`)
+	end
+end)
+
+test("The shelf: one of the four is written with the kept line", function()
+	local Pages = load("Pages")
+	for seed = 1, 30 do
+		local kept = Pages.find(`shelf:{seed}`, Forge.starters(seed + 500)[1])
+		local books = Forge.shelved(seed, kept.line, kept.root)
+		equal(#books, 4, "still four")
+		local with = 0
+		for _, book in books do
+			if book.roots[kept.line] == kept.root then
+				with += 1
+			end
+		end
+		equal(with, 1, `seed {seed}: one holds the kept line`)
+	end
+end)
+
 test("Forge numbers print cleanly (no 11.600000000000001)", function()
 	for seed = 1, 300 do
-		for _, book in Forge.starters(seed) do
+		local set = Forge.starters(seed, 2)
+		if seed <= 40 then
+			table.move(Forge.starters(seed), 1, 4, 5, set)
+		end
+		for _, book in set do
 			check(#tostring(book.damage) <= 6, `seed {seed}: damage prints as {tostring(book.damage)}`)
 			check(#tostring(book.cooldown) <= 5, `seed {seed}: cooldown prints as {tostring(book.cooldown)}`)
 		end
@@ -704,6 +834,22 @@ test("Death's offers: three, priced by power, each with a curse and a trial", fu
 		end
 	end
 	check(books > 260 and books < 400, `about 55% offer a book: {books}`)
+	local Pages = load("Pages")
+	local mine, pages = Forge.starters(11)[2], 0
+	for user = 1, 120 do
+		local offers = Death.offers(5, 3, "2,1", user, {}, 20, mine)
+		for _, offer in offers do
+			if offer.kind == "page" then
+				pages += 1
+				local page = Pages.read(offer.id)
+				check(page and page.dark, "Death's pages are dark")
+				check(Forge.lay(mine, page.line, page.root, true) ~= nil, "and fit the climber's book")
+				equal(offer.curse.id, "hollow_heart", "they cost a heart")
+				check(offer.curse.amount < 0, "a curse takes away")
+			end
+		end
+	end
+	check(pages > 15 and pages < 60, `a dark page now and then: {pages}`)
 	for _, id in Death.CURSE_ORDER do
 		check(curses[id], `curse {id} turns up`)
 	end

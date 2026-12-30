@@ -4,7 +4,9 @@
 
 local Players = game:GetService("Players")
 
-local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Calendar = require(Shared.Calendar)
 local Config = require(Shared.Config)
 local Cosmetics = require(Shared.Cosmetics)
@@ -177,7 +179,7 @@ local function buildWeek(body: ScrollingFrame)
 		Panel.para(intro, `The Raid Portal opens at level {Raids.LEVEL}. You are level {levelNow()}.`, C.gold)
 	end
 	local names = {}
-	for _, book in Raids.books(week.seed) do
+	for _, book in Raids.booksFrom(ReplicatedStorage:GetAttribute("RaidBooks"), week.seed) do
 		table.insert(names, `<font color="#{book.color:ToHex()}">{book.name}</font> ({book.element})`)
 	end
 	Panel.para(

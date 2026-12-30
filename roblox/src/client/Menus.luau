@@ -16,6 +16,7 @@ local Net = require(Shared.Net)
 local Raids = require(Shared.Raids)
 local Relics = require(Shared.Relics)
 
+local BookPreview = require(script.Parent.BookPreview)
 local Icons = require(script.Parent.Icons)
 local Lamplight = require(script.Parent.Lamplight)
 local Motion = require(script.Parent.Motion)
@@ -132,8 +133,16 @@ local function centred(parent: Instance, text: string, size: number, color: Colo
 	})
 end
 
--- A relic, a spellbook or an item to take.
-local function card(place: Instance, option, order: number, onPick: () -> ())
+-- Which of the proving ground's two scenes shows a book at its best, and
+-- the words for it.
+local SUITS = {
+	crowd = { "Best in a crowd", "pack" },
+	single = { "Best on one foe", "boss" },
+	both = { "Good at both", "pack" },
+}
+
+-- A relic, a spellbook or an item to take, `wide` across.
+local function card(place: Instance, option, order: number, wide: number, onPick: () -> ())
 	local color = option.color or Ui.colors.panelEdge
 	local isBook = option.kind ~= nil and option.element ~= nil
 	local b, face = Ui.tile(place, {
@@ -144,8 +153,12 @@ local function card(place: Instance, option, order: number, onPick: () -> ())
 	}, color:Lerp(Ui.colors.panelEdge, 0.35), 6)
 	Ui.pins(face)
 	local label = if isBook then `{option.element} spellbook` elseif option.rarity then `{option.rarity} relic` else ""
-	centred(face, string.upper(label), 13, color, 15, 18)
-	Icons.medallion(face, UDim2.new(0.5, 0, 0, 82), color, isBook)
+	centred(face, string.upper(option.note or label), 13, if option.note then Ui.colors.gold else color, 15, 18)
+	-- A living book is cast in front of you; anything else is its emblem.
+	local suits = SUITS[option.suits or ""]
+	if not (isBook and BookPreview.open(face, option.id, UDim2.new(0.5, 0, 0, 37), wide - 32, 88, if suits then suits[2] else nil)) then
+		Icons.medallion(face, UDim2.new(0.5, 0, 0, 82), color, isBook)
+	end
 	centred(face, option.name, 21, Ui.colors.text, 128, 32).Font = Ui.headFont
 	Ui.rule(face, { Position = UDim2.fromOffset(22, 165), Size = UDim2.new(1, -44, 0, 1) })
 	local body = centred(face, option.description, 16, Ui.colors.muted:Lerp(Ui.colors.text, 0.45), 172, 88, true)
@@ -154,6 +167,8 @@ local function card(place: Instance, option, order: number, onPick: () -> ())
 	if option.held then
 		foot = `{option.held} {if string.find(option.held, ", ", 1, true) then "carry" else "carries"} it`
 		footColor = if option.full then Ui.colors.danger else Ui.colors.ward
+	elseif suits then
+		foot = string.upper(suits[1])
 	elseif option.damage then
 		local kind = if option.kind ~= "projectile" then option.kind else option.pattern
 		foot = `{string.upper(kind)} · {Format.number(option.damage, 1)} every {Format.number(option.cooldown, 2)}s`
@@ -193,7 +208,7 @@ local DEATH = Color3.fromHex("cdb6ef")
 
 -- One of Death's offers: what you take, and the two ways to pay for it.
 local BARGAIN_TALL = 366
-local function bargainCard(place: Instance, option, order: number, onPay: (string) -> ())
+local function bargainCard(place: Instance, option, order: number, wide: number, onPay: (string) -> ())
 	local color = option.color or DEATH
 	local f = Ui.frame(place, { BackgroundColor3 = Color3.fromHex("332c39"), BackgroundTransparency = 0.05, Size = UDim2.fromScale(1, 1) })
 	Ui.slab(f, color:Lerp(Ui.colors.panelEdge, 0.3))
@@ -201,13 +216,25 @@ local function bargainCard(place: Instance, option, order: number, onPay: (strin
 	centred(f, string.upper(option.tag or option.rarity or ""), 13, color, 15, 18)
 	centred(f, option.name, 21, Ui.colors.text, 36, 32).Font = Ui.headFont
 	Ui.rule(f, { Position = UDim2.fromOffset(22, 73), Size = UDim2.new(1, -44, 0, 1), BackgroundColor3 = color })
-	centred(f, option.description, 16, Ui.colors.muted:Lerp(Ui.colors.text, 0.45), 80, 80, true)
+	-- A book, or what a dark page would make of yours, is cast above its words.
+	local shown = BookPreview.open(f, option.book, UDim2.new(0.5, 0, 0, 78), wide - 34, 62) ~= nil
+	centred(
+		f,
+		option.description,
+		if shown then 14 else 16,
+		Ui.colors.muted:Lerp(Ui.colors.text, 0.45),
+		if shown then 142 else 80,
+		if shown then 58 else 80,
+		true
+	).TextTruncate =
+		Enum.TextTruncate.AtEnd
+	local top, step = if shown then 200 else 164, if shown then 76 else 96
 	for i, price in { { "curse", option.curse, "Pay with the curse" }, { "trial", option.trial, "Face the trial" } } do
-		local y = 164 + (i - 1) * 96
-		centred(f, price[2], 14, DEATH, y, 44, true)
+		local y = top + (i - 1) * step
+		centred(f, price[2], if shown then 13 else 14, DEATH, y, if shown then 36 else 44, true)
 		local pay = Ui.button(f, price[3], Color3.fromHex("4a3552"), {
-			Position = UDim2.fromOffset(17, y + 47),
-			Size = UDim2.new(1, -34, 0, 40),
+			Position = UDim2.fromOffset(17, y + (if shown then 35 else 47)),
+			Size = UDim2.new(1, -34, 0, if shown then 36 else 40),
 			TextSize = 17,
 		})
 		pay.Activated:Connect(function()
@@ -219,9 +246,81 @@ local function bargainCard(place: Instance, option, order: number, onPay: (strin
 	return f
 end
 
+-- A torn page: your book as it is, and as it would be, both casting. Lay
+-- it, burn it, hand it to a friend, or leave it on its stone.
+local PAGE = Color3.fromHex("f0dcb0")
+local PAGE_TALL = 304
+
+local function pageSide(place: Instance, head: string, book, wide: number, order: number, color: Color3, foot: string)
+	local f = Ui.frame(place, { BackgroundTransparency = 0.05, Size = UDim2.fromScale(1, 1) })
+	Ui.slab(f, color:Lerp(Ui.colors.panelEdge, 0.35))
+	centred(f, string.upper(head), 13, color, 13, 18)
+	BookPreview.open(f, book.id, UDim2.new(0.5, 0, 0, 36), wide - 34, 158)
+	centred(f, book.name, 21, Ui.colors.text, 202, 32).Font = Ui.headFont
+	centred(f, book.say, 17, Ui.colors.text, 236, 26)
+	centred(f, foot, 14, Ui.colors.muted, 264, 22)
+	Motion.rise(f, UDim2.new(), 70, 0.05 * order)
+end
+
+local function pageOffer(message)
+	local panel = overlay(message.title, `{message.lineName}: {message.says}`, WIDE, 546, false, PAGE)
+	local function answer(what: string, to: number?)
+		chooseEvent:FireServer({ kind = "page", key = message.key, what = what, to = to })
+		close()
+	end
+	local wide = 520
+	local place = dealt(panel, wide, PAGE_TALL)
+	pageSide(place(1), "Your book", message.before, wide, 1, Ui.colors.muted, `Its {string.lower(message.lineName)} today`)
+	if message.after then
+		local foot = `Hits {message.boost}% harder`
+		if message.fault then
+			foot ..= ` · but {message.fault}`
+		end
+		pageSide(place(2), "With this page", message.after, wide, 2, PAGE, foot)
+	end
+	local function row(order: number, height: number): Frame
+		local r = Ui.frame(panel, { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, height), LayoutOrder = order })
+		Ui.list(r, Enum.FillDirection.Horizontal, 14, Enum.HorizontalAlignment.Center)
+		return r
+	end
+	local buttons = row(4, 46)
+	local function press(parent: Instance, text: string, color: Color3?, width: number, height: number, order: number, fn: () -> ())
+		local b = Ui.button(parent, text, color, { Size = UDim2.fromOffset(width, height), TextSize = 18, LayoutOrder = order })
+		b.Activated:Connect(function()
+			Sounds.play("click")
+			fn()
+		end)
+		return b
+	end
+	if message.after then
+		press(buttons, "Lay it in your book", nil, 270, 46, 1, function()
+			answer("lay")
+		end)
+	end
+	press(buttons, `Burn it for {message.coins} coins`, Ui.colors.button, 250, 46, 2, function()
+		answer("burn")
+	end)
+	press(buttons, "Decide later", Ui.colors.button, 190, 46, 3, close)
+	if #message.friends > 0 then
+		local gifts = row(5, 42)
+		for i, friend in message.friends do
+			local b = press(gifts, `Give it to {friend.name}`, Color3.fromHex("3a4a3a"), 270, 42, i, function()
+				answer("give", friend.userId)
+			end)
+			local words = b:FindFirstChild("Words")
+			if words then
+				words.TextTruncate = Enum.TextTruncate.AtEnd
+			end
+		end
+	end
+end
+
 function Menus.offer(message)
 	if message.kind == "close" then
 		close()
+		return
+	elseif message.kind == "page" then
+		pageOffer(message)
 		return
 	end
 	local count = #message.options
@@ -239,7 +338,7 @@ function Menus.offer(message)
 		)
 		local place = dealt(panel, widthOf(330), BARGAIN_TALL)
 		for i, option in message.options do
-			bargainCard(place(i), option, i, function(price)
+			bargainCard(place(i), option, i, widthOf(330), function(price)
 				chooseEvent:FireServer({ kind = "bargain", key = message.key, index = i, price = price })
 				close()
 			end)
@@ -260,7 +359,7 @@ function Menus.offer(message)
 	local panel = overlay(message.title or "Choose", line, WIDE, 530)
 	local place = dealt(panel, widthOf(320), TALL)
 	for i, option in message.options do
-		card(place(i), option, i, function()
+		card(place(i), option, i, widthOf(320), function()
 			chooseEvent:FireServer({ kind = message.kind, key = message.key, index = i })
 			close()
 		end)
@@ -390,6 +489,69 @@ local function partyCard(parent: Instance, member, order: number)
 	end)
 end
 
+-- One line of this climb's book stays on the shelf in the Hearth, and one of
+-- the next climb's four books is written with it.
+local function shelfCard(parent: Instance, shelf, order: number)
+	local slab = Ui.frame(parent, {
+		Size = UDim2.new(1, -24, 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		BackgroundColor3 = Ui.colors.shadow,
+		BackgroundTransparency = 0.25,
+		LayoutOrder = order,
+	})
+	Ui.inset(slab, PAGE)
+	Ui.padding(slab, 10)
+	Ui.list(slab, Enum.FillDirection.Vertical, 6)
+	Ui.text(slab, "YOUR SHELF", 13, Ui.colors.muted, { LayoutOrder = 1 })
+	Ui.text(slab, "Keep one line for your next climb", 20, PAGE, { LayoutOrder = 2 })
+	local held = false
+	for _, line in shelf.lines do
+		held = held or line.page == shelf.kept
+	end
+	local note = wrapped(
+		slab,
+		if shelf.keptSays and not held
+			then `Kept from before: {shelf.keptSays}. Pick a line to keep it instead.`
+			else "One of your next four books will be written with it.",
+		15,
+		Ui.colors.text,
+		3
+	)
+	local grid = Ui.frame(slab, { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 122), LayoutOrder = 4 })
+	local layout = Instance.new("UIGridLayout")
+	layout.CellSize = UDim2.new(1 / 3, -7, 0, 56)
+	layout.CellPadding = UDim2.fromOffset(10, 10)
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
+	layout.Parent = grid
+	local tiles = {}
+	for i, line in shelf.lines do
+		local b, face = Ui.tile(grid, { Name = `Keep{line.name}`, LayoutOrder = i }, nil, 4)
+		tiles[i] = b
+		Ui.text(face, string.upper(line.name), 12, Ui.colors.muted, { Position = UDim2.fromOffset(12, 6), Size = UDim2.new(1, -24, 0, 18) })
+		local says = Ui.text(face, line.says, 15, Ui.colors.text, {
+			Position = UDim2.fromOffset(12, 26),
+			Size = UDim2.new(1, -24, 0, 22),
+			TextTruncate = Enum.TextTruncate.AtEnd,
+		})
+		says.Font = Ui.bodyFont
+		if line.page == shelf.kept then
+			Ui.choose(b, PAGE)
+		end
+		b.Activated:Connect(function()
+			Sounds.play("click")
+			for j, other in tiles do
+				if j == i then
+					Ui.choose(other, PAGE)
+				else
+					Ui.unchoose(other)
+				end
+			end
+			note.Text = "Kept. One of your next four books will be written with it."
+			chooseEvent:FireServer({ kind = "shelf", key = line.line })
+		end)
+	end
+end
+
 function Menus.results(message)
 	local quick = message.mode == "quick"
 	local raid = Raids.ofMode(message.mode)
@@ -485,11 +647,15 @@ function Menus.results(message)
 		wrapped(recap, relicNames(build.relics, 8), 15, Ui.colors.text, 13)
 	end
 
+	if message.shelf then
+		shelfCard(body, message.shelf, 2)
+	end
+
 	-- The party, with a way to keep in touch.
 	local party = message.party or {}
 	if #party > 1 then
 		local row = Ui.frame(body, { BackgroundTransparency = 1, Size = UDim2.new(1, -8, 0, 0), AutomaticSize = Enum.AutomaticSize.Y })
-		row.LayoutOrder = 2
+		row.LayoutOrder = 3
 		local layout = Ui.list(row, Enum.FillDirection.Horizontal, 10, Enum.HorizontalAlignment.Center)
 		layout.Wraps = true
 		for i, member in party do
@@ -506,7 +672,7 @@ function Menus.results(message)
 			AutomaticSize = Enum.AutomaticSize.Y,
 			BackgroundColor3 = Ui.colors.shadow,
 			BackgroundTransparency = 0.25,
-			LayoutOrder = 3,
+			LayoutOrder = 4,
 		})
 		Ui.inset(goalCard, color)
 		Ui.padding(goalCard, 10)

@@ -13,9 +13,12 @@ local Config = require(Shared.Config)
 local Death = require(Shared.Death)
 local Forge = require(Shared.Forge)
 local Net = require(Shared.Net)
+local Pages = require(Shared.Pages)
 local Relics = require(Shared.Relics)
 local Rng = require(Shared.Rng)
+local Woven = require(Shared.Woven)
 
+local PageStand = require(script.Parent.PageStand)
 local Party = require(script.Parent.Party)
 local WorldBuilder = require(script.Parent.WorldBuilder)
 
@@ -38,7 +41,7 @@ local function setDoors(run, room, closed: boolean)
 	end
 end
 
-local function offerCard(offer)
+local function offerCard(offer, climber)
 	local curse = `{Death.curseName(offer.curse)}: {Death.curseText(offer.curse)}`
 	local trial = `{Death.trialName(offer.trial)}: {Death.trialText(offer.trial)}`
 	if offer.kind == "book" then
@@ -49,6 +52,22 @@ local function offerCard(offer)
 			color = book.color,
 			tag = "Dark-forged spellbook",
 			rarity = "dark",
+			book = book.id,
+			curse = curse,
+			trial = trial,
+		}
+	end
+	if offer.kind == "page" then
+		local page = Pages.read(offer.id)
+		local made = Forge.lay(climber.book, page.line, page.root, true)
+		local becomes = if made then `Your book becomes {made.name}, and hits {Forge.DARK_PAGE_BOOST}% harder.` else ""
+		return {
+			name = `Dark page: {string.lower(Woven.LINE_NAMES[page.line])}`,
+			description = `{Pages.say(page)}. {becomes}`,
+			color = Death.COLOR,
+			tag = "Torn from another's book",
+			rarity = "dark",
+			book = if made then made.id else nil,
 			curse = curse,
 			trial = trial,
 		}
@@ -141,12 +160,13 @@ function Altar.build(run, room)
 			tell(climber, "Death has dealt with you", "", "small")
 			return
 		end
-		local offers = Death.offers(run.seed, run.floorNumber, room.id, player.UserId, climber.relics, player:GetAttribute("Level") or 1)
+		local offers =
+			Death.offers(run.seed, run.floorNumber, room.id, player.UserId, climber.relics, player:GetAttribute("Level") or 1, climber.book)
 		climber.offers = climber.offers or {}
 		climber.offers[key] = { bargain = offers, prompt = prompt, room = room }
 		local cards = {}
 		for _, offer in offers do
-			table.insert(cards, offerCard(offer))
+			table.insert(cards, offerCard(offer, climber))
 		end
 		offerEvent:FireClient(player, { kind = "bargain", key = key, options = cards, title = "Death's bargain" })
 	end)
@@ -188,6 +208,10 @@ function Altar.seal(run, climber, key: string, index: number, price: string)
 			return tell(climber, "Death is busy", `Wait until {other.player.DisplayName}'s trial is done.`, "small")
 		end
 	end
+	local page = if offer.kind == "page" then Pages.read(offer.id) else nil
+	if page and not PageStand.lay(run, climber, page) then
+		return -- nothing taken, nothing owed
+	end
 	climber.takenHere[key] = true
 	climber.offers[key] = nil
 	local taken
@@ -195,6 +219,8 @@ function Altar.seal(run, climber, key: string, index: number, price: string)
 		local book = Forge.lookup(offer.id)
 		Party.setBook(climber, book)
 		taken = book.name
+	elseif page then
+		taken = `Dark page: {string.lower(Woven.LINE_NAMES[page.line])}`
 	else
 		run.Director.giveRelic(run, climber, offer.id)
 		taken = Relics.byId[offer.id].name

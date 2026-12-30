@@ -126,7 +126,7 @@ function RelicPowers.afterHit(run, climber, foe, damage: number, crit: boolean)
 	end
 	-- Maelstrom Pearl: every eighth hit, a whirlpool.
 	if (stats.maelstrom or 0) > 0 then
-		climber.maelstromHits = (climber.maelstromHits or 0) + 1
+		climber.maelstromHits = (climber.maelstromHits or 0) + (climber.hitWeight or 1)
 		if climber.maelstromHits >= 8 then
 			climber.maelstromHits = 0
 			local at = foe.position

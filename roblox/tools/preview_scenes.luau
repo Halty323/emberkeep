@@ -153,34 +153,63 @@ function Scenes.draft(rig, w, h)
 	return client
 end
 
+-- Living books cast on their cards: lets them, for a while.
+local function cast(rig, client, seconds: number)
+	for _ = 1, math.floor(seconds * 30) do
+		rig.signalOf(client.root, "rendered").fire(1 / 30)
+	end
+end
+
+local function bookCard(book, note: string?)
+	return {
+		id = book.id,
+		name = book.name,
+		element = book.element,
+		color = book.color,
+		pattern = book.pattern,
+		kind = book.kind,
+		description = book.description,
+		damage = book.damage,
+		cooldown = book.cooldown,
+		suits = book.suits,
+		note = note,
+	}
+end
+
 function Scenes.books(rig, w, h)
 	local client = run(rig, w, h, { BookName = "" })
 	local options = {}
-	local books = {
-		{
-			"Scorching Moth",
-			"ember",
-			"ff8a5c",
-			"homing",
-			"Casts wisps that come back to you and set foes burning. They arc to the next foe and gather speed.",
-		},
-		{ "Crackling Skybolt", "storm", "c9b6ff", "chain", "Lightning that leaps between foes standing close." },
-		{ "Dawn Thunderbolt", "dawn", "ffe08a", "ray", "A steady ray of morning. It bends off glass." },
-		{ "Rain Pinwheel", "tide", "8fd0e8", "spiral", "Drops that spin outward and soak what they touch." },
-	}
-	for _, b in books do
-		table.insert(options, {
-			name = b[1],
-			element = b[2],
-			color = roblox.Color3.fromHex(b[3]),
-			pattern = b[4],
-			kind = "projectile",
-			description = b[5],
-			damage = 12.5,
-			cooldown = 0.42,
-		})
+	for i, book in client.shared("Forge").starters(21) do
+		options[i] = bookCard(book, if i == 2 then "From your shelf · path" else nil)
 	end
-	client.receive("Offer", { kind = "book", key = "1", title = "Choose a spellbook", options = options })
+	client.receive("Offer", { kind = "book", key = "1", title = "Choose your spellbook", options = options })
+	cast(rig, client, 2.2)
+	return client
+end
+
+function Scenes.page(rig, w, h)
+	local client = run(rig, w, h)
+	local Pages, Woven = client.shared("Pages"), client.shared("Woven")
+	local book = client.shared("Forge").starters(24)[2]
+	local page, after = Pages.find("preview:4", book)
+	local function side(b)
+		return { id = b.id, name = b.name, color = b.color, say = Woven.say(page.line, b.lines[page.line]) }
+	end
+	client.receive("Offer", {
+		kind = "page",
+		key = "page:1",
+		title = "A torn page",
+		line = page.line,
+		lineName = Woven.LINE_NAMES[page.line],
+		says = Pages.say(page),
+		before = side(book),
+		after = side(after),
+		boost = 4,
+		coins = 10,
+		friends = { { userId = 5, name = "WispyMarrow" }, { userId = 6, name = "Bo" } },
+		options = {},
+	})
+	cast(rig, client, 2.6)
 	return client
 end
 
@@ -197,13 +226,23 @@ function Scenes.bargain(rig, w, h)
 			color = roblox.Color3.fromHex(({ "b98ae0", "da9b80", "cdb6ef" })[i]),
 		})
 	end
+	local dark = client.shared("Forge").write(5, 3, 1)
+	options[2].name, options[2].description, options[2].book = dark.name, dark.description, dark.id
 	client.receive("Offer", { kind = "bargain", key = "1", title = "Death's bargain", options = options })
+	cast(rig, client, 2)
 	return client
 end
 
 function Scenes.results(rig, w, h)
 	local client = run(rig, w, h)
+	local Pages, Woven = client.shared("Pages"), client.shared("Woven")
+	local book, lines = client.shared("Forge").starters(24)[2], {}
+	for i, line in Woven.PAGES do
+		local page = Pages.of(book, line)
+		lines[i] = { line = line, name = Woven.LINE_NAMES[line], says = Pages.say(page), page = Pages.write(page) }
+	end
 	client.receive("Results", {
+		shelf = { lines = lines, kept = lines[3].page, keptSays = lines[3].says },
 		won = false,
 		mode = "climb",
 		floor = "The Ashen Kiln",
@@ -234,6 +273,17 @@ function Scenes.results(rig, w, h)
 		goal = { kind = "quest", title = "Two foes from a finished quest", line = "Defeat 2 more foes to finish today's quest." },
 		autoReturn = 60,
 	})
+	return client
+end
+
+-- The results, scrolled down to the shelf.
+function Scenes.shelf(rig, w, h)
+	local client = Scenes.results(rig, w, h)
+	for _, item in client.gui:GetDescendants() do
+		if item.ClassName == "ScrollingFrame" and item:IsDescendantOf(client.gui.EmberkeepMenus) then
+			item.CanvasPosition = roblox.Vector2.new(0, 300)
+		end
+	end
 	return client
 end
 

@@ -52,6 +52,7 @@ local function basePart(name: string, size: Vector3, color: Color3, material: En
 	p.Parent = folder
 	return p
 end
+SpellFx.part = basePart
 
 local function runGeometry(): Instance?
 	local run = Workspace:FindFirstChild("Run")
@@ -70,6 +71,33 @@ local function foeBodies(): { BasePart }
 		end
 	end
 	return list
+end
+SpellFx.foeBodies = foeBodies
+
+-- A light on a spell, while there are few enough. Give it back with unlight.
+function SpellFx.light(p: Instance, color: Color3, range: number): PointLight?
+	if lights >= MAX_LIGHTS then
+		return nil
+	end
+	lights += 1
+	local light = Instance.new("PointLight")
+	light.Color = color
+	light.Range = range
+	light.Brightness = 1.2
+	light.Parent = p
+	return light
+end
+
+function SpellFx.unlight(light: PointLight?)
+	if light then
+		lights -= 1
+	end
+end
+
+-- How a living spellbook's eruption looks (WovenFx). False: the plain one.
+local drawRise: ((any) -> boolean)? = nil
+function SpellFx.setRise(fn: (any) -> boolean)
+	drawRise = fn
 end
 
 -- What a player wears in a slot (Cos_<slot> on their Player), as its recipe.
@@ -108,6 +136,7 @@ local function dressShot(p: Part, trail: Trail, color: Color3, skin, r: number)
 		motes.Parent = p
 	end
 end
+SpellFx.dressShot = dressShot
 
 -- Where a skinned spell lands: its impact, in the skin's accent.
 function SpellFx.impact(at: Vector3, color: Color3, skin)
@@ -727,7 +756,7 @@ function SpellFx.start()
 			elseif message.segs[1] then
 				Sounds.at(sound, message.segs[1][1], 0.8, pitch)
 			end
-		else
+		elseif message.k == "p" or message.k == "h" then
 			addShots(message)
 		end
 	end)
@@ -784,16 +813,18 @@ function SpellFx.start()
 				end
 			elseif fx.t == "rise" then
 				-- An eruption: a column bursts up from the floor.
-				local column = basePart("Rise", Vector3.new(1, fx.r * 2, fx.r * 2), fx.c)
-				column.Shape = Enum.PartType.Cylinder
-				column.Transparency = 0.25
-				column.CFrame = CFrame.new(fx.p + Vector3.new(0, 0.5, 0)) * CFrame.Angles(0, 0, math.rad(90))
-				TweenService:Create(column, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-					Size = Vector3.new(14, fx.r * 1.4, fx.r * 1.4),
-					CFrame = CFrame.new(fx.p + Vector3.new(0, 7, 0)) * CFrame.Angles(0, 0, math.rad(90)),
-					Transparency = 1,
-				}):Play()
-				Debris:AddItem(column, 0.4)
+				if not (drawRise and drawRise(fx)) then
+					local column = basePart("Rise", Vector3.new(1, fx.r * 2, fx.r * 2), fx.c)
+					column.Shape = Enum.PartType.Cylinder
+					column.Transparency = 0.25
+					column.CFrame = CFrame.new(fx.p + Vector3.new(0, 0.5, 0)) * CFrame.Angles(0, 0, math.rad(90))
+					TweenService:Create(column, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+						Size = Vector3.new(14, fx.r * 1.4, fx.r * 1.4),
+						CFrame = CFrame.new(fx.p + Vector3.new(0, 7, 0)) * CFrame.Angles(0, 0, math.rad(90)),
+						Transparency = 1,
+					}):Play()
+					Debris:AddItem(column, 0.4)
+				end
 				if fx.e then
 					Sounds.at(`rise_{fx.e}`, fx.p, 1, 0.94 + math.random() * 0.12)
 				end

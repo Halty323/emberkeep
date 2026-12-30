@@ -97,19 +97,10 @@ local function offerBooks(run, climber)
 	local slots, names = taken(run, climber)
 	local cards = {}
 	for slot, book in run.raid.books do
-		table.insert(cards, {
-			id = book.id,
-			name = book.name,
-			description = book.description,
-			color = book.color,
-			kind = book.kind,
-			element = book.element,
-			pattern = book.pattern,
-			damage = book.damage,
-			cooldown = book.cooldown,
-			held = if names[slot] then table.concat(names[slot], ", ") else nil,
-			full = not Raids.mayTake(slots, slot, partySize(run)),
-		})
+		local card = run.Director.bookCard(book)
+		card.held = if names[slot] then table.concat(names[slot], ", ") else nil
+		card.full = not Raids.mayTake(slots, slot, partySize(run))
+		table.insert(cards, card)
 	end
 	offerEvent:FireClient(climber.player, {
 		kind = "book",

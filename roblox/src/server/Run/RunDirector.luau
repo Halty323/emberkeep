@@ -21,6 +21,7 @@ local FloorGen = require(Shared.FloorGen)
 local Floors = require(Shared.Floors)
 local Forge = require(Shared.Forge)
 local Net = require(Shared.Net)
+local Pages = require(Shared.Pages)
 local Parties = require(Shared.Parties)
 local Progression = require(Shared.Progression)
 local RaidWings = require(Shared.RaidWings)
@@ -30,6 +31,7 @@ local Heat = require(Shared.Heat)
 local Rng = require(Shared.Rng)
 local Tree = require(Shared.Tree)
 local Twists = require(Shared.Twists)
+local Woven = require(Shared.Woven)
 
 local Friends = require(script.Parent.Parent.Friends)
 local GuildHall = require(script.Parent.Parent.GuildHall)
@@ -45,11 +47,13 @@ local Gallery = require(script.Parent.Gallery)
 local Guests = require(script.Parent.Guests)
 local Hazards = require(script.Parent.Hazards)
 local Loot = require(script.Parent.Loot)
+local PageStand = require(script.Parent.PageStand)
 local Party = require(script.Parent.Party)
 local Powers = require(script.Parent.Powers)
 local Raid = require(script.Parent.Raid)
 local Residue = require(script.Parent.Residue)
 local Spells = require(script.Parent.Spells)
+local Weaving = require(script.Parent.Weaving)
 local WorldBuilder = require(script.Parent.WorldBuilder)
 local Yard = require(script.Parent.Yard)
 
@@ -192,6 +196,22 @@ function RunDirector.giveRelic(run, climber, id: string)
 	discover(climber, id)
 end
 
+-- A spellbook as the cards on screen need it.
+function RunDirector.bookCard(book)
+	return {
+		id = book.id,
+		name = book.name,
+		description = book.description,
+		color = book.color,
+		kind = book.kind,
+		element = book.element,
+		pattern = book.pattern,
+		damage = book.damage,
+		cooldown = book.cooldown,
+		suits = book.suits,
+	}
+end
+
 local function spawnPoint(run, climber): CFrame
 	-- Late arrivals and respawns join a teammate who is standing.
 	for _, other in run.climbersList do
@@ -206,31 +226,34 @@ local function spawnPoint(run, climber): CFrame
 	return CFrame.new(start + Vector3.new(run.rng:float(-6, 6), 0, run.rng:float(-6, 6)))
 end
 
-local function bookCards(seed: number)
-	local cards = {}
-	for _, book in Forge.starters(seed) do
-		table.insert(cards, {
-			id = book.id,
-			name = book.name,
-			description = book.description,
-			color = book.color,
-			kind = book.kind,
-			element = book.element,
-			pattern = book.pattern,
-			damage = book.damage,
-			cooldown = book.cooldown,
-		})
+-- The line a climber kept from an earlier climb, if this climb may use it.
+-- A seeded tower deals everyone the same books.
+local function shelfOf(run, climber): Pages.Page?
+	if run.mode.seeded or run.mode.practice or run.raid then
+		return nil
 	end
-	return cards
+	local data = Profiles.get(climber.player, 0)
+	return if data then Pages.read(data.shelf) else nil
 end
 
 local function offerBooks(run, climber)
 	local seed = run.bookSeed or run.seed -- the Training Yard's lectern deals new ones
-	offerEvent:FireClient(climber.player, { kind = "book", key = "book", options = bookCards(seed), title = "Choose your spellbook" })
+	local shelf = shelfOf(run, climber)
+	climber.books = if shelf then Forge.shelved(seed, shelf.line, shelf.root) else Forge.starters(seed)
+	climber.shelfRead = Profiles.get(climber.player, 0) ~= nil
+	local cards = {}
+	for _, book in climber.books do
+		local card = RunDirector.bookCard(book)
+		if shelf and book.roots and book.roots[shelf.line] == shelf.root then
+			card.note = `From your shelf · {string.lower(Woven.LINE_NAMES[shelf.line])}`
+		end
+		table.insert(cards, card)
+	end
+	offerEvent:FireClient(climber.player, { kind = "book", key = "book", options = cards, title = "Choose your spellbook" })
 	-- Nobody stays bookless: the first book after a while.
 	task.delay(40, function()
 		if active == run and run.climbers[climber.player] and not climber.book then
-			Party.setBook(climber, Forge.starters(run.bookSeed or run.seed)[1])
+			Party.setBook(climber, climber.books[1])
 			offerEvent:FireClient(climber.player, { kind = "close" })
 			RunDirector.saveClimb(run)
 		end
@@ -374,12 +397,6 @@ function RunDirector.saveClimb(run)
 	if not book then
 		return
 	end
-	local bookIndex = 1
-	for i, b in Forge.starters(run.seed) do
-		if b.id == book.id then
-			bookIndex = i
-		end
-	end
 	local summary = {}
 	for _, key in SUMMARY_NUMBERS do
 		summary[key] = (climber.summary :: any)[key] or 0
@@ -399,7 +416,8 @@ function RunDirector.saveClimb(run)
 		gentle = run.gentle == true,
 		twists = table.clone(run.twists),
 		seconds = math.floor(os.clock() - run.startedAt),
-		book = bookIndex,
+		book = 1,
+		bookId = book.id,
 		relics = table.clone(climber.relics),
 		hp = climber.hp,
 		coins = climber.coins,
@@ -431,7 +449,8 @@ local function restore(run, climber, data): boolean
 	if not Climbs.canResume(saved, os.time()) then
 		return false
 	end
-	local book = Forge.starters(run.seed)[saved.book]
+	-- Saves from before living books name one of version 2's four.
+	local book = if saved.bookId then Forge.lookup(saved.bookId) else Forge.starters(run.seed, 2)[saved.book]
 	if not book then
 		return false
 	end
@@ -439,7 +458,7 @@ local function restore(run, climber, data): boolean
 	saved.retried = saved.floor
 	run.retriedFloor = saved.floor
 	Profiles.update(climber.player, function() end)
-	climber.book = book
+	Party.setBook(climber, book)
 	climber.relics = table.clone(saved.relics)
 	local c = climber :: any
 	c.curses = table.clone(saved.curses)
@@ -489,6 +508,8 @@ local function loadTree(run, climber)
 			if not restore(run, climber, data) then
 				offerBooks(run, climber)
 			end
+		elseif not climber.book and not climber.shelfRead and shelfOf(run, climber) then
+			offerBooks(run, climber) -- their shelf came in after the first four
 		end
 		local kit = climber.tree and climber.tree.kit or {}
 		if not climber.kitGiven and next(kit) then
@@ -825,6 +846,7 @@ local function clearRoom(run, room)
 	Spells.clearAll(run)
 	Loot.roomCleared(run, room)
 	Altar.roomCleared(run, room)
+	PageStand.roomCleared(run, room)
 	if room.plan.type == "boss" then
 		Loot.reliquary(run, room.center + Vector3.new(0, 0, -12), 3, 2.5, `boss:{run.floorNumber}`)
 		buildStair(run, room)
@@ -1071,6 +1093,10 @@ local function buildFloor(run, players: { Player })
 	end
 	if run.raid then
 		Raid.floorBuilt(run)
+	elseif run.mode.practice then
+		PageStand.yard(run, run.world.startPosition + Vector3.new(8, 0, 8))
+	else
+		PageStand.floorBuilt(run)
 	end
 	if run.mode.practice then
 		Yard.build(run, offerBooks, function(r, player)
@@ -1360,6 +1386,12 @@ local function pay(run, climber, won: boolean, wing: { seconds: number }?, done:
 			for _, id in discovered do
 				profile.discovered[id] = true
 			end
+			-- A first line for an empty shelf; the results screen can change it.
+			if profile.shelf == "" and climber.book and summary.roomsCleared > 0 then
+				local laid = climber.lastPage
+				local page = Pages.of(climber.book, if laid then laid.line else "path")
+				profile.shelf = if page then Pages.write(page) else ""
+			end
 			extraLines = Retention.afterClimb(player, profile, climb, os.time())
 		end)
 		local unlocks = table.clone(extraLines)
@@ -1398,6 +1430,36 @@ local function pay(run, climber, won: boolean, wing: { seconds: number }?, done:
 	end)
 end
 
+-- The lines a climber could put on their shelf, and the one there now.
+local function shelfChoice(run, climber)
+	local book = climber.book
+	local data = Profiles.get(climber.player, 0)
+	if run.mode.practice or not book or not book.lines or not data then
+		return nil
+	end
+	local lines = {}
+	for _, line in Woven.PAGES do
+		table.insert(lines, {
+			line = line,
+			name = Woven.LINE_NAMES[line],
+			says = Woven.say(line, book.lines[line]),
+			page = Pages.write(Pages.of(book, line) :: Pages.Page),
+		})
+	end
+	local kept = Pages.read(data.shelf)
+	return { lines = lines, kept = data.shelf, keptSays = if kept then Pages.say(kept) else nil }
+end
+
+-- Puts one line of the book a climb ended with on its climber's shelf.
+function RunDirector.shelve(climber, line: string)
+	local page = if climber.book then Pages.of(climber.book, line) else nil
+	if page and table.find(Woven.PAGES, line) then
+		Profiles.update(climber.player, function(data)
+			data.shelf = Pages.write(page)
+		end)
+	end
+end
+
 local function sendResults(run, climber, won: boolean, seconds: number, party, paid: Paid, more: { [string]: any }?)
 	local player = climber.player
 	local data = Profiles.get(player, 0)
@@ -1414,6 +1476,7 @@ local function sendResults(run, climber, won: boolean, seconds: number, party, p
 		build = buildOf(climber),
 		party = party,
 		goal = if data then Retention.goal(data, os.time()) else nil,
+		shelf = shelfChoice(run, climber),
 	}
 	for key, value in paid do
 		message[key] = value
@@ -1783,6 +1846,7 @@ function RunDirector.start(players: { Player }, seed: number, opts)
 		Director = RunDirector,
 		Foes = Foes,
 		Spells = Spells,
+		Weaving = Weaving,
 		Loot = Loot,
 		Party = Party,
 		Builder = WorldBuilder,
@@ -1916,7 +1980,7 @@ function RunDirector.bindRemotes(onReturn: ((Player) -> ())?)
 		if kind == "book" and type(index) == "number" and run.raid then
 			Raid.chooseBook(run, climber, math.floor(index))
 		elseif kind == "book" and type(index) == "number" and not climber.book then
-			local books = Forge.starters(run.bookSeed or run.seed)
+			local books = climber.books or Forge.starters(run.bookSeed or run.seed)
 			local book = books[math.floor(index)]
 			if book then
 				Party.setBook(climber, book)
@@ -1929,6 +1993,10 @@ function RunDirector.bindRemotes(onReturn: ((Player) -> ())?)
 			if run.raid then
 				Raid.chose(run, climber, key)
 			end
+		elseif kind == "page" and type(key) == "string" then
+			PageStand.choose(run, climber, key, payload.what, payload.to)
+		elseif kind == "shelf" and type(key) == "string" and run.phase == "results" then
+			RunDirector.shelve(climber, key)
 		elseif kind == "results" and run.phase == "results" and (key == "lobby" or key == "again") then
 			RunDirector.leave(run, player, key)
 		end

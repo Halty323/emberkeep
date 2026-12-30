@@ -182,7 +182,7 @@ function Yard.welcome(player: Player)
 	task.delay(4, function()
 		notify:FireClient(player, {
 			title = "The Training Yard",
-			line = "Dummies never strike back. The lectern swaps your book, the shelf has relics to try, and the gate takes you home.",
+			line = "Dummies never strike back. The lectern deals new books, the torn page is new each time, the shelf has relics to try, and the gate takes you home.",
 			color = Color3.fromHex("e0c8a0"),
 			kind = "banner",
 		})
