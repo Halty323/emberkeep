@@ -1,0 +1,274 @@
+--!nonstrict
+-- The interface's pictures, drawn from plain shapes in the original's
+-- parchment, brass and ember colours (its ui.gd draws its keys, coins and
+-- flames the same way). They need no uploaded images, and stay sharp at any
+-- size. Each is drawn in a 36 x 36 box with its middle at `at`.
+
+local Lamplight = require(script.Parent.Lamplight)
+local Motion = require(script.Parent.Motion)
+local Ui = require(script.Parent.Ui)
+
+local Icons = {}
+
+local PARCHMENT = Color3.fromHex("ecdcb9")
+local SHADE = Color3.fromHex("b39d73")
+local BRASS = Color3.fromHex("d8b26a")
+local DARK = Color3.fromHex("23241e")
+local EMBER = Color3.fromHex("ffb14e")
+local LEATHER = Color3.fromHex("a8703f")
+local COPPER = Color3.fromHex("c9713f")
+
+type Pen = {
+	bar: (x: number, y: number, w: number, h: number, color: Color3, turn: number?, round: number?) -> Frame,
+	disc: (x: number, y: number, r: number, color: Color3) -> Frame,
+	ring: (x: number, y: number, r: number, color: Color3, thick: number) -> Frame,
+	gem: (x: number, y: number, r: number, color: Color3) -> Frame,
+}
+
+-- Bars are placed by their middle; everything is in the 36 x 36 box.
+local function pen(box: Frame): Pen
+	return {
+		bar = function(x, y, w, h, color, turn, round)
+			local f = Ui.frame(box, {
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.fromOffset(x, y),
+				Size = UDim2.fromOffset(w, h),
+				Rotation = turn or 0,
+				BackgroundColor3 = color,
+			})
+			if round then
+				Ui.corner(f, round)
+			end
+			return f
+		end,
+		disc = function(x, y, r, color)
+			return Ui.circle(box, Vector2.new(x, y), r, color)
+		end,
+		ring = function(x, y, r, color, thick)
+			local f = Ui.circle(box, Vector2.new(x, y), r, color, { BackgroundTransparency = 1 })
+			Ui.stroke(f, color, thick)
+			return f
+		end,
+		gem = function(x, y, r, color)
+			return Ui.diamond(box, Vector2.new(x, y), r, color)
+		end,
+	}
+end
+
+local draw: { [string]: (Pen) -> () } = {}
+
+-- The tower, a light in its door and a flame on its top.
+function draw.climb(p)
+	p.gem(18, 5, 5, EMBER)
+	p.gem(18, 6, 2.4, Color3.fromHex("fff0c6"))
+	for i = -1, 1 do
+		p.bar(18 + i * 7, 12, 4.6, 6, PARCHMENT)
+	end
+	p.bar(18, 16, 19, 4, PARCHMENT)
+	p.bar(18, 25, 14, 16, SHADE)
+	p.bar(15, 25, 8, 16, PARCHMENT)
+	p.bar(18, 33.5, 22, 3, PARCHMENT)
+	p.bar(18, 28.6, 5.4, 8, DARK, 0, 3)
+	p.bar(18, 30, 2.6, 4.6, EMBER, 0, 1)
+	p.bar(18, 20.5, 2.4, 3.6, DARK, 0, 1)
+end
+
+-- The Ember Tree: a trunk, its boughs, and a light at the end of each.
+function draw.tree(p)
+	p.bar(18, 25, 3.2, 18, SHADE, 0, 1)
+	p.bar(12.5, 20, 2.4, 14, SHADE, -48, 1)
+	p.bar(23.5, 20, 2.4, 14, SHADE, 48, 1)
+	p.bar(18, 33.6, 14, 2.6, SHADE, 0, 1)
+	p.gem(18, 9, 8, EMBER)
+	p.gem(18, 10, 3.4, Color3.fromHex("fff0c6"))
+	p.gem(7, 15, 5.4, BRASS)
+	p.gem(29, 15, 5.4, BRASS)
+	p.gem(10.5, 25, 3.6, Color3.fromHex("9fc7a4"))
+	p.gem(25.5, 25, 3.6, Color3.fromHex("9fc7a4"))
+end
+
+function draw.satchel(p)
+	p.ring(18, 12, 7, SHADE, 2.6)
+	p.bar(18, 23, 27, 20, LEATHER, 0, 5)
+	p.bar(18, 18.5, 27, 11, Color3.fromHex("8a5830"), 0, 5)
+	p.bar(18, 23.6, 27, 1.6, Color3.fromHex("5b3a20"))
+	p.gem(18, 24, 5, BRASS)
+	p.gem(18, 24, 2.2, DARK)
+	p.bar(8.5, 23, 2, 16, Color3.fromHex("c78f58"))
+	p.bar(27.5, 23, 2, 16, Color3.fromHex("c78f58"))
+end
+
+-- A scroll with a seal.
+function draw.quests(p)
+	p.bar(18, 18, 20, 25, PARCHMENT)
+	p.bar(18, 6, 26, 5, SHADE, 0, 2.5)
+	p.bar(18, 30, 26, 5, SHADE, 0, 2.5)
+	p.bar(16, 13, 11, 1.8, Color3.fromHex("8c7a58"))
+	p.bar(16, 17.5, 11, 1.8, Color3.fromHex("8c7a58"))
+	p.bar(14, 22, 7, 1.8, Color3.fromHex("8c7a58"))
+	p.disc(24, 24, 5, Color3.fromHex("b4452f"))
+	p.gem(24, 24, 2.6, Color3.fromHex("f0a58c"))
+end
+
+-- A star over the tower: what runs on the clock.
+function draw.events(p)
+	local blue = Color3.fromHex("9fd3ff")
+	p.ring(18, 18, 14.5, SHADE, 1.8)
+	p.bar(18, 18, 2.6, 25, blue, 0, 1)
+	p.bar(18, 18, 25, 2.6, blue, 0, 1)
+	p.bar(18, 18, 2, 16, BRASS, 45, 1)
+	p.bar(18, 18, 16, 2, BRASS, 45, 1)
+	p.gem(18, 18, 7, blue)
+	p.gem(18, 18, 3.2, Color3.fromHex("f2fbff"))
+end
+
+local function coin(p: Pen, x: number, y: number, r: number)
+	p.disc(x, y + 1.4, r, Color3.fromHex("5d4520"))
+	p.disc(x, y, r, Color3.fromHex("ceab68"))
+	p.ring(x, y, r - 2.6, Color3.fromHex("9c7a3c"), 1.2)
+	p.gem(x, y, r * 0.42, Color3.fromHex("fff0c6"))
+end
+
+function draw.shop(p)
+	coin(p, 24, 12, 9)
+	coin(p, 12.5, 23, 10)
+	p.gem(28, 28, 4.2, EMBER)
+end
+
+-- A banner on its pole.
+function draw.guild(p)
+	p.gem(12.6, 25.5, 6.2, COPPER)
+	p.gem(23.4, 25.5, 6.2, COPPER)
+	p.bar(18, 16.5, 22, 19, COPPER)
+	p.bar(8.6, 17, 2, 20, Color3.fromHex("f0c08a"))
+	p.bar(27.4, 17, 2, 20, Color3.fromHex("f0c08a"))
+	p.bar(18, 5.5, 30, 3.4, SHADE, 0, 1.7)
+	p.disc(3.6, 5.5, 2.6, BRASS)
+	p.disc(32.4, 5.5, 2.6, BRASS)
+	p.gem(18, 17, 6.4, BRASS)
+	p.gem(18, 17, 2.8, COPPER)
+end
+
+-- An open book, in any colour: the journal, and every spellbook.
+local function book(p: Pen, cover: Color3, mark: Color3)
+	p.bar(18, 20, 33, 23, cover, 0, 3)
+	p.bar(10.4, 18.6, 14.4, 20, SHADE, 4, 1.5)
+	p.bar(25.6, 18.6, 14.4, 20, SHADE, -4, 1.5)
+	p.bar(10.6, 17.6, 13.6, 19, PARCHMENT, 4, 1.5)
+	p.bar(25.4, 17.6, 13.6, 19, PARCHMENT, -4, 1.5)
+	p.bar(18, 18.6, 1.6, 21, Color3.fromHex("6b5636"))
+	for i = 0, 3 do
+		p.bar(10.6, 12 + i * 3.8, if i == 3 then 5 else 8.6, 1.3, Color3.fromHex("9a8660"), 4)
+	end
+	p.ring(25.4, 17.4, 4.6, mark, 1.3)
+	p.gem(25.4, 17.4, 3, mark)
+end
+
+function draw.more(p)
+	book(p, Color3.fromHex("7a4a2e"), Color3.fromHex("c0622e"))
+end
+
+function draw.settings(p)
+	for i = 0, 3 do
+		p.bar(18, 18, 5, 31, SHADE, i * 45, 1)
+	end
+	p.disc(18, 18, 11, PARCHMENT)
+	p.disc(18, 18, 5, DARK)
+	p.gem(18, 18, 2.8, EMBER)
+end
+
+function draw.friends(p)
+	for _, who in { { 11, SHADE }, { 25, SHADE }, { 18, PARCHMENT } } do
+		local x, color = who[1], who[2]
+		local low = if color == PARCHMENT then 3 else 0
+		p.disc(x, 11 + low, 5, color)
+		p.bar(x, 24 + low, 13, 12, color, 0, 5)
+	end
+	p.gem(18, 27, 3, EMBER)
+end
+
+function draw.raid(p)
+	local dark = Color3.fromHex("b98ae0")
+	for i = -1, 1 do
+		p.gem(18 + i * 10, 13 - (if i == 0 then 5 else 0), 5, dark)
+		p.bar(18 + i * 10, 20 - (if i == 0 then 2 else 0), 5, if i == 0 then 17 else 12, dark)
+	end
+	p.bar(18, 26, 28, 7, dark, 0, 1)
+	p.gem(18, 26, 3, Color3.fromHex("f2e4ff"))
+end
+
+-- Draws one. `scale` makes it larger than its 36 x 36.
+function Icons.draw(name: string, parent: Instance, at: UDim2, scale: number?, props: { [string]: any }?): Frame
+	local box = Ui.frame(parent, {
+		Name = "Icon",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = at,
+		Size = UDim2.fromOffset(36, 36),
+		BackgroundTransparency = 1,
+	})
+	if props then
+		for k, v in props do
+			(box :: any)[k] = v
+		end
+	end
+	if scale and scale ~= 1 then
+		local s = Instance.new("UIScale")
+		s.Scale = scale
+		s.Parent = box
+	end
+	(draw[name] or draw.more)(pen(box))
+	return box
+end
+
+function Icons.has(name: string): boolean
+	return draw[name] ~= nil
+end
+
+-- A spellbook in its own colour.
+function Icons.book(parent: Instance, at: UDim2, color: Color3, scale: number?): Frame
+	local box = Icons.draw("none", parent, at, scale)
+	for _, child in box:GetChildren() do
+		if child:IsA("GuiObject") then
+			child:Destroy()
+		end
+	end
+	book(pen(box), color:Lerp(Color3.new(), 0.45), color:Lerp(Color3.new(), 0.2))
+	return box
+end
+
+-- What a card is about, as the original shows it: a gem in the card's own
+-- colour, in a dark well with a broken ring turning round it. A spellbook
+-- lies open in the well instead.
+function Icons.medallion(parent: Instance, at: UDim2, color: Color3, isBook: boolean?): Frame
+	local well = Ui.circle(parent, Vector2.zero, 34, Color3.fromHex("12170f"), { Position = at, BackgroundTransparency = 0.4 })
+	well.Name = "Medallion"
+	local arc = Ui.circle(well, Vector2.new(34, 34), 40, color, { BackgroundTransparency = 1 })
+	Ui.stroke(arc, color, 1.6)
+	local gap = Instance.new("UIGradient")
+	if Lamplight.round then
+		gap.Type = Enum.GradientType.Conical
+	end
+	gap.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 1),
+		NumberSequenceKeypoint.new(0.06, 0.45),
+		NumberSequenceKeypoint.new(0.66, 0.45),
+		NumberSequenceKeypoint.new(0.72, 1),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	gap.Rotation = 140
+	gap.Parent = (arc :: any).UIStroke
+	Motion.turn(gap, 16)
+	if isBook then
+		Icons.book(well, UDim2.fromOffset(34, 35), color, 1.25)
+		return well
+	end
+	Ui.diamond(well, Vector2.new(34, 36), 26, Color3.fromHex("1c221c"))
+	local rim = Ui.diamond(well, Vector2.new(34, 34), 24, color, { BackgroundTransparency = 1 })
+	Ui.stroke(rim, color, 1.6)
+	local gem = Ui.diamond(well, Vector2.new(34, 34), 14, color)
+	Ui.diamond(well, Vector2.new(31, 29), 4, color:Lerp(Color3.new(1, 1, 1), 0.65))
+	Motion.breathe(gem)
+	return well
+end
+
+return Icons

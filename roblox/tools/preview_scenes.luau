@@ -1,0 +1,287 @@
+-- What tools/preview.luau can draw. Each scene opens the real screens in
+-- some state and hands back the client.
+
+local roblox = require("@lune/roblox")
+local task = require("@lune/task")
+
+local Scenes = {}
+
+-- Lanterns, by where they show on a 1280 x 720 screen: x, y, how far away
+-- (which sets how wide they reach) and how bright.
+local function lamps(client, w: number, h: number, list: { { number } })
+	for _, l in list do
+		local part = roblox.Instance.new("Part")
+		part.Anchored = true
+		part.CFrame = roblox.CFrame.new(l[1] / 1280 * w, l[2] / 720 * h, l[3])
+		local light = roblox.Instance.new("PointLight")
+		light.Range = 24
+		light.Brightness = l[4]
+		light.Color = roblox.Color3.fromRGB(255, 197, 139)
+		light.Parent = part
+		part.Parent = client.workspace
+	end
+end
+
+local ROOM = { { 1085, 350, 36, 1.5 }, { 300, 120, 44, 1.2 } }
+local HALL = { { 715, 380, 30, 2 }, { 640, 330, 40, 1 } }
+
+local function start(rig, w: number, h: number, attributes, lights)
+	local client = rig.newClient(attributes)
+	client.workspace.CurrentCamera.ViewportSize = roblox.Vector2.new(w, h)
+	lamps(client, w, h, lights)
+	client.module("Lamplight").start()
+	client.module("Motion").start()
+	for _, name in { "Menus", "Panel", "Hud", "MapView" } do
+		client.module(name).start()
+	end
+	client.module("MetaState").start()
+	client.module("EventsPanel").start()
+	local MenuBar = client.module("MenuBar")
+	for i, label in { "Climb", "Tree", "Satchel", "Quests", "Events", "Shop", "Guild", "More" } do
+		MenuBar.add({
+			key = string.lower(label),
+			label = label,
+			order = i,
+			open = function() end,
+			dot = function()
+				return label == "Quests"
+			end,
+		})
+	end
+	MenuBar.start(function() end)
+	if not attributes.InRun then -- the party's strip stays in the Hearth
+		client.module("PartyHud").setBlockedCheck(client.module("Panel").isOpen)
+		client.module("PartyHud").start(function() end, function() end)
+	end
+	return client
+end
+
+local RUN = {
+	Level = 14,
+	InRun = true,
+	HP = 5,
+	MaxHP = 8,
+	Coins = 42,
+	Kindle = 2,
+	Sparks = 1,
+	Keys = 1,
+	Bombs = 2,
+	Wards = 1,
+	Shield = 3,
+	BookName = "Scorching Moth",
+	BookColor = roblox.Color3.fromHex("ff8a5c"),
+	Relics = "warm_wax,twin_flame",
+	Active = "ember_flask",
+}
+local HOME = {
+	Level = 34,
+	Embers = 1240,
+	Glimmers = 180,
+	Marks = 60,
+	Runs = 9,
+	Wins = 4,
+	LevelXP = 420,
+	LevelNeed = 900,
+	Title = "Lantern Bearer",
+	HeatUnlocked = 6,
+	HeatChoice = 2,
+}
+
+local function run(rig, w, h, changes)
+	local attributes = table.clone(RUN) :: any
+	for k, v in changes or {} do
+		attributes[k] = v
+	end
+	return start(rig, w, h, attributes, ROOM)
+end
+
+local function home(rig, w, h)
+	local client = start(rig, w, h, table.clone(HOME), HALL)
+	local Quests = client.shared("Quests")
+	local ctx = { heatUnlocked = 6 }
+	local daily, weekly = Quests.dailyFor(1, 1, ctx), Quests.weeklyFor(1, 1, ctx)
+	for i, quest in daily do
+		quest.progress = math.floor(quest.need * i / 3)
+		quest.done = i == 3
+	end
+	local s = rig.stateOf(client, { daily = daily, weekly = weekly, heatUnlocked = 6, boxReady = true, boxesOpened = 9, embers = 1240 })
+	s.season.light, s.season.claimed = 1240, 3
+	client.receive("Meta", s)
+	return client
+end
+
+function Scenes.hud(rig, w, h)
+	local client = run(rig, w, h)
+	client.set(client.storage.RunState, "BossName", "The Hoarfrost Archivist")
+	client.set(client.storage.RunState, "BossMaxHP", 100)
+	client.set(client.storage.RunState, "BossHP", 62)
+	return client
+end
+
+function Scenes.relics(rig, w, h)
+	local client = run(rig, w, h)
+	local function option(id)
+		local relic = client.shared("Relics").byId[id]
+		local color = client.shared("Relics").RARITY_COLOR[relic.rarity]
+		return { name = relic.name, description = relic.description, rarity = relic.rarity, tag = relic.tag, color = color }
+	end
+	client.receive("Offer", {
+		kind = "relic",
+		key = "1",
+		title = "Choose a relic",
+		options = { option("warm_wax"), option("twin_flame"), option("eternal_hearth") },
+	})
+	return client
+end
+
+function Scenes.draft(rig, w, h)
+	local client = run(rig, w, h)
+	local Relics = client.shared("Relics")
+	local options = {}
+	for i, relic in Relics.list do
+		if i % 9 == 1 and #options < 5 then
+			table.insert(options, {
+				name = relic.name,
+				description = relic.description,
+				rarity = relic.rarity,
+				tag = relic.tag,
+				color = Relics.RARITY_COLOR[relic.rarity],
+			})
+		end
+	end
+	client.receive("Offer", { kind = "relic", key = "draft:1", title = "Relic draft · 1 of 3", options = options })
+	return client
+end
+
+function Scenes.books(rig, w, h)
+	local client = run(rig, w, h, { BookName = "" })
+	local options = {}
+	local books = {
+		{
+			"Scorching Moth",
+			"ember",
+			"ff8a5c",
+			"homing",
+			"Casts wisps that come back to you and set foes burning. They arc to the next foe and gather speed.",
+		},
+		{ "Crackling Skybolt", "storm", "c9b6ff", "chain", "Lightning that leaps between foes standing close." },
+		{ "Dawn Thunderbolt", "dawn", "ffe08a", "ray", "A steady ray of morning. It bends off glass." },
+		{ "Rain Pinwheel", "tide", "8fd0e8", "spiral", "Drops that spin outward and soak what they touch." },
+	}
+	for _, b in books do
+		table.insert(options, {
+			name = b[1],
+			element = b[2],
+			color = roblox.Color3.fromHex(b[3]),
+			pattern = b[4],
+			kind = "projectile",
+			description = b[5],
+			damage = 12.5,
+			cooldown = 0.42,
+		})
+	end
+	client.receive("Offer", { kind = "book", key = "1", title = "Choose a spellbook", options = options })
+	return client
+end
+
+function Scenes.bargain(rig, w, h)
+	local client = run(rig, w, h)
+	local options = {}
+	for i, name in { "Hollow Crown", "Widow's Wick", "Grave Moth" } do
+		table.insert(options, {
+			name = name,
+			tag = "Dark · Power",
+			description = "Every kill makes your spells 8% stronger until you leave the room, up to 80%.",
+			curse = "Thin Wax: you hold one heart fewer.",
+			trial = "Trial of Silence: clear the next room without being struck.",
+			color = roblox.Color3.fromHex(({ "b98ae0", "da9b80", "cdb6ef" })[i]),
+		})
+	end
+	client.receive("Offer", { kind = "bargain", key = "1", title = "Death's bargain", options = options })
+	return client
+end
+
+function Scenes.results(rig, w, h)
+	local client = run(rig, w, h)
+	client.receive("Results", {
+		won = false,
+		mode = "climb",
+		floor = "The Ashen Kiln",
+		floorNumber = 3,
+		lastFloor = 5,
+		seconds = 854,
+		cause = "a Clinker",
+		lines = {
+			{ label = "Rooms cleared", xp = 140 },
+			{ label = "Foes defeated", xp = 96 },
+			{ label = "First Light", xp = 236 },
+			{ label = "Bosses", embers = 60 },
+		},
+		xp = 472,
+		embers = 118,
+		levelBefore = 13,
+		levelAfter = 14,
+		unlocks = { "Twin Flame joins the relic pool" },
+		discoveries = { "Warm Wax" },
+		recap = { bestHit = 84, bestChain = 4, kills = 48, rooms = 14, downs = 1 },
+		build = {
+			book = "Scorching Moth",
+			color = roblox.Color3.fromHex("ff8a5c"),
+			roots = { "Ember" },
+			relics = { "warm_wax", "twin_flame" },
+		},
+		party = {},
+		goal = { kind = "quest", title = "Two foes from a finished quest", line = "Defeat 2 more foes to finish today's quest." },
+		autoReturn = 60,
+	})
+	return client
+end
+
+-- Beside the reliquary, on a phone or with a keyboard.
+function Scenes.interact(rig, w, h)
+	local client = run(rig, w, h)
+	client.module("Prompts").start()
+	local prompt = roblox.Instance.new("ProximityPrompt")
+	prompt.ObjectText, prompt.ActionText, prompt.HoldDuration = "Reliquary", "Choose a relic", 0
+	prompt.Style = roblox.Enum.ProximityPromptStyle.Custom
+	prompt.Parent = client.workspace
+	rig.signalOf(client.root, "promptShown").fire(prompt, roblox.Enum.ProximityPromptInputType.Keyboard)
+	client.module("Hud").notify({ title = "The Ashen Kiln", line = "Everything here has been burning a long time.", kind = "floor" })
+	return client
+end
+
+function Scenes.title(rig, w, h)
+	local client = home(rig, w, h)
+	local lines = {}
+	for i, text in { "Enter the Hearth", "Climb the tower", "Climb together", "Journal", "Settings" } do
+		lines[i] = { text = text }
+	end
+	client.module("Title").show(lines)
+	return client
+end
+
+local function panel(name: string, tab: number?)
+	return function(rig, w, h)
+		local client = home(rig, w, h)
+		client.module(name).open(tab)
+		return client
+	end
+end
+
+function Scenes.lobby(rig, w, h)
+	return home(rig, w, h)
+end
+
+Scenes.climb = panel("ClimbPanel")
+Scenes.quests = panel("QuestsPanel", 1)
+Scenes.calendar = panel("QuestsPanel", 3)
+Scenes.events = panel("EventsPanel", 1)
+Scenes.pass = panel("EventsPanel", 2)
+Scenes.shop = panel("ShopPanel", 1)
+Scenes.satchel = panel("SatchelPanel", 2)
+Scenes.settings = panel("MorePanel", 2)
+Scenes.guild = panel("GuildPanel")
+Scenes.friends = panel("FriendsPanel", 1)
+Scenes.tree = panel("TreePanel")
+
+return Scenes

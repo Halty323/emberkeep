@@ -75,7 +75,7 @@ downed teammate by standing near them for 3 seconds.
 | Use held item | F | R1 | ITEM |
 | Light a bomb | B | D-pad down | BOMB |
 | First / third person | V | Y | VIEW |
-| Interact (reliquary, shop, chest, altar, stairs, Hearth stations) | E | X | Tap the prompt |
+| Interact (reliquary, shop, chest, altar, stairs, Hearth stations) | E | X | Tap the plate |
 | Reset the Training Yard's damage meter (at the lectern) | R | D-pad right | Tap the prompt |
 | Floor map | M | Back | Tap the small map |
 | Ping what you aim at | G | D-pad up | PING |
@@ -95,6 +95,7 @@ downed teammate by standing near them for 3 seconds.
 - **Death.** On floors 2 to 5, find the dark room. Try paying with a curse (the slab shows it in purple), and try each trial.
 - **Feel.** Is anything too dark, too fast, too slow or too punishing? The numbers are all in `src/shared/Config.luau`.
 - **Look.** Global light, fog, bloom and colour grade are in `default.project.json` (under `Lighting`). Each floor's colours, materials and ambient tint are in `src/shared/Floors.luau` (`look`), and ceilings, lanterns, furniture and other dressing are built in `src/server/Run/Decor.luau`.
+- **The interface.** Panels and buttons are stone, lit by the lanterns around you: walk past one and its glow should slide over the slab at the top left. Buttons warm under the cursor and sink when pressed. Opening the game shows the title by the fireplace; coming back from a climb does not.
 
 ### Coming back: the menu bar, quests and the calendar
 
@@ -568,6 +569,9 @@ roblox/
   src/client/            StarterPlayerScripts.Client
     CameraController     over-the-shoulder camera, first-person toggle
     Controls, Hud, Menus, SpellFx, Pickups, Ui
+    Lamplight            lights the interface's stone from the lanterns on the screen
+    Motion, Icons        what moves in the interface (flames, embers, menus); its drawn pictures
+    Title, Prompts       the title screen by the fire; the plate that says what E does here
     Sounds, Cues, Music  the sound sheet; doors, bosses and level-ups; a loop for each place
     Purchases            Roblox's prices and purchase prompts
     MapView, Markers     the floor map, foe markers
@@ -587,7 +591,8 @@ roblox/
                          Swatch draws a cosmetic's picture; Painting shows one
   assets/                the sounds, and the pictures of products and badges
   tools/                 sync_roblox.py and catalog.luau (the shop workflow),
-                         sounds.py (makes every sound), icons.js (draws the pictures)
+                         sounds.py (makes every sound), icons.js (draws the pictures),
+                         preview.luau and preview.js (draw any screen without Studio)
   tests/run.luau         unit tests for src/shared, run with Lune
   tests/servers.luau     several pretend servers at once: parties, invites, joining climbs, guilds, events
   tests/climb.luau       whole climbs and raids, played by bots on the real server code
@@ -614,6 +619,15 @@ rojo build -o Emberkeep.rbxl
 
 GitHub runs the tests on every change too. `tests/servers.luau` and `tests/climb.luau` also take part of a test's name, or a
 share such as `2/4`, so that shares can run side by side.
+
+To see a screen without opening Studio, draw it (the scenes are in `tools/preview_scenes.luau`):
+
+```sh
+lune run tools/preview.luau quests 1280 720 quests.json
+node tools/preview.js quests.json quests.png background.png  # needs Playwright and three font packages, see the file
+```
+
+It lays out and paints the real screens, close to what Roblox shows but not the same: check a change to their look in Studio too.
 
 ## Not in yet
 

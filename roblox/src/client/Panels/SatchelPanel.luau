@@ -144,16 +144,10 @@ local function slotRow(body: ScrollingFrame, slot: string, owned, seen, fresh: {
 		return
 	end
 	local grid = Swatch.grid(card, Panel.nextOrder(card), 128, 166)
-	local none = Instance.new("TextButton")
-	none.Text = "None"
-	none.Font = Ui.font
-	Ui.sizeText(none, 16)
-	none.TextColor3 = C.muted
-	none.BackgroundColor3 = C.shadow
-	none.BackgroundTransparency = 0.25
-	none.LayoutOrder = 0
-	none.Parent = grid
-	Ui.inset(none, if wearing == nil then C.gold else nil, wearing == nil)
+	local none = Ui.button(grid, "None", C.shadow, { TextSize = 16, TextColor3 = C.muted, BackgroundTransparency = 0.25, LayoutOrder = 0 })
+	if wearing == nil then
+		Ui.choose(none)
+	end
 	none.Activated:Connect(function()
 		ask("off", { slot = slot })
 	end)

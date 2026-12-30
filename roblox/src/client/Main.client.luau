@@ -9,16 +9,20 @@ local CameraController = require(script.Parent.CameraController)
 local Controls = require(script.Parent.Controls)
 local GuildState = require(script.Parent.GuildState)
 local Hud = require(script.Parent.Hud)
+local Lamplight = require(script.Parent.Lamplight)
 local MapView = require(script.Parent.MapView)
 local Markers = require(script.Parent.Markers)
 local MenuBar = require(script.Parent.MenuBar)
 local Menus = require(script.Parent.Menus)
 local MetaState = require(script.Parent.MetaState)
+local Motion = require(script.Parent.Motion)
 local PartyHud = require(script.Parent.PartyHud)
 local Pickups = require(script.Parent.Pickups)
+local Prompts = require(script.Parent.Prompts)
 local RaidHud = require(script.Parent.RaidHud)
 local SocialState = require(script.Parent.SocialState)
 local SpellFx = require(script.Parent.SpellFx)
+local Title = require(script.Parent.Title)
 local Cues = require(script.Parent.Cues)
 local Happenings = require(script.Parent.Happenings)
 local Music = require(script.Parent.Music)
@@ -41,9 +45,12 @@ local player = Players.LocalPlayer
 
 -- Anything on screen that wants the cursor and the player's hands.
 local function busy(): boolean
-	return Menus.isOpen() or Panel.isOpen() or MapView.isOpen() or Callouts.isChatOpen()
+	return Menus.isOpen() or Panel.isOpen() or MapView.isOpen() or Callouts.isChatOpen() or Title.isOpen()
 end
 
+-- The light on the interface, and what moves in it, before any of it is made.
+Lamplight.start()
+Motion.start()
 Menus.start()
 Panel.start()
 CameraController.setCursorCheck(busy)
@@ -81,6 +88,8 @@ Cues.start()
 Music.start()
 RaidPanel.start()
 GuildState.start()
+Prompts.setBlockedCheck(busy)
+Prompts.start()
 
 -- The menu bar, in the order the plan gives. Friends
 -- open from the party strip at the top, the Quick Join board and More.
@@ -236,3 +245,32 @@ ProximityPromptService.PromptTriggered:Connect(function(prompt, who)
 		open(prompt:GetAttribute("Tab"))
 	end
 end)
+
+-- Someone who has just opened the game is met by the fire. The rest is
+-- ready behind it.
+if Title.justArrived() then
+	Title.show({
+		{ text = "Enter the Hearth" },
+		{ text = "Climb the tower", open = ClimbPanel.open },
+		{
+			text = "Climb together",
+			open = function()
+				FriendsPanel.open(1)
+			end,
+		},
+		{
+			text = "Journal",
+			stay = true,
+			open = function()
+				MorePanel.open(1)
+			end,
+		},
+		{
+			text = "Settings",
+			stay = true,
+			open = function()
+				MorePanel.open(2)
+			end,
+		},
+	})
+end
