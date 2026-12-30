@@ -98,9 +98,10 @@ local function update()
 				continue
 			end
 			local body = model.PrimaryPart
-			if not body then
-				continue
+			if not body or model:GetAttribute("Calm") == true then
+				continue -- it has not noticed anyone, and nobody is told
 			end
+			local quarry = model:GetAttribute("Quarry") == true -- the one to catch is always shown
 			local hidden = model:GetAttribute("Hidden") == true
 			local striking = model:GetAttribute("Striking") == true
 			local towards = body.Position - root.Position
@@ -115,7 +116,7 @@ local function update()
 				and screen.Y > margin
 				and screen.Y < view.Y - margin
 			if onScreen then
-				if few then
+				if few or quarry then
 					usedPins += 1
 					local p = pins[usedPins] or pin()
 					pins[usedPins] = p
@@ -128,7 +129,7 @@ local function update()
 				continue
 			end
 			local near = gap <= reach and not hidden
-			if not near and not few then
+			if not near and not few and not quarry then
 				continue
 			end
 			local alpha, size, color

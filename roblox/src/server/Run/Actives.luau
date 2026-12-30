@@ -325,7 +325,7 @@ function handlers.totem(run, climber, def, root)
 			return nil
 		end
 	end
-	local at = Vector3.new(root.Position.X, run.world.origin.Y, root.Position.Z)
+	local at = run.Foes.groundOf(run, root.Position)
 	local post = Instance.new("Part")
 	post.Name = "EmberTotem"
 	post.Anchored = true
@@ -462,7 +462,7 @@ function Actives.placeBomb(run, climber)
 	if not root then
 		return
 	end
-	local at = Vector3.new(root.Position.X, run.world.origin.Y, root.Position.Z)
+	local at = run.Foes.groundOf(run, root.Position)
 	climber.bombs -= 1
 	table.insert(run.bombs, { owner = climber, position = at, fuse = Actives.BOMB_FUSE, part = bombModel(run, at) })
 	run.Spells.fx(run, { t = "warn", p = at, r = Actives.BOMB_RADIUS, c = Color3.fromHex("e88a64"), d = Actives.BOMB_FUSE })
@@ -475,7 +475,7 @@ function Actives.dropPowder(run, climber, small: { fuse: number, radius: number,
 	if not root or run.phase ~= "play" then
 		return
 	end
-	local at = Vector3.new(root.Position.X, run.world.origin.Y, root.Position.Z)
+	local at = run.Foes.groundOf(run, root.Position)
 	local part = bombModel(run, at)
 	part.Size = Vector3.one * 1.2
 	table.insert(run.bombs, {
@@ -528,7 +528,7 @@ function Actives.detonate(run, bomb)
 		run.Director.hurtClimber(run, climber, Actives.BOMB_SELF_DAMAGE, "Your own bomb")
 	end
 	for _, prop in run.world.props do
-		if prop.hp > 0 and flat(prop.position - at).Magnitude <= radius + prop.radius then
+		if prop.hp > 0 and WorldBuilder.propWithin(run.world, prop, at, radius) then
 			run.Loot.breakProp(run, prop, climber)
 		end
 	end

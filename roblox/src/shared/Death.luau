@@ -37,6 +37,22 @@ Death.CURSES = {
 	short_reach = { name = "Short Reach", stat = "range", weight = -1.0, text = "Your spells fly %d%% less far." },
 	-- Only for a dark page, and never rolled: it costs a heart.
 	hollow_heart = { name = "Hollow Heart", stat = "max_hp", weight = 0, text = "You carry one heart fewer." },
+	-- The Old Warden's rules (Shared/Folk): taken on freely, and lifted when
+	-- the floor's boss falls. Never Death's to roll.
+	rule_blunt = { name = "Rule of the Dull Blade", stat = "damage", weight = 0, rule = true, text = "Your spells strike %d%% weaker." },
+	rule_slow = { name = "Rule of the Quiet Step", stat = "speed", weight = 0, rule = true, text = "You move %d%% slower." },
+	rule_dash = { name = "Rule of the Tied Laces", stat = "dash_cd", weight = 0, rule = true, text = "Your dash returns %d%% slower." },
+	rule_heart = { name = "Rule of the Short Candle", stat = "max_hp", weight = 0, rule = true, text = "You carry one heart fewer." },
+	rule_mend = { name = "Rule of the Closed Kitchen", stat = "mendless", weight = 0, rule = true, text = "Nothing heals you." },
+	rule_bruise = { name = "Rule of the Thin Coat", stat = "bruise", weight = 0, rule = true, text = "Every hit costs half a heart more." },
+} :: { [string]: { name: string, stat: string, weight: number, text: string, rule: boolean? } }
+Death.RULES = {
+	{ id = "rule_blunt", amount = -0.25 },
+	{ id = "rule_slow", amount = -0.2 },
+	{ id = "rule_dash", amount = -0.4 },
+	{ id = "rule_heart", amount = -2 },
+	{ id = "rule_mend", amount = 1 },
+	{ id = "rule_bruise", amount = 1 },
 }
 Death.PAGE_CURSE = { id = "hollow_heart", amount = -2 }
 Death.PAGE_CHANCE = 0.5 -- of the book Death would offer, how often it is a page

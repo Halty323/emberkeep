@@ -64,6 +64,9 @@ function Stats.base(): Stats
 		vortex = 0,
 		phoenix = 0,
 		bloodlust = 0,
+		-- The Old Warden's rules (Shared/Death)
+		mendless = 0,
+		bruise = 0,
 	}
 end
 

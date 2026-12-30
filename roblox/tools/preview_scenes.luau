@@ -178,6 +178,44 @@ end
 
 -- Holding a Charged Wick, with two books' worth of name and two relics
 -- cracked by a Glass Sun.
+-- A fight that asks for something, with a foretold feat under it.
+function Scenes.fight(rig, w, h)
+	local client = run(rig, w, h)
+	client.set(client.storage.RunState, "Task", "Lanterns lit 2 of 4  ·  5 in the dark")
+	client.set(client.player, "Feat", "Win 3 fights without a scratch|1|3")
+	local first = string.split(client.player:GetAttribute("Relics") or "", ",")[1]
+	client.set(client.player, "Tuned", first)
+	return client
+end
+
+-- What someone you freed has for you: here the Tinker, with three relics.
+function Scenes.folk(rig, w, h)
+	local client = run(rig, w, h)
+	local Folk, Relics = client.shared("Folk"), client.shared("Relics")
+	local options = {}
+	for _, relic in Relics.list do
+		local better = Folk.tuning(relic.id)
+		if better and #options < 3 then
+			table.insert(options, {
+				name = relic.name,
+				description = better,
+				take = "Tune this one",
+				says = "HALF AS STRONG AGAIN",
+				good = 1,
+				color = Relics.RARITY_COLOR[relic.rarity],
+			})
+		end
+	end
+	client.receive("Offer", {
+		kind = "folk",
+		key = "folk:tinker:1",
+		title = "The Tinker",
+		line = "Which one shall she work on? She does one a climb.",
+		options = options,
+	})
+	return client
+end
+
 function Scenes.charge(rig, w, h)
 	return run(rig, w, h, {
 		Charge = 3,

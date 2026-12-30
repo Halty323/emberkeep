@@ -185,13 +185,14 @@ local function card(place: Instance, option, order: number, wide: number, onPick
 		foot, footColor = string.upper(option.tag), color
 	end
 	centred(face, foot, 13, footColor, 264, 18)
-	local take = Ui.button(face, if option.full then "Taken" elseif isBook then "Take up the book" else "Take this relic", nil, {
-		Name = "Take",
-		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 1, -16),
-		Size = UDim2.new(1, -34, 0, 46),
-		TextSize = 18,
-	})
+	local take =
+		Ui.button(face, option.take or (if option.full then "Taken" elseif isBook then "Take up the book" else "Take this relic"), nil, {
+			Name = "Take",
+			AnchorPoint = Vector2.new(0.5, 1),
+			Position = UDim2.new(0.5, 0, 1, -16),
+			Size = UDim2.new(1, -34, 0, 46),
+			TextSize = 18,
+		})
 	if option.full then
 		for _, piece in { b, take } do
 			piece:SetAttribute("Off", true)
@@ -365,7 +366,7 @@ function Menus.offer(message)
 				elseif draft then "Everyone drafts their own. The gate opens when all are done."
 				else "Choose one. Let it change the way you play."
 		)
-	local panel = overlay(message.title or "Choose", line, WIDE, 530)
+	local panel = overlay(message.title or "Choose", line, WIDE, 530, false, message.color)
 	local place = dealt(panel, widthOf(320), TALL)
 	for i, option in message.options do
 		card(place(i), option, i, widthOf(320), function()
@@ -373,8 +374,13 @@ function Menus.offer(message)
 			close()
 		end)
 	end
-	if message.kind == "relic" and not draft then
-		local later = Ui.button(panel, "Decide later", Ui.colors.button, { LayoutOrder = 4, Size = UDim2.fromOffset(260, 44) })
+	if (message.kind == "relic" or message.kind == "folk") and not draft then
+		local later = Ui.button(
+			panel,
+			if message.kind == "folk" then "Not today" else "Decide later",
+			Ui.colors.button,
+			{ LayoutOrder = 4, Size = UDim2.fromOffset(260, 44) }
+		)
 		later.Activated:Connect(close)
 	end
 end

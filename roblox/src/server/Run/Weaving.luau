@@ -153,7 +153,7 @@ local function aimedAt(ctx, origin: Vector3, dir: Vector3): Vector3
 		end
 	end
 	if best then
-		return Vector3.new(best.position.X, floor, best.position.Z)
+		return best.position
 	end
 	local far = math.min(reach, 9 * S)
 	if dir.Y < -0.05 then
@@ -161,7 +161,7 @@ local function aimedAt(ctx, origin: Vector3, dir: Vector3): Vector3
 	end
 	local wall = Spells.wallHit(run, origin, origin + ahead * far)
 	local at = if wall then wall.Position - ahead * 2 else origin + ahead * far
-	return Vector3.new(at.X, floor, at.Z)
+	return run.Foes.groundOf(run, at)
 end
 
 -- A spell of this cast at the hand, not yet let go.

@@ -934,6 +934,28 @@ local function quickJoin(model: Model): BasePart
 	return face
 end
 
+-- Where the freed people of the tower stand (Shared/Folk). Only the places:
+-- each player's own client puts up those that player has freed.
+Hearth.FOLK = {
+	tinker = Vector3.new(-34, 0, 23),
+	mapmaker = Vector3.new(-33, 0, -46),
+	nurse = Vector3.new(-21, 0, 35),
+	toymaker = Vector3.new(23, 0, 33),
+	teller = Vector3.new(19, 0, -42),
+	warden = Vector3.new(-38, 0, -1),
+} :: { [string]: Vector3 }
+
+local function folkSpots(model: Model)
+	for who, at in Hearth.FOLK do
+		local spot = part(model, "FolkSpot", Vector3.new(1, 0.2, 1), facing(at, Vector3.zero), WOOD, Enum.Material.Wood)
+		spot.Transparency = 1
+		spot.CanCollide = false
+		spot.CanQuery = false
+		spot:SetAttribute("Who", who)
+		spot:AddTag("FolkSpot")
+	end
+end
+
 function Hearth.build(): Built
 	local model = Instance.new("Model")
 	model.Name = "Hearth"
@@ -950,6 +972,7 @@ function Hearth.build(): Built
 	mirror(model)
 	deedWall(model)
 	local quick = quickJoin(model)
+	folkSpots(model)
 	model.Parent = Workspace
 	return {
 		model = model,

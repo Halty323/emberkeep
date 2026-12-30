@@ -14,6 +14,11 @@ What is in so far:
 - **What lies on the floor.** Water, wax, fire, ice, moss, glass and ink, plus spore and steam clouds, all reacting to your spells. Fire vents in the Kiln and pendulum blades in the Belfry.
 - **All twelve reactions,** including the ones the floor sets up (a foe in water is soaked, in wax waxed, on ice chilled).
 - **Rooms.** Each floor has fights, a boss, a rest room with a fire that mends a heart, and usually a reliquary and a shop. Most floors hide a secret room behind a cracked wall that a bomb opens (a cache or a gallery), and from floor 2 Death sometimes keeps an altar.
+- **Rooms with a shape.** Fights are laid out in 24 ways: bridges over pits, colonnades, library aisles, balconies, barricades, a market full of powder kegs. Foes find their way around, and a foe pushed into a pit is gone. (You climb out, half a heart poorer.)
+- **Fights that ask for something.** About half the fights have a twist: three waves, a lantern to keep burning, a runner to catch, or a blackout to light again. Now and then a cursed bell hangs in a cleared room, and ringing it brings the fight back harder, for a relic.
+- **Foes with an evening of their own.** Look through a doorway and they polish lanterns, doze and chase each other, or two kinds are fighting. Until one notices you, your first hit counts double.
+- **Six people to free.** Each climb a cage hangs over one fight, on one of the first floors. Win the fight and whoever is in it is free for good, with a room in your later climbs: the Tinker makes a relic half as strong again, the Mapmaker finds a second stair after each boss, the Nurse trades relics and hearts, the Toymaker swaps your held item, the Fortune Teller pays for a feat, and the Old Warden pays for a rule against yourself. They stand in the Hearth afterwards, and they talk about your last climb.
+- **Mice, moths and a cat.** Mice keep to the walls and run from you, moths gather at lanterns and follow bright spells, and some climbs a cat picks one of you to follow. You can stroke it.
 - **140 relics,** with the 33 pairings, the 8 element resonances and every relic power (orbiting motes, echoes, meteors, thunder, the phoenix and the rest). Nine of them are dark, and only Death offers those.
 - **Relics that cut both ways.** Sixteen are a gift for one book and a burden for another: Burning Glass melts a cast into one spell, Backwards Ink sends spells home to you, Short Fuse trades reach for strength. The card casts your own book with and without the relic and says what it would change. Sixteen plain ones are still about, and a choice never holds more than one of them.
 - **Great Relics.** After each boss you may take one of three relics that change how you play: charge five casts into one, drop a bomb with every dash, carry two books, have lanterns cast your spell. You carry one at a time. Four are open from the start and eight more come from the Wall of Deeds.
@@ -102,6 +107,10 @@ downed teammate by standing near them for 3 seconds.
 - **Deeds.** The Wall of Deeds stands at the west side of the Hearth. Pin a deed there and it shows at the left of the screen in a climb.
 - **Relics.** Look at the foot of a relic's card: green helps your book, red hurts it, gold does some of both. Is the choice worth a thought now?
 - **Great Relics.** One stand waits after a boss, and the Training Yard lends one to try. With Charged Wick, hold to fill the five lights under the crosshair and let go. With Storm Kite, jump again in the air. With Comet Stride, dash through a crowd.
+- **Rooms.** Push a foe into a pit with a gust or a dash. Does any layout feel cramped on the phone, or slow because foes hide in it?
+- **Quiet foes.** Stop in a doorway before you walk in. The first hit on a foe that has not seen you should be a big one.
+- **The cage.** On the first floor of your first climb, look up: someone hangs in a cage over one of the fights. Win it and they come down. Next climb, look for their room on the map.
+- **Two stairs.** With the Mapmaker free, each boss leaves two stairs. A sign over each names the floor, what bends it and what it pays.
 - **Fun of casting and dashing.** Try catching embers while you dash, and check that Kindle builds and fades, and that reactions pop.
 - **Lanterns.** Foes standing in lit pools should take more damage. Snuffers should put lanterns out, and your spells should relight them.
 - **The bosses.** The Warden has a lantern cone; in phase 2 shoot its lantern. The Sluice Mother hides under her flood; keep to the lantern islands and use ice to pin her. Burn the Mosskeeper's moss, then wilt all three bulbs together. Get off the Chandler's wax before the wick catches. Burn the Archivist. Strike the Kilnmother while her door is open. Jump the Hour Keeper's hands. Relight lanterns to dim the Last Light.
@@ -521,6 +530,9 @@ roblox/
   default.project.json   Rojo project: services, lighting, gravity
   rokit.toml             pinned tool versions
   src/shared/            ReplicatedStorage.Shared: pure game rules, used by server and client
+    Layouts, Ways        the 24 room layouts; how foes find their way round furniture and pits
+    Fights               the kinds of fight, and which rooms hold them
+    Folk, Figures        the six people: who is where, what they say and sell; their bodies and corners
     Rng                  seeded FNV-1a + mulberry32 (same hash as the Godot game)
     Config               every tunable number
     Floors, FloorGen     floor data and the seeded room-graph generator
@@ -588,6 +600,9 @@ roblox/
                          Weaving (casts living spellbooks), PageStand (torn pages),
                          Memory (wakings, grudges and deeds in a climb), Traits (the six elite
                          traits), Gifts (what woken things leave),
+                         Furnish (builds a layout), Footing (ledges, pits, falling),
+                         Life (what foes do before they notice you), Fights (waves, the hunt and
+                         the rest), Folk (the cage, their rooms and offers, the two stairs),
                          Actives (held items, bombs), Altar (Death), Yard (the Training Yard),
                          Guests (friends joining a climb in progress),
                          Raid (the gate, second chances, the way home),
@@ -598,6 +613,7 @@ roblox/
     CameraController     over-the-shoulder camera, first-person toggle
     Controls, Hud, Menus, SpellFx, Pickups, Ui
     WovenFx, BookPreview draw living spellbooks in the room, and casting on their cards
+    People, Critters     breathing, turning heads and speech over people; mice, moths and the cat
     WakeCards            the cards for what sleeps in the tower
     Lamplight            lights the interface's stone from the lanterns on the screen
     Motion, Icons        what moves in the interface (flames, embers, menus); its drawn pictures

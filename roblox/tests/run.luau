@@ -3457,6 +3457,162 @@ test("A party's tower: everything any of them has woken", function()
 	check(Climbs.wakes("quick", 1) and Climbs.wakes("daily", 1) and not Climbs.wakes("climb", 0) and not Climbs.wakes("raid", 3))
 end)
 
+local Folk = load("Folk")
+local Figures = load("Figures")
+
+test("Folk: six people, a cage a climb, and a room on the floors", function()
+	equal(#Folk.list, 6)
+	local everyone = {}
+	for _, person in Folk.list do
+		table.insert(everyone, person.id)
+	end
+	for seed = 1, 200 do
+		local who, floor = Folk.captive(seed, {}, everyone, 5)
+		equal(floor, 1, "the very first is on the first floor")
+		check(table.find(everyone, who))
+		local _, later = Folk.captive(seed, { "nurse" }, { "tinker" }, 2)
+		check(later >= 1 and later <= 2)
+		equal(Folk.captive(seed, everyone, {}, 5), nil, "nobody is left to free")
+		-- One friend visits once; six fill every floor, each once.
+		local visits, seen = {}, 0
+		for n = 1, 5 do
+			local id = Folk.resident(seed, n, 5, { "nurse" }, visits)
+			table.insert(visits, id)
+			seen += if id == "nurse" then 1 else 0
+		end
+		equal(seen, 1, "one friend, one visit")
+		visits = {}
+		for n = 1, 5 do
+			local id = Folk.resident(seed, n, 5, everyone, visits)
+			check(id ~= "" and not table.find(visits, id), "a new face on every floor")
+			check(n < 5 or (id ~= "warden" and id ~= "teller"), "nobody useless at the top")
+			table.insert(visits, id)
+		end
+	end
+end)
+
+test("Folk: their room joins a floor without moving anything else", function()
+	local missing = 0
+	for seed = 1, 120 do
+		local number = seed % 5 + 1
+		local plain = FloorGen.generate(seed * 77, number)
+		local plan = FloorGen.generate(seed * 77, number, { folk = "nurse" })
+		check(#FloorGen.validate(plan) == 0, table.concat(FloorGen.validate(plan), "; "))
+		for id, room in plain.rooms do
+			equal(plan.rooms[id].type, room.type)
+		end
+		local found = nil
+		for _, room in plan.rooms do
+			found = if room.type == "folk" then room else found
+		end
+		if found then
+			equal(found.folk, "nurse")
+			equal(#found.portals, 1)
+		else
+			missing += 1
+		end
+	end
+	check(missing <= 2, `{missing} floors without space`)
+end)
+
+test("Folk: two stairs, never to a floor already climbed", function()
+	for seed = 1, 300 do
+		local rng = Rng.new(seed)
+		local climbed = { Floors.climb(seed).themes[1] }
+		for number = 2, 5 do
+			local ways = Folk.ways(seed, number, climbed)
+			equal(#ways, 2)
+			check(ways[1].prize ~= ways[2].prize and ways[1].twist ~= ways[2].twist, "they always differ")
+			for _, way in ways do
+				check(not table.find(climbed, way.floor), `seed {seed}: {way.floor} twice`)
+				equal(Floors.byId[way.floor].band, Floors.BANDS[number])
+				check(way.twist ~= "" and not table.find(Floors.byId[way.floor].excludeTwists, way.twist))
+				equal(Folk.cleanWay(way).floor, way.floor)
+			end
+			if number < 5 then
+				check(ways[1].floor ~= ways[2].floor, "two different floors")
+			end
+			local way = rng:pick(ways)
+			table.insert(climbed, way.floor)
+			local plan = FloorGen.generate(seed, number, { floor = way.floor, twist = way.twist })
+			equal(plan.floorId, way.floor)
+			equal(plan.twist, way.twist)
+		end
+	end
+	equal(Folk.cleanWay({ floor = "nowhere" }), nil)
+end)
+
+test("Folk: tuning, feats and what they say", function()
+	check(string.find(Folk.tuning("warm_wax"), "35%%, now %+52%%"), Folk.tuning("warm_wax"))
+	local extra = Folk.extra({ "warm_wax", "warm_wax" }, { warm_wax = true })
+	check(math.abs(extra.damage - 0.175) < 1e-6, "one of two is tuned")
+	local many = 0
+	for id, relic in Relics.byId do
+		local said = Folk.tuning(id)
+		many += if said then 1 else 0
+		for stat, amount in relic.effects do
+			check(Folk.raised(stat, amount) >= amount, `{id} would lose {stat}`)
+		end
+	end
+	check(many >= 40, `she can work on {many}`)
+	local summary = { kills = 12, bestChain = 9 }
+	local told = Folk.tell("reaper", summary)
+	summary.kills = 40
+	equal(Folk.progress(told, summary), 28)
+	summary.kills = 400
+	equal(Folk.progress(told, summary), 40)
+	for seed = 1, 40 do
+		local feats = Folk.feats(summary, false, Rng.new(seed))
+		equal(#feats, 3)
+		for _, feat in feats do
+			check(feat.id ~= "chain" and feat.id ~= "wizard", "nothing done already, nothing without the means")
+		end
+	end
+	local last = { won = false, by = "a brute", floor = "The Crypt", book = "Ash Hymn", beat = "" }
+	for _, person in Folk.list do
+		local line = Folk.line(person.id, last, true, Rng.new(3))
+		check(not string.find(line, "{", 1, true), line)
+		check(table.find(person.hello, Folk.line(person.id, last, false, Rng.new(3))), "then they talk shop")
+		check(#person.plea < 100 and #person.thanks < 100 and #person.work < 100)
+	end
+	for seed = 1, 20 do
+		local line = Folk.line("merchant", last, true, Rng.new(seed))
+		check(not string.find(line, "{", 1, true) and not string.find(line, "limps"), line)
+	end
+	local clean = Folk.clean({ freed = { "nurse", "nurse", "nobody", 4 }, last = { won = 1, by = {}, book = "B" } })
+	equal(table.concat(clean.freed, ","), "nurse")
+	equal(clean.last.won, false)
+	equal(clean.last.by, "")
+end)
+
+test("Folk: a party shares whom it has freed, and a tower travels whole", function()
+	local tower = Waking.tower({
+		{ user = 1, record = Waking.newRecord(), bosses = {}, freed = { "nurse", "tinker" } },
+		{ user = 2, record = Waking.newRecord(), bosses = {}, freed = { "warden" } },
+	})
+	equal(#tower.freed, 3)
+	equal(#tower.missing, 3)
+	local all = {}
+	for _, person in Folk.list do
+		table.insert(all, person.id)
+	end
+	local mixed = Waking.tower({
+		{ user = 1, record = Waking.newRecord(), bosses = {}, freed = all },
+		{ user = 2, record = Waking.newRecord(), bosses = {}, freed = { "warden" } },
+	})
+	equal(#mixed.missing, 5, "whoever is new to a friend is locked up again")
+	tower.captive, tower.cage = "teller", 2
+	tower.visits = { "nurse", "" }
+	tower.ways["2"] = { floor = "kiln", twist = "dim", prize = "relic" }
+	local copy = Waking.cleanTower(tower)
+	equal(copy.captive, "teller")
+	equal(copy.cage, 2)
+	equal(copy.visits[1], "nurse")
+	equal(#copy.visits, 2)
+	equal(copy.ways["2"].floor, "kiln")
+	equal(#Waking.cleanTower({ freed = 3, visits = "x", ways = 1 }).freed, 0)
+end)
+
 test("Deeds: counting, keeping, pins and what a profile already proves", function()
 	equal(#Deeds.list, 17)
 	local record = Deeds.newRecord()
@@ -3597,6 +3753,94 @@ test("Great Relics: four for everyone, eight behind deeds, one at a time", funct
 	end
 	equal(simple, 16)
 	equal(both, 16)
+end)
+
+-- Rooms ------------------------------------------------------------------------
+
+local Layouts, Ways = load("Layouts"), load("Ways")
+
+test("Layouts: 24 of them, every one fits real floors and can be walked", function()
+	equal(#Layouts.list, 24, "layouts")
+	local seen, rooms = {}, 0
+	for seed = 1, 60 do
+		for number = 1, 5 do
+			local plan = FloorGen.generate(seed, number)
+			Layouts.furnish(plan)
+			for _, id in plan.order do
+				local room = plan.rooms[id]
+				if room.type ~= "combat" then
+					equal(room.layout, nil, `only fights are furnished, not {room.type}`)
+					continue
+				end
+				rooms += 1
+				local layout = room.layout
+				seen[layout.id] = (seen[layout.id] or 0) + 1
+				equal(Layouts.byId[layout.id].shape, Layouts.shapeOf(room), `{layout.id} fits its room`)
+				local mx, mz = Layouts.middle(room)
+				local grid = Layouts.gridOf(room, layout.pieces)
+				for _, door in Layouts.thresholds(plan, room) do
+					for _, piece in layout.pieces do
+						local r = Layouts.rectOf(piece, mx, mz)
+						check(
+							r.x0 >= door.x1 or r.x1 <= door.x0 or r.z0 >= door.z1 or r.z1 <= door.z0,
+							`{seed}/{number}: {piece.kind} of {layout.id} stands in a doorway`
+						)
+					end
+					check(Ways.nearest(grid, (door.x0 + door.x1) / 2, (door.z0 + door.z1) / 2, 4), `{layout.id}: a doorway is shut`)
+				end
+			end
+		end
+	end
+	for _, layout in Layouts.list do
+		check((seen[layout.id] or 0) >= rooms / 24 / 4, `{layout.id} is seen {seen[layout.id] or 0} times in {rooms} rooms`)
+	end
+	equal(seen.bare, nil, "no room goes without")
+end)
+
+test("Layouts: the same tower furnishes the same rooms, a champion's openly", function()
+	for seed = 1, 20 do
+		local a, b, c = FloorGen.generate(seed, 3), FloorGen.generate(seed, 3), FloorGen.generate(seed, 3)
+		Layouts.furnish(a)
+		Layouts.furnish(b)
+		for _, id in a.order do
+			if a.rooms[id].type == "combat" then
+				equal(a.rooms[id].layout.id, b.rooms[id].layout.id, "the same layout")
+				equal(#a.rooms[id].layout.pieces, #b.rooms[id].layout.pieces, "the same pieces")
+				Layouts.furnish(c, id)
+				local layout = Layouts.byId[c.rooms[id].layout.id]
+				check(layout.open, `{layout.id} leaves a champion room`)
+				for _, piece in layout.pieces do
+					check(piece.kind ~= "pit", "and no pits")
+				end
+			end
+		end
+	end
+end)
+
+test("Ways: straight when nothing is between, round when something is", function()
+	local cells = { ["0,0"] = true }
+	local wall = { x0 = 14, x1 = 34, z0 = 23, z1 = 25 }
+	local grid = Ways.new(cells, { wall }, {})
+	equal((Ways.toward(grid, 6, 6, 40, 6, 1)), nil, "nothing between")
+	-- Walk it: from one side of the wall to the other.
+	local x, z = 24, 14
+	for _ = 1, 200 do
+		local dx, dz = Ways.toward(grid, x, z, 24, 36, 1)
+		if not dx then
+			local far = math.sqrt((24 - x) ^ 2 + (36 - z) ^ 2)
+			if far < 1 then
+				break
+			end
+			dx, dz = (24 - x) / far, (36 - z) / far
+		end
+		x, z = x + dx * 0.5, z + dz * 0.5
+		check(not Ways.touches(wall, x, z, 0.6), `walked into the wall at {x}, {z}`)
+	end
+	check(math.abs(x - 24) < 1.5 and math.abs(z - 36) < 1.5, `got to {x}, {z}`)
+	-- An L's missing corner is not a way.
+	local bend = Ways.new({ ["0,0"] = true, ["1,0"] = true, ["0,1"] = true }, {}, {})
+	check(not Ways.straight(bend, 90, 24, 24, 90, 1), "not through the outer corner")
+	check(Ways.toward(bend, 90, 24, 24, 90, 1), "but round it")
 end)
 
 -- Report -------------------------------------------------------------------------

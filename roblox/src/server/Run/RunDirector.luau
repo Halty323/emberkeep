@@ -18,9 +18,12 @@ local Callouts = require(Shared.Callouts)
 local Climbs = require(Shared.Climbs)
 local Config = require(Shared.Config)
 local Dashes = require(Shared.Dashes)
+local FightKinds = require(Shared.Fights)
 local FloorGen = require(Shared.FloorGen)
+local FolkRules = require(Shared.Folk)
 local Floors = require(Shared.Floors)
 local Forge = require(Shared.Forge)
+local Layouts = require(Shared.Layouts)
 local Net = require(Shared.Net)
 local Pages = require(Shared.Pages)
 local Parties = require(Shared.Parties)
@@ -32,6 +35,7 @@ local Heat = require(Shared.Heat)
 local Rng = require(Shared.Rng)
 local Tree = require(Shared.Tree)
 local Twists = require(Shared.Twists)
+local Waking = require(Shared.Waking)
 local Woven = require(Shared.Woven)
 
 local Friends = require(script.Parent.Parent.Friends)
@@ -45,11 +49,15 @@ local Traits = require(script.Parent.Traits)
 local TreePowers = require(script.Parent.TreePowers)
 local Altar = require(script.Parent.Altar)
 local Foes = require(script.Parent.Foes)
+local Fights = require(script.Parent.Fights)
+local Folk = require(script.Parent.Folk)
+local Footing = require(script.Parent.Footing)
 local Gallery = require(script.Parent.Gallery)
 local Gifts = require(script.Parent.Gifts)
 local Greats = require(script.Parent.Greats)
 local Guests = require(script.Parent.Guests)
 local Hazards = require(script.Parent.Hazards)
+local Life = require(script.Parent.Life)
 local Loot = require(script.Parent.Loot)
 local Memory = require(script.Parent.Memory)
 local PageStand = require(script.Parent.PageStand)
@@ -184,6 +192,9 @@ function RunDirector.hurtClimber(run, climber, amount: number, source: string)
 	end
 	if landed then
 		climber.hurtHere = true
+		if climber.fight then
+			climber.fight.hurts += 1
+		end
 		if source == "the Hour Keeper's hand" then
 			climber.handTouched = true
 		end
@@ -309,6 +320,7 @@ local mapEvent = Net.event("Map")
 local function sendMap(run, player: Player)
 	local plan = run.world.plan
 	local rooms = {}
+	local whole = run.climbers[player] ~= nil and run.climbers[player].mapped == run.floorNumber
 	for _, id in plan.order do
 		local room = plan.rooms[id]
 		local cells = {}
@@ -320,7 +332,8 @@ local function sendMap(run, player: Player)
 	local portals = {}
 	-- The Cartographer (Hearthwood) sees where secret rooms hide.
 	local climber = run.climbers[player]
-	local hints = climber ~= nil and ((climber.tree ~= nil and climber.tree.flags.cartographer == true) or (climber.stats.compass or 0) > 0)
+	local hints = whole
+		or climber ~= nil and ((climber.tree ~= nil and climber.tree.flags.cartographer == true) or (climber.stats.compass or 0) > 0)
 	for id, portal in plan.portals do
 		local seam = run.world.seams[id]
 		table.insert(portals, {
@@ -342,9 +355,16 @@ local function sendMap(run, player: Player)
 		cell = Config.CELL,
 		rooms = rooms,
 		portals = portals,
+		whole = whole, -- the Mapmaker's copy
 	})
 end
 RunDirector.sendMap = sendMap
+
+-- The Mapmaker's copy: every room, walked or not.
+function RunDirector.showMap(run, player: Player)
+	run.climbers[player].mapped = run.floorNumber
+	mapEvent:FireClient(player, { op = "whole" })
+end
 
 function RunDirector.revealOnMap(_run, portalId: string)
 	mapEvent:FireAllClients({ op = "reveal", id = portalId })
@@ -420,6 +440,9 @@ local SUMMARY_NUMBERS = {
 	"bestHit",
 	"bestChain",
 	"downs",
+	"pages",
+	"clean",
+	"cleanBoss",
 }
 
 -- Whether this climb saves for picking up later: a solo climb, in a mode
@@ -446,6 +469,10 @@ function RunDirector.saveClimb(run)
 	for _, c in (climber :: any).curses or {} do
 		table.insert(curses, { id = c.id, amount = c.amount })
 	end
+	local tuned = {}
+	for id in (climber :: any).tuned or {} do
+		table.insert(tuned, id)
+	end
 	local floor = run.floorNumber
 	local record: Climbs.Resume = {
 		seed = run.seed,
@@ -468,6 +495,8 @@ function RunDirector.saveClimb(run)
 		wards = climber.wards,
 		active = climber.active or "",
 		curses = curses,
+		tuned = tuned,
+		told = (climber :: any).told,
 		summary = summary,
 		discoveries = table.clone(climber.summary.newDiscoveries),
 		roomsCleared = run.roomsCleared,
@@ -512,6 +541,13 @@ local function restore(run, climber, data): boolean
 	climber.wards = saved.wards
 	climber.active = if saved.active ~= "" then saved.active else nil
 	climber.kitGiven = true -- the kit came with the first floor
+	if saved.tuned and #saved.tuned > 0 then
+		c.tuned, c.tunedOnce = {}, true
+		for _, id in saved.tuned do
+			c.tuned[id] = true
+		end
+	end
+	c.told = saved.told
 	c.second = if saved.secondId then Forge.lookup(saved.secondId) else nil
 	Party.rebuild(climber)
 	if (climber.stats.two_books or 0) > 0 and not c.second then
@@ -552,6 +588,7 @@ local function loadTree(run, climber)
 		climber.treeSet = Growth.forClimb(data)
 		-- The gifts that can turn up are those of what they woke themselves.
 		climber.woken = if run.remembers or run.mode.practice then table.clone(data.waking.woken) else {}
+		climber.last = data.folk.last
 		climber.practice = run.daily and data.dailyScored == Calendar.openDay(run.seed, os.time())
 		Party.rebuild(climber)
 		if run.resume then
@@ -807,19 +844,27 @@ local function setRoomDoors(run, room, closed: boolean)
 	end
 end
 
-local function beginFight(run, room, trigger)
+-- `kind` is what sort of fight, when it is not the room's own
+-- (Shared/Fights).
+local function beginFight(run, room, trigger, kind: string?)
 	run.activeRoom = room.id
 	run.roomState[room.id] = "fighting"
 	setRoomDoors(run, room, true)
 	Spells.fx(run, { t = "shake", m = 0.25, p = room.center })
 	-- The whole party fights together: anyone outside is drawn in.
+	-- Whoever began it from a doorway stands just inside it.
 	local root = Party.root(trigger)
+	local door = root and root.Position
+	if root and not WorldBuilder.inside(run.world, room, root.Position, 2) then
+		door = WorldBuilder.wayIn(run.world, room, root.Position)
+	end
 	for _, climber in run.climbersList do
 		local r = Party.root(climber)
-		if r and root and not WorldBuilder.inside(run.world, room, r.Position, 2) then
+		if r and door and not WorldBuilder.inside(run.world, room, r.Position, 2) then
 			local character = climber.player.Character
 			if character then
-				character:PivotTo(root.CFrame * CFrame.new(run.rng:float(-4, 4), 2, 4))
+				local at = WorldBuilder.clearNear(run.world, room, door + Vector3.new(run.rng:float(-3, 3), 0, run.rng:float(-3, 3)), 1)
+				character:PivotTo(CFrame.new(at + Vector3.new(0, 3.5, 0)) * r.CFrame.Rotation)
 			end
 		end
 		Party.newRoom(climber)
@@ -836,13 +881,35 @@ local function beginFight(run, room, trigger)
 	if room.plan.hint then
 		RunDirector.announce(run, room.plan.hint[1], room.plan.hint[2], Raids.COLOR)
 	end
-	Foes.spawnEncounter(run, room)
+	if not Fights.begin(run, room, kind or room.plan.fight) and not Life.wake(run, room) then
+		Foes.spawnEncounter(run, room)
+	end
+	if room.feud and not kind then
+		RunDirector.announce(
+			run,
+			"They are at each other's throats",
+			"Wait it out, pick a side, or take them all.",
+			Color3.fromHex("e8c79a")
+		)
+	end
+	local startled = run.startled
+	run.startled = nil
+	if startled and startled.foe.alive and startled.climber.book then
+		-- The spell that began it.
+		local caster = startled.climber
+		Foes.damage(run, startled.foe, Spells.damageOf(caster, caster.book, caster.stats), { owner = caster, cause = "hit" })
+	end
+	if kind == "bell" then
+		return
+	end
 	Memory.fightBegan(run, room)
 	Altar.fightBegan(run, room)
 end
 
-local function buildStair(run, room)
-	local at = room.center + Vector3.new(0, 0, 0)
+RunDirector.fight = beginFight
+
+-- `way` is where this stair leads, when there is a choice (Run/Folk).
+local function buildStair(run, at: Vector3, way)
 	local column = Instance.new("Part")
 	column.Name = "Stair"
 	column.Anchored = true
@@ -851,11 +918,12 @@ local function buildStair(run, room)
 	column.Size = Vector3.new(Config.WALL_HEIGHT + 30, 7, 7)
 	column.CFrame = CFrame.new(at + Vector3.new(0, (Config.WALL_HEIGHT + 30) / 2, 0)) * CFrame.Angles(0, 0, math.rad(90))
 	column.Material = Enum.Material.Neon
-	column.Color = Color3.fromHex("ffd27a")
+	local color = if way then Floors.byId[way.floor].look.lamp else Color3.fromHex("ffd27a")
+	column.Color = color
 	column.Transparency = 0.55
 	column.Parent = run.world.interact
 	local light = Instance.new("PointLight")
-	light.Color = Color3.fromHex("ffd27a")
+	light.Color = color
 	light.Range = 30
 	light.Brightness = 3
 	light.Parent = column
@@ -864,6 +932,14 @@ local function buildStair(run, room)
 		then (if run.raid then "On to the next wing" else "Climb the stair")
 		else "Climb to the light"
 	prompt.ObjectText = "The way up"
+	if way then
+		-- The sign over it: the floor, what bends it, and what it pays.
+		local name, twist, prize = Folk.sign(way)
+		prompt.ActionText = `Climb to {name}`
+		prompt.ObjectText = prize
+		column:SetAttribute("Way", `{name}|{twist}|{prize}`)
+		column:AddTag("Way")
+	end
 	prompt.HoldDuration = 0.6
 	prompt.MaxActivationDistance = 12
 	prompt.RequiresLineOfSight = false
@@ -880,7 +956,15 @@ local function buildStair(run, room)
 			return
 		end
 		run.phase = "ending"
-		RunDirector.announce(run, "The way up", `{player.DisplayName} climbs toward the light`, Color3.fromHex("ffd27a"))
+		if way then
+			Folk.take(run, way)
+		end
+		RunDirector.announce(
+			run,
+			if way then Floors.byId[way.floor].name else "The way up",
+			`{player.DisplayName} climbs toward the light`,
+			Color3.fromHex("ffd27a")
+		)
 		task.delay(2.5, function()
 			if run.floorNumber < run.lastFloor then
 				RunDirector.nextFloor(run)
@@ -895,9 +979,24 @@ local function clearRoom(run, room)
 	if run.raid then
 		Raid.fightOver(run, room)
 	end
+	local kind = run.fight and run.fight.kind
+	Fights.won(run)
 	Foes.clearScenery(run, room)
 	run.activeRoom = nil
 	run.roomState[room.id] = "cleared"
+	if kind == "bell" then
+		-- The room was won before: only the bell's own prize.
+		setRoomDoors(run, room, false)
+		Spells.clearAll(run)
+		Fights.roomCleared(run, room, kind)
+		for _, climber in run.climbersList do
+			if climber.downed then
+				Party.revive(climber)
+			end
+			Powers.onRoomCleared(run, climber)
+		end
+		return
+	end
 	run.roomsCleared += 1
 	-- For floor masteries: rooms cleared on each floor theme.
 	run.floorRooms = run.floorRooms or {}
@@ -909,9 +1008,18 @@ local function clearRoom(run, room)
 	Altar.roomCleared(run, room)
 	PageStand.roomCleared(run, room)
 	Memory.roomCleared(run, room)
+	Fights.roomCleared(run, room, kind)
 	if room.plan.type == "boss" then
 		Loot.reliquary(run, room.center + Vector3.new(0, 0, -12), 3, 2.5, `boss:{run.floorNumber}`)
-		buildStair(run, room)
+		local ways = Folk.ways(run)
+		if ways then
+			for i, way in ways do
+				buildStair(run, room.center + Vector3.new(if i == 1 then -8 else 8, 0, 6), way)
+			end
+			RunDirector.announce(run, "Two stairs", "The Mapmaker found another way up. Choose where to go.", Color3.fromHex("9fd3ff"))
+		else
+			buildStair(run, room.center)
+		end
 		if not run.raid and run.floorNumber < run.lastFloor then
 			local lacking = false
 			for _, climber in run.climbersList do
@@ -946,6 +1054,7 @@ local function clearRoom(run, room)
 		Powers.onRoomCleared(run, climber)
 		Memory.fightWon(run, climber)
 	end
+	Folk.roomCleared(run, room)
 end
 
 function RunDirector.bossDefeated(run, foe)
@@ -1013,7 +1122,7 @@ local function buildRest(run, room)
 	end)
 end
 
-local function tickRooms(run)
+local function tickRooms(run, dt: number)
 	if run.phase ~= "play" then
 		return
 	end
@@ -1024,12 +1133,20 @@ local function tickRooms(run)
 		if runState:GetAttribute("Remaining") ~= left then
 			runState:SetAttribute("Remaining", left)
 		end
-		if left == 0 then
+		local goesOn = Fights.goesOn(run, dt)
+		if goesOn == nil then
+			goesOn = left > 0
+		end
+		if not goesOn then
 			runState:SetAttribute("Remaining", nil)
 			clearRoom(run, room)
 		end
 		return
 	end
+	if run.startled then
+		return beginFight(run, run.world.rooms[run.startled.room], run.startled.climber)
+	end
+	Life.look(run)
 	for _, climber in run.climbersList do
 		if climber.downed or not climber.book then
 			continue
@@ -1102,10 +1219,28 @@ local function buildFloor(run, players: { Player })
 	local plan = if run.raid
 		then RaidWings.plan(run.floorNumber, run.seed)
 		elseif run.mode.practice then FloorGen.yard(run.seed)
-		else FloorGen.generate(run.seed, run.floorNumber)
+		else FloorGen.generate(run.seed, run.floorNumber, Folk.bent(run))
 	-- How far up the tower the foes think they are. A raid's wings are
 	-- harder than the floors of the same number.
 	run.depth = run.floorNumber + (if run.raid then 1 else 0)
+	if not run.raid and not run.mode.practice then
+		-- A champion needs room to move.
+		local placed = if run.remembers then Waking.place(plan, run.tower) else nil
+		Layouts.furnish(plan, placed and placed.champion and placed.champion.room)
+		local keep: { [string]: any } = {}
+		if placed then
+			for id in placed.grudges do
+				keep[id] = true
+			end
+			for id in placed.elites do
+				keep[id] = true
+			end
+			if placed.champion then
+				keep[placed.champion.room] = true
+			end
+		end
+		FightKinds.assign(plan, keep, run.gentle)
+	end
 	run.world = WorldBuilder.build(plan, Config.FLOOR_ORIGIN, Workspace, run.rules.dead)
 	run.floorIds = run.floorIds or {}
 	if not table.find(run.floorIds, plan.floorId) then
@@ -1130,6 +1265,12 @@ local function buildFloor(run, players: { Player })
 	end
 	Hazards.build(run)
 	Gallery.hang(run, players)
+	run.bells = {}
+	for _, room in run.world.rooms do
+		if room.plan.bell then
+			Fights.hang(run, room)
+		end
+	end
 	for id, room in run.world.rooms do
 		local kind = room.plan.type
 		if
@@ -1140,6 +1281,7 @@ local function buildFloor(run, players: { Player })
 			or kind == "secret"
 			or kind == "dark"
 			or kind == "yard"
+			or kind == "folk"
 		then
 			run.roomState[id] = "cleared"
 		end
@@ -1181,6 +1323,7 @@ local function buildFloor(run, players: { Player })
 	else
 		PageStand.floorBuilt(run)
 	end
+	Folk.floorBuilt(run)
 	if run.mode.practice then
 		Yard.build(run, offerBooks, function(r, player)
 			RunDirector.leave(r, player, "lobby")
@@ -1207,6 +1350,10 @@ function RunDirector.toFloor(run, number: number)
 	Gifts.clearFloor(run)
 	Rules.clearFloor(run)
 	Greats.clearFloor(run)
+	Footing.clearFloor(run)
+	Fights.clearFloor(run)
+	Folk.clearFloor(run)
+	Life.clearFloor(run)
 	Foes.clearAll(run)
 	Spells.clearAll(run)
 	Loot.clearAll(run)
@@ -1234,6 +1381,7 @@ end
 
 function RunDirector.nextFloor(run)
 	RunDirector.toFloor(run, run.floorNumber + 1)
+	Folk.arrive(run)
 	RunDirector.saveClimb(run)
 	-- The daily climb: reaching the second floor spends the scored attempt.
 	if run.daily and run.floorNumber == 2 then
@@ -1492,6 +1640,10 @@ local function pay(run, climber, won: boolean, wing: { seconds: number }?, done:
 				profile.shelf = if page then Pages.write(page) else ""
 			end
 			extraLines = Retention.afterClimb(player, profile, climb, os.time())
+			Folk.remember(run, climber, profile, won)
+			if climber.freedNow then
+				table.insert(extraLines, 1, `{FolkRules.byId[climber.freedNow].name} lives in the Hearth now`)
+			end
 			memory = Memory.settleClimb(run, climber, profile, won, summary.floorsCleared, deeds)
 		end)
 		local unlocks = table.clone(extraLines)
@@ -1729,6 +1881,9 @@ function RunDirector.finish(run, won: boolean)
 	runState:SetAttribute("Remaining", nil)
 	runState:SetAttribute("BossName", nil)
 	Spells.clearAll(run)
+	Fights.clearFloor(run)
+	Folk.clearFloor(run)
+	Life.clearFloor(run)
 	Foes.clearAll(run)
 	local seconds = os.clock() - run.startedAt
 	local party = partyOf(run)
@@ -1777,6 +1932,9 @@ function RunDirector.destroy(run)
 	Gifts.clearFloor(run)
 	Rules.clearFloor(run)
 	Greats.clearFloor(run)
+	Fights.clearFloor(run)
+	Folk.clearFloor(run)
+	Life.clearFloor(run)
 	Foes.clearAll(run)
 	Spells.clearAll(run)
 	Loot.clearAll(run)
@@ -1973,10 +2131,15 @@ function RunDirector.start(players: { Player }, seed: number, opts)
 		Raid = Raid,
 		Gifts = Gifts,
 		Greats = Greats,
+		Life = Life,
+		Fights = Fights,
 		Memory = Memory,
+		calm = {}, -- foes in rooms nobody has walked into, by room
+		bells = {},
 	}
 	active = run
 	Memory.begin(run, opts and opts.tower)
+	Folk.begin(run)
 	if raid then
 		Raid.begin(run, raid, opts.party or #players)
 	end
@@ -1998,6 +2161,7 @@ function RunDirector.start(players: { Player }, seed: number, opts)
 		if run.phase == "play" or run.phase == "ending" then
 			Spells.step(run, dt)
 			Foes.step(run, dt)
+			Life.step(run, dt)
 			Hazards.step(run, dt)
 			Powers.step(run, dt)
 			Actives.step(run, dt)
@@ -2015,9 +2179,11 @@ function RunDirector.start(players: { Player }, seed: number, opts)
 				Party.tick(climber, step)
 			end
 			if run.phase == "play" then
-				tickRooms(run)
+				tickRooms(run, step)
 				tickRekindle(run, step)
 				Loot.step(run)
+				Footing.step(run)
+				Folk.step(run)
 			end
 			if run.raid and run.phase == "play" then
 				Raid.step(run)
@@ -2116,6 +2282,8 @@ function RunDirector.bindRemotes(onReturn: ((Player) -> ())?)
 			if run.raid then
 				Raid.chose(run, climber, key)
 			end
+		elseif kind == "folk" and type(key) == "string" and type(index) == "number" then
+			Folk.choose(run, climber, key, math.floor(index))
 		elseif kind == "page" and type(key) == "string" then
 			PageStand.choose(run, climber, key, payload.what, payload.to)
 		elseif kind == "wake" and type(key) == "string" and run.phase == "results" then

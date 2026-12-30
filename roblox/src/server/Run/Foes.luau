@@ -17,6 +17,7 @@ local FoeKinds = require(Shared.Foes)
 local Raids = require(Shared.Raids)
 local Rng = require(Shared.Rng)
 local Stats = require(Shared.Stats)
+local Ways = require(Shared.Ways)
 
 local Party = require(script.Parent.Party)
 local Spells = require(script.Parent.Spells)
@@ -258,7 +259,8 @@ function Foes.spawn(run, kind: string, room, position: Vector3, opts)
 		def = def,
 		spec = KINDS[kind] or {},
 		room = room,
-		position = Vector3.new(position.X, run.world.origin.Y, position.Z),
+		position = WorldBuilder.onFloor(run.world, position),
+		below = if room then room.rise or 0 else 0, -- how much lower than the highest floor it may stand
 		lift = if def.flying then 6 else 0,
 		facing = Vector3.new(0, 0, -1),
 		radius = radius,
@@ -331,7 +333,7 @@ function Foes.spawn(run, kind: string, room, position: Vector3, opts)
 	if room then
 		room.progressAt = math.max(room.progressAt or 0, os.clock())
 	end
-	if not foe.inert then
+	if not foe.inert and not run.quiet then
 		Spells.fx(run, { t = "burst", p = Foes.center(foe), c = def.color, n = 8 })
 	end
 	place(foe)
@@ -449,7 +451,7 @@ function Foes.target(run, foe)
 end
 
 function Foes.groundOf(run, p: Vector3): Vector3
-	return Vector3.new(p.X, run.world.origin.Y, p.Z)
+	return WorldBuilder.onFloor(run.world, p)
 end
 
 function Foes.targetPosition(run, foe): Vector3?
@@ -528,7 +530,7 @@ end
 
 -- A climber is low enough to be caught by something on the floor.
 function Foes.onGround(run, root: BasePart, tolerance: number?): boolean
-	return root.Position.Y - run.world.origin.Y < (tolerance or 4.8)
+	return root.Position.Y - WorldBuilder.groundAt(run.world, root.Position) < (tolerance or 4.8)
 end
 
 function Foes.hurtNear(run, at: Vector3, radius: number, source: string, ground: boolean?)
@@ -777,6 +779,17 @@ function Foes.damage(run, foe, amount: number, info): number
 	if (foe.marks.tide or 0) > now and info.owner and (info.owner.stats.undertow or 0) > 0 then
 		dealt *= 1 + info.owner.stats.undertow
 	end
+	if foe.unaware and cause ~= "dot" and info.owner then
+		dealt *= run.Life.UNSEEN
+		table.insert(
+			run.hitQueue,
+			{ p = Foes.center(foe) + Vector3.new(0, foe.height / 2 + 1.6, 0), r = "Unseen!", c = Color3.fromHex("ffd27a") }
+		)
+	end
+	if info.owner and cause ~= "dot" then
+		run.Life.notice(run, foe)
+		foe.camp = nil -- whoever strikes it has its whole attention
+	end
 	if info.owner and info.owner.curseDamage then
 		dealt *= info.owner.curseDamage
 	end
@@ -924,8 +937,15 @@ function Foes.kill(run, foe, killer)
 	end
 	local model = foe.model
 	if model and foe.body then
-		TweenService:Create(foe.body, TweenInfo.new(0.18), { Size = foe.body.Size * 0.2, Transparency = 1 }):Play()
-		Debris:AddItem(model, 0.2)
+		if foe.fell then
+			local pit = WorldBuilder.pitNear(run.world, foe.position)
+			local down = TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+			TweenService:Create(foe.body, down, { CFrame = CFrame.new(pit - Vector3.new(0, 14, 0)), Size = foe.body.Size * 0.6 }):Play()
+			Debris:AddItem(model, 0.5)
+		else
+			TweenService:Create(foe.body, TweenInfo.new(0.18), { Size = foe.body.Size * 0.2, Transparency = 1 }):Play()
+			Debris:AddItem(model, 0.2)
+		end
 	end
 	if foe.cleanup then
 		for _, thing in foe.cleanup do
@@ -952,6 +972,99 @@ function Foes.own(foe, thing: Instance)
 end
 
 -- The loop ---------------------------------------------------------------
+
+-- Over the edge. Most foes are gone for good, and it counts for whoever
+-- sent them; the great ones climb out again, the worse for it.
+local FALL_SHARE = 0.25
+local FALL_CREDIT = 5
+
+local function fall(run, foe, edge: Vector3)
+	local owner = if foe.lastHitBy and os.clock() - foe.hurtAt < FALL_CREDIT then foe.lastHitBy else nil
+	foe.knock = Vector3.zero
+	foe.chargeTime = 0
+	Spells.fx(run, { t = "burst", p = Foes.center(foe), c = Color3.fromHex("8a8478"), n = 10 })
+	table.insert(run.hitQueue, { p = Foes.center(foe) + Vector3.new(0, foe.height / 2 + 1, 0), r = "Fell", c = Color3.fromHex("c9c4b8") })
+	foe.position = edge
+	if foe.elite ~= "" or foe.grudges or foe.champion or foe.spec.keepsFooting then
+		foe.dazedUntil = os.clock() + 1
+		Foes.damage(run, foe, foe.maxHp * FALL_SHARE, { owner = owner, cause = "fall" })
+	else
+		foe.fell = true
+		foe.elite = ""
+		Foes.kill(run, foe, owner)
+	end
+	if owner then
+		owner.summary.pushed = (owner.summary.pushed or 0) + 1
+	end
+end
+Foes.fall = fall
+
+-- Pushes a point out of a rect it is within `r` of (studs from the floor's
+-- corner). Returns the point, and whether it had to be moved.
+local function outOf(rect, x: number, z: number, r: number): (number, number, boolean)
+	local cx, cz = math.clamp(x, rect.x0, rect.x1), math.clamp(z, rect.z0, rect.z1)
+	local dx, dz = x - cx, z - cz
+	local d2 = dx * dx + dz * dz
+	if d2 >= r * r then
+		return x, z, false
+	end
+	if d2 > 1e-6 then
+		local k = r / math.sqrt(d2)
+		return cx + dx * k, cz + dz * k, true
+	end
+	local left, right, near, far = x - rect.x0, rect.x1 - x, z - rect.z0, rect.z1 - z
+	local least = math.min(left, right, near, far)
+	if least == left then
+		return rect.x0 - r, z, true
+	elseif least == right then
+		return rect.x1 + r, z, true
+	elseif least == near then
+		return x, rect.z0 - r, true
+	end
+	return x, rect.z1 + r, true
+end
+
+-- Furniture stops a foe, unless it charges through it; so does the edge of
+-- a pit, unless something throws it over.
+local BODY = Ways.ROOM - 0.1 -- wide foes squeeze through where the way leads
+
+local function around(run, foe, next: Vector3): Vector3?
+	local room = foe.room
+	local origin = run.world.origin
+	local x, z = next.X - origin.X, next.Z - origin.Z
+	local r = math.min(foe.radius, BODY)
+	local charging = foe.chargeTime > 0
+	for i = #room.blocks, 1, -1 do
+		local block = room.blocks[i]
+		if not Ways.touches(block.rect, x, z, r) then
+			continue
+		end
+		if charging and block.prop then
+			run.Loot.breakProp(run, block.prop, nil)
+			continue
+		end
+		local moved
+		x, z, moved = outOf(block.rect, x, z, r)
+		if moved and charging then
+			foe.chargeTime = 0
+			charging = false
+			Spells.fx(run, { t = "burst", p = Foes.center(foe), c = Color3.fromHex("a08462"), n = 6 })
+			if foe.spec.hitWall then
+				foe.spec.hitWall(run, foe)
+			end
+		end
+	end
+	for _, pit in room.pits do
+		if x > pit.x0 and x < pit.x1 and z > pit.z0 and z < pit.z1 then
+			if charging or foe.knock.Magnitude > 4 then
+				fall(run, foe, foe.position)
+				return nil
+			end
+		end
+		x, z = outOf(pit, x, z, 0.4)
+	end
+	return Vector3.new(origin.X + x, next.Y, origin.Z + z)
+end
 
 local function moveFoe(run, foe, velocity: Vector3, dt: number)
 	local next = foe.position + velocity * dt
@@ -990,9 +1103,61 @@ local function moveFoe(run, foe, velocity: Vector3, dt: number)
 				next = Vector3.new(block.position.X, next.Y, block.position.Z) + away.Unit * need
 			end
 		end
+		if #room.blocks + #room.pits > 0 then
+			local clear = around(run, foe, next)
+			if not clear then
+				return -- it fell
+			end
+			next = clear
+		end
 	end
 	foe.position = Vector3.new(next.X, foe.position.Y, next.Z)
 end
+
+-- Where a foe has to head to get somewhere, when something stands between:
+-- worked out a few times a second (Shared/Ways).
+local function steer(run, foe, move: Vector3, to: Vector3): Vector3
+	local room = foe.room
+	if foe.def.flying or foe.def.ghost or #room.blocks + #room.pits == 0 then
+		return move
+	end
+	local now = os.clock()
+	if now >= (foe.wayUntil or 0) then
+		foe.wayUntil = now + 0.2
+		local o = run.world.origin
+		local x, z = Ways.toward(
+			WorldBuilder.gridOf(run.world, room),
+			foe.position.X - o.X,
+			foe.position.Z - o.Z,
+			to.X - o.X,
+			to.Z - o.Z,
+			math.min(foe.radius, BODY)
+		)
+		foe.way = if x and z then Vector3.new(x, 0, z) else nil
+	end
+	return if foe.way then foe.way * move.Magnitude else move
+end
+Foes.steer = steer
+Foes.move = moveFoe
+
+-- Feet on the floor: up a ledge, down again, and out of a pit it leapt into.
+local HOP = 16 -- studs a second
+local function stand(run, foe, dt: number)
+	local room = foe.room
+	if not room or foe.thrown then
+		return
+	end
+	if #room.pits > 0 and not foe.def.flying and not foe.def.ghost and foe.lift < 1 and WorldBuilder.pitAt(run.world, foe.position) then
+		foe.position = WorldBuilder.clearNear(run.world, room, foe.position, 1)
+	end
+	if room.rise > 0 then
+		local floor = WorldBuilder.groundAt(run.world, foe.position)
+		local y = foe.position.Y + math.clamp(floor - foe.position.Y, -HOP * dt, HOP * dt)
+		foe.position = Vector3.new(foe.position.X, y, foe.position.Z)
+		foe.below = run.world.origin.Y + room.rise - y
+	end
+end
+Foes.stand = stand
 
 local function dashThrough(run, foe)
 	if not foe.targetable or foe.inert then
@@ -1144,6 +1309,9 @@ function Foes.step(run, dt: number)
 		if not foe.alive then
 			continue
 		end
+		if foe.unaware and run.Life.unaware(run, foe, dt) then
+			continue
+		end
 		-- From here on, whatever hurts a climber is this foe's doing.
 		run.actor = foe
 		if foe.ghostly then
@@ -1186,13 +1354,29 @@ function Foes.step(run, dt: number)
 				c.dist = dist2(c.to, foe.position)
 			end
 			local behave = foe.spec.behave
-			if behave then
+			-- Things on its mind other than climbers: a rival, a lantern to
+			-- put out, or getting away with the prize.
+			local other = nil
+			if foe.quarry then
+				other = run.Fights.flee(run, foe)
+			elseif foe.camp then
+				other = run.Life.feuding(run, foe, dt)
+			elseif foe.errand then
+				other = run.Fights.errand(run, foe)
+			end
+			if other then
+				move = other
+				c.to = nil
+			elseif behave then
 				move = behave(run, foe, dt, c) or Vector3.zero
 			elseif c.to then
 				move = c.dir
 			end
 			if foe.fleeing and now < foe.fleeing and c.to then
 				move = -c.dir * 1.3
+			end
+			if c.to and move:Dot(c.dir) > 0.35 * move.Magnitude then
+				move = steer(run, foe, move, c.to)
 			end
 		end
 		if foe.heldUntil > now then
@@ -1213,7 +1397,11 @@ function Foes.step(run, dt: number)
 		foe.knock = foe.knock * math.max(0, 1 - dt * 8)
 		if velocity.Magnitude > 0.01 and foe.spec.moves ~= false then
 			moveFoe(run, foe, velocity, dt)
+			if not foe.alive then
+				continue
+			end
 		end
+		stand(run, foe, dt)
 		if move.Magnitude > 0.01 and foe.spec.turns ~= false then
 			foe.facing = foe.facing:Lerp(flat(move), math.min(1, dt * 8))
 		elseif foe.chargeTime > 0 then
@@ -1429,7 +1617,13 @@ function Foes.spawnEncounter(run, room, opts)
 		end
 	else
 		local roster = Foes.rosterFor(run)
-		plan = Foes.compose(roster, Foes.eliteChance(run), Foes.encounterCount(run, room), rng, run.Memory.traits(run))
+		plan = Foes.compose(
+			roster,
+			opts and opts.chance or Foes.eliteChance(run),
+			opts and opts.count or Foes.encounterCount(run, room),
+			rng,
+			run.Memory.traits(run)
+		)
 		if not opts then
 			-- What has woken, and whoever holds a grudge.
 			plan = run.Memory.reshape(run, room, plan, function(count)
@@ -1439,16 +1633,19 @@ function Foes.spawnEncounter(run, room, opts)
 	end
 	local spawned = {}
 	local positions = {}
+	local function somewhere(): Vector3
+		return if opts and opts.spot then opts.spot(rng, positions) else Foes.spot(run, room, rng, positions)
+	end
 	for i, entry in plan do
 		local spot
 		if entry.kind == "rootling" and entry.partner and entry.partner < i and spawned[entry.partner] then
 			local partner = spawned[entry.partner]
 			spot = partner.position + Spells.yaw(Vector3.new(3.5 * S, 0, 0), rng:float(0, math.pi * 2))
 			if not WorldBuilder.inside(run.world, room, spot, 4) then
-				spot = Foes.spot(run, room, rng, positions)
+				spot = somewhere()
 			end
 		else
-			spot = Foes.spot(run, room, rng, positions)
+			spot = somewhere()
 		end
 		table.insert(positions, spot)
 		spawned[i] = Foes.spawn(run, entry.kind, room, spot, { summoned = opts and opts.summoned, wave = opts and opts.wave })

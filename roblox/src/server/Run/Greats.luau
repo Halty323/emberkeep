@@ -228,7 +228,7 @@ local function standTwin(run, climber, root: BasePart)
 	if climber.twin then
 		climber.twin.model:Destroy()
 	end
-	local floor = Vector3.new(root.Position.X, run.world.origin.Y, root.Position.Z)
+	local floor = run.Foes.groundOf(run, root.Position)
 	local face = flat(root.CFrame.LookVector)
 	local at = CFrame.lookAt(floor, floor + (if face.Magnitude > 0.1 then face else Vector3.zAxis))
 	local model = Instance.new("Model")

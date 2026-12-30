@@ -18,6 +18,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Deeds = require(Shared.Deeds)
+local Folk = require(Shared.Folk)
 local Net = require(Shared.Net)
 local Items = require(Shared.Items)
 local Relics = require(Shared.Relics)
@@ -183,6 +184,7 @@ local function refreshRelics()
 		child:Destroy()
 	end
 	local cracked = `,{player:GetAttribute("Cracked") or ""},`
+	local tuned = `,{player:GetAttribute("Tuned") or ""},`
 	local list = {}
 	for _, id in string.split(player:GetAttribute("Relics") or "", ",") do
 		if Relics.byId[id] then
@@ -202,6 +204,11 @@ local function refreshRelics()
 			Relics.RARITY_COLOR[relic.rarity],
 			{ Name = "Relic", BackgroundTransparency = if broken then 0.75 else 0 }
 		)
+		if string.find(tuned, `,{relic.id},`, 1, true) then
+			-- The Tinker's mark: a bright heart in it.
+			Ui.diamond(relicRow, Vector2.new(12 + (i - 1) * 17, 8), 2.6, C.shadow, { Name = "Tuned" })
+			Ui.diamond(relicRow, Vector2.new(12 + (i - 1) * 17, 8), 1.7, Color3.new(1, 1, 1), { Name = "Tuned" })
+		end
 	end
 end
 
@@ -228,7 +235,8 @@ end
 -- "id:progress" for each deed this player pinned (server Run/Memory).
 local shownPins = nil
 local function refreshPins()
-	local pins = player:GetAttribute("Pins") or ""
+	local feat = player:GetAttribute("Feat") or "" -- what the Fortune Teller foretold
+	local pins = feat .. "#" .. (player:GetAttribute("Pins") or "")
 	pinRows.Position = UDim2.fromOffset(6, if cursesLabel.Visible then 166 else 148)
 	if pins == shownPins then
 		return
@@ -240,27 +248,34 @@ local function refreshPins()
 		end
 	end
 	local order = 0
-	for id, n in string.gmatch(pins, "([%w_]+):(%d+)") do
+	local function add(text: string, n: string, need: number, color: Color3)
+		order += 1
+		local row = Ui.frame(pinRows, { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 18), LayoutOrder = order })
+		Ui.diamond(row, Vector2.new(6, 9), 4.5, color)
+		local counts = need > 1
+		Ui.text(row, text, 11, C.text, {
+			Position = UDim2.fromOffset(17, 0),
+			Size = UDim2.new(1, if counts then -72 else -17, 1, 0),
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			Font = Ui.bodyFont,
+		})
+		if counts then
+			Ui.text(row, `{n}/{need}`, 11, C.gold, {
+				AnchorPoint = Vector2.new(1, 0),
+				Position = UDim2.fromScale(1, 0),
+				Size = UDim2.new(0, 52, 1, 0),
+				TextXAlignment = Enum.TextXAlignment.Right,
+			})
+		end
+	end
+	local text, done, need = string.match(feat, "^(.*)|(%d+)|(%d+)$")
+	if text then
+		add(text, done, tonumber(need), Folk.byId.teller.color)
+	end
+	for id, n in string.gmatch(string.match(pins, "#(.*)$") or "", "([%w_]+):(%d+)") do
 		local deed = Deeds.byId[id]
 		if deed then
-			order += 1
-			local row = Ui.frame(pinRows, { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 18), LayoutOrder = order })
-			Ui.diamond(row, Vector2.new(6, 9), 4.5, Deeds.COLORS[deed.opens])
-			local counts = deed.need > 1
-			Ui.text(row, deed.text, 11, C.text, {
-				Position = UDim2.fromOffset(17, 0),
-				Size = UDim2.new(1, if counts then -72 else -17, 1, 0),
-				TextTruncate = Enum.TextTruncate.AtEnd,
-				Font = Ui.bodyFont,
-			})
-			if counts then
-				Ui.text(row, `{n}/{deed.need}`, 11, C.gold, {
-					AnchorPoint = Vector2.new(1, 0),
-					Position = UDim2.fromScale(1, 0),
-					Size = UDim2.new(0, 52, 1, 0),
-					TextXAlignment = Enum.TextXAlignment.Right,
-				})
-			end
+			add(deed.text, n, deed.need, Deeds.COLORS[deed.opens])
 		end
 	end
 end
@@ -324,9 +339,14 @@ local function refreshRun()
 	Motion.fill(downedFill, player:GetAttribute("Rekindle") or 0, 0.15)
 end
 
+local roomColor = C.muted
 local function refreshRoom()
 	local left = runState:GetAttribute("Remaining")
-	if left and left > 0 then
+	local task_ = runState:GetAttribute("Task") -- what this fight asks for (Shared/Fights)
+	roomLabel.TextColor3 = if task_ then C.gold else roomColor
+	if task_ then
+		roomLabel.Text = task_
+	elseif left and left > 0 then
 		roomLabel.Text = if left == 1 then "1 little trouble remains" else `{left} little troubles remain`
 	else
 		roomLabel.Text = "Doorways are open · keep exploring"
@@ -423,6 +443,9 @@ function Hud.hold(on: boolean)
 end
 
 function Hud.notify(item)
+	if item.kind == "say" then
+		return -- someone's words, over their own head (People)
+	end
 	if onHold then
 		table.insert(onHold, item)
 		return
@@ -933,6 +956,8 @@ function Hud.start()
 			"Curses",
 			"TrialLine",
 			"Pins",
+			"Feat",
+			"Tuned",
 			"Cracked",
 			"SecondBook",
 			"Charge",
@@ -947,6 +972,7 @@ function Hud.start()
 		runState:GetAttributeChangedSignal(name):Connect(refreshBoss)
 	end
 	runState:GetAttributeChangedSignal("Remaining"):Connect(refreshRoom)
+	runState:GetAttributeChangedSignal("Task"):Connect(refreshRoom)
 	local lastCoins = player:GetAttribute("Coins") or 0
 	player:GetAttributeChangedSignal("Coins"):Connect(function()
 		local coins = player:GetAttribute("Coins") or 0

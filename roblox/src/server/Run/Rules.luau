@@ -129,7 +129,7 @@ function Rules.onKill(run, climber, foe)
 		climber.honeyKills = (climber.honeyKills or 0) + 1
 		if climber.honeyKills >= Rules.HONEY_EVERY then
 			climber.honeyKills = 0
-			local at = Vector3.new(foe.position.X, run.world.origin.Y + 1.6, foe.position.Z)
+			local at = foe.position + Vector3.new(0, 1.6, 0)
 			local drop = thing(run, "Honey", Vector3.one * 1.7, HONEY, Enum.Material.Neon, CFrame.new(at))
 			drop.Shape = Enum.PartType.Ball
 			drop.Transparency = 0.15
@@ -247,7 +247,7 @@ Rules.CLOCK_STOPS = 0.9
 Rules.CLOCK_BOSS = 0.4
 
 local function lightHearth(run, climber, at: Vector3)
-	local floor = Vector3.new(at.X, run.world.origin.Y, at.Z)
+	local floor = run.Foes.groundOf(run, at)
 	local stones = thing(
 		run,
 		"SmallHearth",

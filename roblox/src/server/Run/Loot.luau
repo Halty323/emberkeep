@@ -6,6 +6,7 @@
 -- Drop rates come from the drop tables in Shared/Items (content/drop_tables.json).
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local Config = require(Shared.Config)
 local Death = require(Shared.Death)
 local Gauge = require(Shared.Gauge)
 local Items = require(Shared.Items)
@@ -16,8 +17,11 @@ local Rng = require(Shared.Rng)
 local Profiles = require(script.Parent.Parent.Profiles)
 local Party = require(script.Parent.Party)
 local Rules = require(script.Parent.Rules)
+local WorldBuilder = require(script.Parent.WorldBuilder)
 
 local Loot = {}
+
+local S = Config.STUDS_PER_METRE
 
 local pickupsEvent = Net.event("Pickups")
 local offerEvent = Net.event("Offer")
@@ -27,13 +31,24 @@ local MAGNET = 5.5
 local PRICES = { common = 12, uncommon = 15, rare = 20, mythic = 28 }
 local HEART_PRICE = 4
 
+-- The floor where something dropped comes to lie: never in a pit, and
+-- never inside a wall or a table.
+function Loot.lie(run, at: Vector3): Vector3
+	local world = run.world
+	local room = world.rooms[WorldBuilder.roomAt(world, at) or ""]
+	if room and #room.blocks + #room.pits > 0 and WorldBuilder.blocked(world, room, at, 0.6) then
+		return WorldBuilder.clearNear(world, room, at, 1.2)
+	end
+	return WorldBuilder.onFloor(world, at)
+end
+
 -- One pickup for one climber, by its Items.pickups id.
 function Loot.place(run, climber, def: string, position: Vector3, spread: number?)
 	run.nextPickupId += 1
 	local id = run.nextPickupId
 	local r = spread or 2.5
 	local scatter = Vector3.new(run.rng:float(-r, r), 0, run.rng:float(-r, r))
-	local at = Vector3.new(position.X, run.world.origin.Y + 1.2, position.Z) + scatter
+	local at = Loot.lie(run, position + scatter) + Vector3.new(0, 1.2, 0)
 	run.pickups[id] = { id = id, owner = climber, def = def, position = at, born = os.clock() }
 	pickupsEvent:FireClient(climber.player, { op = "add", id = id, d = def, p = at })
 end
@@ -82,11 +97,67 @@ function Loot.roomCleared(run, room)
 	end
 end
 
+-- One blow against something breakable: a crate is gone at once, a table
+-- or a bookcase takes a few.
+function Loot.hitProp(run, prop, climber)
+	local now = os.clock()
+	if prop.hp > 1 then
+		if now - (prop.hitAt or 0) > 0.12 then
+			prop.hitAt = now
+			prop.hp -= 1
+			run.Spells.fx(run, { t = "burst", p = prop.position, c = Color3.fromHex("a08462"), n = 4, s = "break_wood" })
+		end
+	elseif now - (prop.hitAt or 0) > 0.12 then
+		Loot.breakProp(run, prop, climber)
+	end
+end
+
+local KEG_WAIT = 0.55
+local KEG_REACH = 3.4 * S
+local KEG_DAMAGE = 34
+
+-- A powder keg: a ring on the floor, a beat to get away, and everything
+-- near it feels it.
+local function goOff(run, prop, climber)
+	local at = Vector3.new(prop.position.X, WorldBuilder.groundAt(run.world, prop.position), prop.position.Z)
+	run.Spells.fx(run, { t = "warn", p = at, r = KEG_REACH, d = KEG_WAIT, c = Color3.fromHex("ff8a3a") })
+	table.insert(run.lobs, {
+		at = at,
+		time = KEG_WAIT,
+		always = true,
+		land = function()
+			run.Spells.fx(run, { t = "burst", p = at + Vector3.new(0, 2, 0), c = Color3.fromHex("ffb070"), n = 22, s = "blast" })
+			run.Spells.fx(run, { t = "ring", p = at + Vector3.new(0, 1, 0), r = KEG_REACH, c = Color3.fromHex("ff8a3a") })
+			run.Spells.fx(run, { t = "shake", m = 0.4, p = at })
+			run.Spells.makeNoise(run, at, 2.5)
+			for _, foe in table.clone(run.foes) do
+				if foe.alive and run.Foes.dist2(foe.position, at) < KEG_REACH + foe.radius then
+					local away = Vector3.new(foe.position.X - at.X, 0, foe.position.Z - at.Z)
+					run.Foes.damage(run, foe, KEG_DAMAGE * (1 + 0.35 * (run.depth - 1)), {
+						owner = climber,
+						cause = "blast",
+						dir = if away.Magnitude > 0.1 then away.Unit else Vector3.new(1, 0, 0),
+						knockback = 3,
+					})
+				end
+			end
+			run.Foes.hurtNear(run, at, KEG_REACH, "A powder keg")
+			local room = run.world.rooms[prop.room]
+			for _, other in if room then table.clone(room.props) else {} do
+				if other.hp > 0 and WorldBuilder.propWithin(run.world, other, at, KEG_REACH * 0.8) then
+					Loot.breakProp(run, other, climber)
+				end
+			end
+		end,
+	})
+end
+
 function Loot.breakProp(run, prop, climber)
 	if prop.hp <= 0 then
 		return
 	end
 	prop.hp = 0
+	WorldBuilder.propGone(run.world, prop)
 	run.Spells.fx(run, {
 		t = "burst",
 		p = prop.position,
@@ -96,6 +167,12 @@ function Loot.breakProp(run, prop, climber)
 	})
 	run.Spells.makeNoise(run, prop.position, 1)
 	prop.part:Destroy()
+	if prop.kind == "powder" then
+		goOff(run, prop, climber)
+	end
+	if prop.loot == false then
+		return -- a table is only a table
+	end
 	-- Broken for everyone; each climber gets their own drops from it.
 	for _, c in run.climbersList do
 		local rng = Rng.derive("prop", run.seed, run.floorNumber, prop.id, c.player.UserId)
@@ -274,7 +351,7 @@ end
 function Loot.gauge(climber, id: string): (string?, number?)
 	return Gauge.line(climber.book, id, {
 		relics = Party.live(climber),
-		extra = climber.tree and climber.tree.stats,
+		extra = climber.extra,
 		curses = Death.statChanges(climber.curses),
 		coins = climber.coins,
 		hp = climber.hp,
@@ -346,6 +423,8 @@ function Loot.offerGreats(run, climber, key: string): { string }
 	return out
 end
 
+local GIFT_COLOR = Color3.fromHex("cdb6ef")
+
 local function pedestal(run, position: Vector3, color: Color3, label: string): (Part, ProximityPrompt)
 	local stone = Instance.new("Part")
 	stone.Name = "Pedestal"
@@ -403,6 +482,21 @@ function Loot.reliquary(run, position: Vector3, count: number, boost: number, ke
 		end
 		Loot.offer(run, climber, offerKey, count, boost, "Choose a relic", prompt, sure)
 	end)
+end
+
+-- Relics for one climber alone, on a stone of their own.
+function Loot.gift(run, climber, position: Vector3, count: number, boost: number, key: string, title: string)
+	local index = table.find(run.climbersList, climber) or 1
+	local at = Loot.lie(run, position + Vector3.new(0, 0, (index - 1) * 6))
+	local _, prompt = pedestal(run, at, GIFT_COLOR, "Choose a relic")
+	prompt.ObjectText = title
+	prompt:SetAttribute("Owner", climber.player.UserId)
+	prompt.Triggered:Connect(function(player)
+		if player == climber.player and not climber.downed and not climber.takenHere[key] then
+			Loot.offer(run, climber, key, count, boost, title, prompt)
+		end
+	end)
+	Loot.offer(run, climber, key, count, boost, title, prompt)
 end
 
 -- After a boss: a Great Relic for whoever carries none.
@@ -569,7 +663,7 @@ local function itemModel(run, def, position: Vector3, owner): (BasePart, Proximi
 	jar.Size = Vector3.one * 2.2
 	jar.Material = Enum.Material.Neon
 	jar.Color = def.color
-	jar.CFrame = CFrame.new(Vector3.new(position.X, run.world.origin.Y + 3, position.Z))
+	jar.CFrame = CFrame.new(Loot.lie(run, position) + Vector3.new(0, 3, 0))
 	jar:SetAttribute("Owner", owner.player.UserId)
 	jar:SetAttribute("Bob", true)
 	local light = Instance.new("PointLight")

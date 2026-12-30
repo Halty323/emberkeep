@@ -23,6 +23,7 @@
 -- can be picked up once, so quitting a fight that is going badly is not a
 -- free retry.
 
+local Folk = require(script.Parent.Folk)
 local Gauntlet = require(script.Parent.Gauntlet)
 local Raids = require(script.Parent.Raids)
 local Twists = require(script.Parent.Twists)
@@ -221,6 +222,8 @@ export type Resume = {
 	tower: Waking.Tower?, -- what the climb's tower remembers
 	met: { string }?, -- fresh wakings already faced
 	deeds: { [string]: number }?, -- what its deeds have counted (Shared/Deeds)
+	tuned: { string }?, -- relics the Tinker has worked on
+	told: { id: string, from: number }?, -- the Fortune Teller's feat under way
 }
 
 local NUMBER_FIELDS = {
@@ -310,6 +313,13 @@ function Climbs.clean(record: any): Resume?
 	record.floorRooms = rooms
 	record.tower = Waking.cleanTower(record.tower)
 	record.met = strings(record.met, 20)
+	record.tuned = strings(record.tuned, 20)
+	local told = record.told
+	record.told = if type(told) == "table"
+			and Folk.featById[told.id or ""]
+			and type(told.from) == "number"
+		then { id = told.id, from = told.from }
+		else nil
 	local deeds = {}
 	if type(record.deeds) == "table" then
 		for k, v in record.deeds do

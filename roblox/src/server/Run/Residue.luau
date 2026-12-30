@@ -91,7 +91,7 @@ function Residue:isFloor(ix: number, iz: number): boolean
 	local c = self:center(ix, iz)
 	local roomId = self.run.Builder.roomAt(self.world, c)
 	local room = roomId and self.world.rooms[roomId]
-	return room ~= nil and self.run.Builder.inside(self.world, room, c, 1)
+	return room ~= nil and self.run.Builder.inside(self.world, room, c, 1) and not self.run.Builder.pitAt(self.world, c, -TILE * 0.4)
 end
 
 function Residue:kindAt(at: Vector3): string
@@ -158,7 +158,7 @@ function Residue:makePart(ix: number, iz: number, kind: string): BasePart
 	p.BottomSurface = Enum.SurfaceType.Smooth
 	styleTile(p, kind)
 	local c = self:center(ix, iz)
-	p.CFrame = CFrame.new(c.X, self.origin.Y + p.Size.Y / 2 + 0.02, c.Z)
+	p.CFrame = CFrame.new(c.X, self.run.Builder.groundAt(self.world, c) + p.Size.Y / 2 + 0.02, c.Z)
 	p.Parent = self.folder
 	return p
 end
@@ -213,7 +213,7 @@ function Residue:setTile(ix: number, iz: number, kind: string, lasting: boolean?
 		if kind ~= previous then
 			styleTile(tile.part, kind)
 			local c = self:center(ix, iz)
-			tile.part.CFrame = CFrame.new(c.X, self.origin.Y + tile.part.Size.Y / 2 + 0.02, c.Z)
+			tile.part.CFrame = CFrame.new(c.X, self.run.Builder.groundAt(self.world, c) + tile.part.Size.Y / 2 + 0.02, c.Z)
 		end
 	else
 		tile = {
@@ -614,7 +614,7 @@ function Residue:step(dt: number)
 		local root = run.Party.root(climber)
 		if root and not climber.downed then
 			local at = root.Position
-			if at.Y - self.origin.Y < 6 and self:kindAt(at) == "fire" and not self:tameAt(at) then
+			if at.Y - self.run.Builder.groundAt(self.world, at) < 6 and self:kindAt(at) == "fire" and not self:tameAt(at) then
 				run.Director.hurtClimber(run, climber, 1, "flames underfoot")
 			end
 			local drag = self:slowAt(at)

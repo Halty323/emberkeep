@@ -236,8 +236,7 @@ return function(Foes, Spells, Party, WorldBuilder)
 			if foe.state == "ceiling" then
 				local to = Foes.latestNoise(run, 2.5) or c.to
 				if foe.shadow then
-					foe.shadow.CFrame = CFrame.new(Vector3.new(foe.position.X, run.world.origin.Y + 0.12, foe.position.Z))
-						* CFrame.Angles(0, 0, math.rad(90))
+					foe.shadow.CFrame = CFrame.new(foe.position + Vector3.new(0, 0.12, 0)) * CFrame.Angles(0, 0, math.rad(90))
 				end
 				if not to then
 					return Vector3.zero
