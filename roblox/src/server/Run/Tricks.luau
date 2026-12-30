@@ -1,6 +1,6 @@
 --!nonstrict
--- What the ten foes that wake in the tower leave behind (Shared/Waking says
--- which leaves what). Each is a stat on the climber; Powers, Actives, Foes
+-- What the foes and the floors that wake in the tower leave behind
+-- (Shared/Waking says which leaves what). Each is a stat on the climber; Powers, Actives, Foes
 -- and the director call in here at the moment each one answers.
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
@@ -8,6 +8,7 @@ local Config = require(Shared.Config)
 local FoeKinds = require(Shared.Foes)
 local Net = require(Shared.Net)
 
+local Above = require(script.Parent.Above)
 local Actives = require(script.Parent.Actives)
 local Party = require(script.Parent.Party)
 local WorldBuilder = require(script.Parent.WorldBuilder)
@@ -138,6 +139,9 @@ end
 
 function Tricks.onDash(run, climber, dir: Vector3)
 	local root = Party.root(climber)
+	if has(climber, "glaziers_heel") and root and flat(dir).Magnitude > 0.01 then
+		Tricks.glassLine(run, climber, root.Position, flat(dir).Unit)
+	end
 	if not has(climber, "tug_rope") or not root or flat(dir).Magnitude < 0.01 then
 		return
 	end
@@ -205,7 +209,7 @@ function Tricks.bombed(run, climber, foe)
 end
 
 function Tricks.taken(climber, id: string)
-	if id == "powder_trail" then
+	if id == "powder_trail" or id == "bottle_rocket" then
 		climber.bombs += Tricks.TRAIL_BOMBS
 		Party.publish(climber)
 	end
@@ -228,6 +232,9 @@ Tricks.TROPHIES = {
 }
 
 function Tricks.onKill(run, climber, foe)
+	if has(climber, "spore_pouch") and run.residue and not foe.inert then
+		run.residue:addCloud(foe.position, Tricks.POUCH_REACH, "spores", true)
+	end
 	local trophy = Tricks.TROPHIES[foe.elite]
 	if not has(climber, "trophy_hook") or not trophy or climber.trophy == foe.elite then
 		return
@@ -367,11 +374,140 @@ local function stepSun(run, climber, dt: number)
 	end)
 end
 
+-- Spore Pouch: see Tricks.onKill -------------------------------------------------------------------------------
+
+Tricks.POUCH_REACH = 2.2 * S
+
+-- Moth Lantern: the lanterns first, then you -------------------------------------------------------------------
+
+Tricks.MOTH_TIME = 6
+
+function Tricks.lure(run, foe): Vector3?
+	if not foe.room or foe.room.id ~= run.activeRoom or os.clock() - (run.foughtSince or 0) > Tricks.MOTH_TIME then
+		return nil
+	end
+	local anyone = false
+	for _, climber in run.climbersList do
+		anyone = anyone or (has(climber, "moth_lantern") and not climber.downed)
+	end
+	if not anyone then
+		return nil
+	end
+	-- The nearest, a burning one before a dead one.
+	local best, least = nil, math.huge
+	for _, lantern in foe.room.lanterns do
+		local d = flat(lantern.position - foe.position).Magnitude + (if lantern.burning then 0 else 200)
+		if d < least then
+			best, least = lantern, d
+		end
+	end
+	return best and run.Foes.groundOf(run, best.position)
+end
+
 -- The clock -----------------------------------------------------------------------------------------------------------
+
+-- Glazier's Heel: a line of glass where you dashed ----------------------------------------------
+
+Tricks.LAID = 5.5 -- seconds that the glass, and a splash of ink, last
+
+local function lay(run, kind: string, at: Vector3, reach: number)
+	run.residue:add(kind, at, reach)
+	run.laid = run.laid or {}
+	table.insert(run.laid, { kind = kind, at = at, reach = reach, left = Tricks.LAID })
+end
+
+function Tricks.glassLine(run, climber, from: Vector3, dir: Vector3)
+	if not run.residue or not run.activeRoom then
+		return
+	end
+	local far = Config.DASH_SPEED * Config.DASH_TIME * Party.dashReach(climber)
+	for step = 2, far, 2.5 do
+		local at = from + dir * step
+		if run.world.rooms[run.activeRoom] and WorldBuilder.inside(run.world, run.world.rooms[run.activeRoom], at, 0.5) then
+			lay(run, "glass", at, 0.42 * S)
+		end
+	end
+	run.Spells.fx(run, { t = "burst", p = from + dir * far * 0.5, c = Color3.fromHex("ffe4d2"), n = 8, s = "rise_glass" })
+end
+
+-- Ink Well: a splash under whatever you hit, and nothing cast from it --------------------------
+
+Tricks.SPLASH_EVERY = 1.2 -- seconds, for each foe
+
+function Tricks.afterHit(run, climber, foe)
+	local now = os.clock()
+	if has(climber, "ink_well") and run.residue and not foe.inert and (foe.splashed or 0) < now then
+		foe.splashed = now + Tricks.SPLASH_EVERY
+		lay(run, "ink", foe.position, 0.85 * S)
+	end
+end
+
+local function stepLaid(run, dt: number)
+	local laid = run.laid
+	if not laid then
+		return
+	end
+	for i = #laid, 1, -1 do
+		local one = laid[i]
+		one.left -= dt
+		if one.left <= 0 then
+			table.remove(laid, i)
+			Above.dry(run, one.at, one.reach, one.kind)
+			-- What was laid over it since stays.
+			for _, other in laid do
+				if other.kind == one.kind and flat(other.at - one.at).Magnitude < other.reach + one.reach then
+					run.residue:add(other.kind, other.at, other.reach)
+				end
+			end
+		end
+	end
+end
+
+-- Whether a foe stands in ink that keeps it from casting.
+function Tricks.blotted(run, foe): boolean
+	if not foe or foe.boss or not run.inky or not run.residue or run.residue:kindAt(foe.position) ~= "ink" then
+		return false
+	end
+	local now = os.clock()
+	if (foe.blottedAt or 0) < now - 1 then
+		foe.blottedAt = now
+		word(run, foe.position, "Blotted", Color3.fromHex("b49ae0"))
+	end
+	return true
+end
+
+-- Juggler's Gloves: what you catch goes round you too --------------------------------------------
+
+local function stepGloves(climber)
+	local caught = climber.sparks - (climber.sparksWere or 0)
+	climber.sparksWere = climber.sparks
+	local most = if has(climber, "jugglers_gloves") then Party.mostSparks(climber) else 0
+	local juggled = math.clamp((climber.juggled or 0) + math.max(0, caught), 0, most)
+	if juggled ~= (climber.juggled or 0) then
+		climber.juggled = juggled
+		Party.orbit(climber)
+	end
+end
+
+-- An ember that would have landed.
+function Tricks.juggles(run, climber, at: Vector3): boolean
+	if (climber.juggled or 0) <= 0 then
+		return false
+	end
+	climber.juggled -= 1
+	Party.orbit(climber)
+	word(run, at, "Juggled!", GOLD)
+	run.Spells.fx(run, { t = "burst", p = at, c = Color3.fromHex("fff3c4"), n = 8, s = "ember" })
+	return true
+end
 
 function Tricks.step(run, dt: number)
 	local room = run.world.rooms[run.activeRoom or ""]
+	stepLaid(run, dt)
+	run.inky = false
 	for _, climber in run.climbersList do
+		run.inky = run.inky or has(climber, "ink_well")
+		stepGloves(climber)
 		stepHeels(run, climber, dt)
 		stepBoots(run, climber)
 		stepSun(run, climber, dt)

@@ -14,6 +14,7 @@ local Config = require(Shared.Config)
 local Called = require(script.Parent.Called)
 local Gifts = require(script.Parent.Gifts)
 local Greats = require(script.Parent.Greats)
+local Keepsakes = require(script.Parent.Keepsakes)
 local Party = require(script.Parent.Party)
 local RelicPowers = require(script.Parent.RelicPowers)
 local Rules = require(script.Parent.Rules)
@@ -112,6 +113,7 @@ function Powers.afterCast(run, climber, origin: Vector3, dir: Vector3, opts)
 	Greats.afterCast(run, climber, dir, opts)
 	Tricks.afterCast(run, climber)
 	Called.afterCast(run, climber, origin, dir)
+	Keepsakes.afterCast(run, climber)
 	if opts.great then
 		Spells.fx(run, { t = "ring", p = origin - Vector3.new(0, 3, 0), r = 1.8 * S, c = Color3.fromHex("ffd0a0") })
 		Spells.fx(run, { t = "shake", m = 0.1, p = origin })
@@ -213,6 +215,7 @@ function Powers.afterHit(run, climber, foe, damage: number, stats, at: Vector3, 
 	TreePowers.afterHit(run, climber, foe, damage, crit, stats.shard ~= nil)
 	RelicPowers.afterHit(run, climber, foe, damage, crit)
 	Greats.afterHit(climber, foe)
+	Tricks.afterHit(run, climber, foe)
 	local Spells = run.Spells
 	local Foes = run.Foes
 	local now = os.clock()
@@ -583,6 +586,7 @@ function Powers.step(run, dt: number)
 	Greats.step(run, dt)
 	Tricks.step(run, dt)
 	Called.step(run, dt)
+	Keepsakes.step(run, dt)
 	run.orbitTick = (run.orbitTick or 0) - dt
 	if run.orbitTick > 0 then
 		return

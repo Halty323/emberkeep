@@ -2072,7 +2072,7 @@ test("Every foe has an outline of its own, of at most six parts", function()
 	local Looks, FoeKinds = client.shared("FoeLooks"), client.shared("Foes")
 	local seen = {}
 	for kind, def in FoeKinds do
-		if type(def) ~= "table" or not def.health or def.boss or def.champion then
+		if type(def) ~= "table" or not def.health or (def.boss and not Looks.byKind[kind]) or def.champion then
 			continue
 		end
 		local raid = kind == "dawnling" or kind == "duskling" or kind == "chorister" or kind == "courtier"
@@ -2082,13 +2082,17 @@ test("Every foe has an outline of its own, of at most six parts", function()
 			or kind == "brood"
 			or kind == "effigy"
 			or kind == "bulb"
-			or (def.inert and kind ~= "lure")
+			or (def.inert and not Looks.byKind[kind])
 		then
 			continue -- a raid's, the yard's and a boss's own things
 		end
 		assert(Looks.byKind[kind], `{kind} has a look`)
 		local parts = Looks.parts(kind, 2, 4)
-		assert(#parts >= 1 and #parts <= Looks.MOST, `{kind}: {#parts} parts`)
+		-- A boss may have more, and so may her reflection: it has to pass for her.
+		assert(
+			#parts >= 1 and #parts <= (if def.boss or kind == "reflection" then Looks.MOST_BOSS else Looks.MOST),
+			`{kind}: {#parts} parts`
+		)
 		local shape = {}
 		for _, p in parts do
 			table.insert(shape, `{p.shape} {p.size} {p.at.Position}`)
@@ -2182,7 +2186,7 @@ test("A choice left on the table waits in the Hearth, behind the Climb stone", f
 	assert(Tabs.waiting(), "a flame on the stone")
 	Panels.open(2)
 	has(client, "Choose what wakes")
-	has(client, "Awake in your tower: 0 of 22")
+	has(client, "Awake in your tower: 0 of 30")
 	has(client, client.shared("Waking").LESSONS.cellar)
 	signalOf(named(client, "Wake_lamp_thief"), "Activated").fire()
 	local sent = lastAsk("Meta")
@@ -2190,8 +2194,55 @@ test("A choice left on the table waits in the Hearth, behind the Climb stone", f
 	client.receive("Meta", remembering(client, { woken = { "lamp_thief" }, fresh = { "lamp_thief" } }))
 	client.module("Panel").refresh()
 	assert(not Tabs.waiting())
-	has(client, "Awake in your tower: 1 of 22")
+	has(client, "Awake in your tower: 1 of 30")
 	has(client, "Next climb: Pocket Dark")
+end)
+
+test("A floor that wakes has a card, a line in your tower, a boss that learns and a place in the journal", function()
+	local client = open({ Level = 12 })
+	local Waking, Floors, WakeCards = client.shared("Waking"), client.shared("Floors"), client.module("WakeCards")
+	for _, floor in Floors.versions do
+		local thing = Waking.byId[floor.id]
+		assert(client.module("Icons").has(floor.id), `{floor.id} has a picture`)
+		local says = WakeCards.woken(thing)
+		assert(string.find(says, floor.name, 1, true) and string.find(says, WakeCards.gift(thing), 1, true), says)
+	end
+	local state = remembering(client, { woken = { "tidal" }, fresh = { "tidal" }, offer = { "leeching", "duelist", "stores" } })
+	client.receive("Meta", state)
+	client.module("ClimbPanel").open(2)
+	has(client, "ANOTHER FLOOR")
+	has(client, "Next climb: Bottle Rocket")
+	-- One boss more to teach, and only that one.
+	has(client, "Bosses that learned from you: 1 of 9")
+	state.mastery.b.tidal = 1
+	state.mastery.b.blind = 1
+	client.receive("Meta", state)
+	client.module("Panel").refresh()
+	has(client, "Bosses that learned from you: 2 of 9")
+	has(client, Waking.LESSONS.tidal)
+	lacks(client, Waking.LESSONS.blind)
+end)
+
+test("A floor that opened by a deed has its own place in the tower, and only then", function()
+	local client = open({ Level = 12 })
+	local Waking, Icons = client.shared("Waking"), client.module("Icons")
+	client.receive("Meta", remembering(client))
+	client.module("ClimbPanel").open(2)
+	lacks(client, "opened for you")
+	for _, place in Waking.places do
+		assert(Icons.has(place.id), `{place.id} has a picture`)
+		lacks(client, Waking.LESSONS[place.id])
+	end
+	client.receive("Meta", remembering(client, { woken = { "theatre" }, fresh = { "theatre" } }))
+	client.module("Panel").refresh()
+	has(client, "A floor opened for you")
+	has(client, "The Keepers' Theatre")
+	has(client, "Your next climb goes through it")
+	has(client, "Awake in your tower: 0 of 30")
+	client.receive("Meta", remembering(client, { woken = { "theatre", "observatory" } }))
+	client.module("Panel").refresh()
+	has(client, "Floors that opened for you")
+	has(client, "Three relics came with it")
 end)
 
 test("The wall of deeds: how far along, what is done, and three pins", function()

@@ -312,6 +312,8 @@ function Progression.migrate(data: any, now: number): Profile
 	data.shelf = if kept then Pages.write({ line = kept.line, root = kept.root }) else ""
 	data.waking = Waking.clean(data.waking)
 	data.deeds = Deeds.clean(data.deeds)
+	-- Deeds from before their floors were built open them now.
+	Waking.open(data.waking, Deeds.reached(data.deeds, { wins = data.wins, bosses = data.mastery.b }))
 	data.folk = Folk.clean(data.folk)
 	data.calling = Callings.clean(data.calling, data.deeds)
 	data.version = Progression.PROFILE_VERSION

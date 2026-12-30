@@ -107,10 +107,10 @@ local function home(rig, w, h)
 	end
 	local s = rig.stateOf(client, {
 		wins = 1,
-		mastery = { b = { cellar = 3, cistern = 1, crypt = 1 } },
+		mastery = { b = { cellar = 3, cistern = 1, stores = 1 } },
 		waking = {
-			woken = { "tethered", "grand_mimic", "haunted", "mimic", "angler", "sunspot" },
-			fresh = { "haunted" },
+			woken = { "tethered", "grand_mimic", "haunted", "mimic", "angler", "stores", "theatre", "observatory" },
+			fresh = { "stores", "theatre" },
 			offer = { "mirrored", "duelist", "doorkeeper" },
 			grudge = {
 				name = "Old Tamsin Who Waited",
@@ -124,7 +124,7 @@ local function home(rig, w, h)
 		},
 		deeds = {
 			counts = { lamplighter = 41, bombardier = 13, lamplit_choir = 6 },
-			done = { wax_twin = true, observatory = true, dancer = true, waxwright = true, warden = true },
+			done = { wax_twin = true, observatory = true, theatre = true, dancer = true, waxwright = true, warden = true },
 			pins = { "lamplighter", "lamplit_choir" },
 		},
 		calling = "dancer",
@@ -439,6 +439,10 @@ end
 
 function Scenes.wake2(rig, w, h)
 	return Scenes.results(rig, w, h, { wake = { "tethered", "kegmaster", "swarm_mother" } })
+end
+
+function Scenes.floors(rig, w, h)
+	return Scenes.results(rig, w, h, { wake = { "tidal", "burnt", "blind" } })
 end
 
 function Scenes.wake3(rig, w, h)

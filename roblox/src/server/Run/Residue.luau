@@ -40,6 +40,8 @@ local LOOKS = {
 	glass = { color = Color3.fromHex("d8f2ff"), material = Enum.Material.Glass, transparency = 0.45, reflect = 0.35 },
 	ink = { color = Color3.fromHex("3a2e4a"), material = Enum.Material.SmoothPlastic, transparency = 0.05, reflect = 0.15 },
 }
+-- Moss that dried where it grew (the Burnt Halls).
+local DRY = { color = Color3.fromHex("6e5638"), material = Enum.Material.Grass, transparency = 0, reflect = 0 }
 local THICK = { wax = 0.35, ink = 0.25, moss = 0.25, water = 0.2, ice = 0.18, glass = 0.12, fire = 0.15 }
 local CLOUD_COLORS = {
 	spores = Color3.fromHex("c9d47a"),
@@ -67,6 +69,8 @@ function Residue.new(run, world, parent: Instance)
 		tick = 0,
 		flicker = 0,
 		born = 0,
+		dry = world.floor.hazard == "cinders",
+		sheet = nil, -- { room, level }: a room under water (Run/Versions)
 	}, Residue)
 	return self
 end
@@ -97,7 +101,31 @@ end
 function Residue:kindAt(at: Vector3): string
 	local ix, iz = self:index(at)
 	local tile = self.tiles[key(ix, iz)]
+	if self.sheet and not (tile and tile.kind == "ice") and self:under(at) then
+		return "water"
+	end
 	return if tile then tile.kind else ""
+end
+
+-- Whether the tide covers a point's floor.
+function Residue:under(at: Vector3): boolean
+	local sheet = self.sheet
+	return sheet ~= nil
+		and self.run.Builder.roomAt(self.world, at) == sheet.room.id
+		and self.run.Builder.groundAt(self.world, at) < self.origin.Y + sheet.level
+end
+
+-- The tide comes in over a room, `level` studs deep, or goes out again. It
+-- puts out what burns there, and what froze on it goes with it.
+function Residue:flood(room, level: number?)
+	local was = self.sheet
+	self.sheet = if room then { room = room, level = level } else nil
+	for _, t in if room or was then self:roomTiles(room or was.room) else {} do
+		local tile = self.tiles[key(t[1], t[2])]
+		if tile and (tile.floe or (room and tile.kind == "fire")) then
+			self:setTile(t[1], t[2], "")
+		end
+	end
 end
 
 function Residue:tameAt(at: Vector3): boolean
@@ -137,8 +165,8 @@ function Residue:roomTiles(room): { { number } }
 	return out
 end
 
-local function styleTile(part: BasePart, kind: string)
-	local look = LOOKS[kind]
+local function styleTile(part: BasePart, kind: string, dry: boolean?)
+	local look = if dry and kind == "moss" then DRY else LOOKS[kind]
 	part.Color = look.color
 	part.Material = look.material
 	part.Transparency = look.transparency
@@ -156,7 +184,7 @@ function Residue:makePart(ix: number, iz: number, kind: string): BasePart
 	p.CastShadow = false
 	p.TopSurface = Enum.SurfaceType.Smooth
 	p.BottomSurface = Enum.SurfaceType.Smooth
-	styleTile(p, kind)
+	styleTile(p, kind, self.dry)
 	local c = self:center(ix, iz)
 	p.CFrame = CFrame.new(c.X, self.run.Builder.groundAt(self.world, c) + p.Size.Y / 2 + 0.02, c.Z)
 	p.Parent = self.folder
@@ -211,7 +239,7 @@ function Residue:setTile(ix: number, iz: number, kind: string, lasting: boolean?
 		tile.lasting = lasting == true
 		tile.born = self.born
 		if kind ~= previous then
-			styleTile(tile.part, kind)
+			styleTile(tile.part, kind, self.dry)
 			local c = self:center(ix, iz)
 			tile.part.CFrame = CFrame.new(c.X, self.run.Builder.groundAt(self.world, c) + tile.part.Size.Y / 2 + 0.02, c.Z)
 		end
@@ -271,7 +299,7 @@ end
 function Residue:scorch(at: Vector3, radius: number, tame: boolean?)
 	for _, t in self:tilesIn(at, radius) do
 		local tile = self.tiles[key(t[1], t[2])]
-		if tile and tile.kind == "water" then
+		if (tile and tile.kind == "water") or (self.sheet and self:under(self:center(t[1], t[2]))) then
 			continue
 		end
 		self:setTile(t[1], t[2], "fire", false, tame)
@@ -286,7 +314,7 @@ function Residue:ignite(at: Vector3, radius: number, tame: boolean?)
 		if current == "wax" or current == "moss" then
 			self:setTile(t[1], t[2], "fire", false, tame)
 		elseif current == "ice" then
-			self:setTile(t[1], t[2], if tile.under ~= "" then tile.under else "water")
+			self:setTile(t[1], t[2], if tile.under ~= "" then tile.under elseif tile.floe then "" else "water")
 		elseif current == "ink" then
 			self:setTile(t[1], t[2], "")
 		elseif current == "water" then
@@ -313,6 +341,16 @@ function Residue:freeze(at: Vector3, radius: number)
 	for _, t in self:tilesIn(at, radius) do
 		local tile = self.tiles[key(t[1], t[2])]
 		local current = if tile then tile.kind else ""
+		if current ~= "ice" and self.sheet and self:under(self:center(t[1], t[2])) then
+			-- A floe on the high water: somewhere to stand.
+			self:setTile(t[1], t[2], "ice")
+			local floe = self.tiles[key(t[1], t[2])]
+			if floe then
+				floe.floe = true
+				floe.part.CFrame += Vector3.new(0, self.sheet.level, 0)
+			end
+			continue
+		end
 		if current == "wax" or current == "water" then
 			self:setTile(t[1], t[2], "ice")
 		elseif current == "fire" then
@@ -382,6 +420,7 @@ function Residue:shock(at: Vector3, damage: number, struck: { [number]: boolean 
 		return 0
 	end
 	local pool = {}
+	local tide = self.sheet ~= nil and self:under(at)
 	for _, tile in self:linked(at, TILE * 0.6, { "water" }) do
 		pool[key(tile.ix, tile.iz)] = true
 	end
@@ -390,7 +429,7 @@ function Residue:shock(at: Vector3, damage: number, struck: { [number]: boolean 
 	for _, foe in table.clone(run.foes) do
 		if foe.alive and not struck[foe.id] then
 			local ix, iz = self:index(foe.position)
-			if pool[key(ix, iz)] then
+			if pool[key(ix, iz)] or (tide and not foe.def.flying and self:under(foe.position)) then
 				struck[foe.id] = true
 				run.Spells.fx(run, { t = "beam", a = at + Vector3.new(0, 0.5, 0), b = run.Foes.center(foe), c = Color3.fromHex("c4e2ff") })
 				run.Foes.shocked(run, foe, damage, climber)
@@ -618,7 +657,10 @@ function Residue:step(dt: number)
 				run.Director.hurtClimber(run, climber, 1, "flames underfoot")
 			end
 			local drag = self:slowAt(at)
-			if (climber.stats.leaky_boots or 0) > 0 and self:kindAt(at) == "water" then
+			local used = if (climber.stats.leaky_boots or 0) > 0 then "water" else ""
+			local own = if (climber.stats.ink_well or 0) > 0 then "ink" else ""
+			local kind = self:kindAt(at)
+			if kind ~= "" and (kind == used or kind == own) then
 				drag = 1 -- they are used to it
 			end
 			if math.abs(drag - (climber.footing or 1)) > 0.01 then

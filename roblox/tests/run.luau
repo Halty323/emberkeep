@@ -317,7 +317,7 @@ end)
 
 test("Every foe a floor names exists, and has server behaviour", function()
 	local specs = ""
-	for _, name in { "Classic", "Theme", "Bosses", "Yard", "Raid", "Champions", "Woken" } do
+	for _, name in { "Classic", "Theme", "Bosses", "Yard", "Raid", "Champions", "Woken", "Others", "Upper", "Stage", "Sky" } do
 		specs ..= fs.readFile(`src/server/Run/Kinds/{name}.luau`)
 	end
 	for _, floor in Floors.byId do
@@ -562,7 +562,7 @@ test("Relics: unique ids, pools grow with level", function()
 	check(#Relics.poolFor(1) >= 12, "a new player has a real pool")
 	check(#Relics.poolFor(1) < #Relics.poolFor(10), "levels unlock more relics")
 	equal(Relics.journalCount(), 110, "every relic of the Godot game, and thirty new")
-	equal(#Relics.list, 150, "and the sixteen gifts of what wakes, twelve that cut both ways and twelve great ones")
+	equal(#Relics.list, 164, "and the thirty gifts of what wakes, twelve that cut both ways and twelve great ones")
 	equal(#Relics.greats, 12, "twelve Great Relics")
 	local everyRoot = {}
 	for element in Relics.resonance do
@@ -571,6 +571,9 @@ test("Relics: unique ids, pools grow with level", function()
 	local awake = {}
 	for _, thing in load("Waking").list do
 		table.insert(awake, thing.id)
+	end
+	for _, place in load("Waking").places do
+		table.insert(awake, place.id)
 	end
 	equal(
 		#Relics.poolFor(100, everyRoot, awake) + #Relics.darkPool() + #Relics.greats,
@@ -3335,6 +3338,7 @@ test("Waking: every thing has a real gift, and every gift a thing", function()
 	equal(#Waking.ELITES, 6)
 	equal(#Waking.CHAMPIONS, 6)
 	equal(#Waking.FOES, 10)
+	equal(#Waking.VERSIONS, #Floors.versions)
 	local FoeKinds = load("Foes")
 	for _, t in Waking.list do
 		if t.kind == "elite" then
@@ -3344,6 +3348,12 @@ test("Waking: every thing has a real gift, and every gift a thing", function()
 			check(FoeKinds[t.id] and FoeKinds[t.id].health and not FoeKinds[t.id].champion, `{t.id} is an ordinary foe`)
 			equal(Relics.byId[t.gift.id].wakes, t.id, "its relic waits for it")
 			check(t.home == nil or load("Floors").byId[t.home], "and its home is a floor")
+		elseif t.kind == "floor" then
+			local floor = Floors.byId[t.id]
+			equal(floor.name, t.name)
+			equal(floor.of, t.home, "it is a version of the floor it waits behind")
+			equal(Relics.byId[t.gift.id].wakes, t.id, "its relic waits for it")
+			check(Waking.LESSONS[t.id], "and its boss can learn")
 		else
 			check(FoeKinds[t.id] and FoeKinds[t.id].health, `{t.id} is a foe`)
 			equal(Items.activeById[t.gift.id].wakes, t.id, "its held item waits for it")
@@ -3368,6 +3378,7 @@ test("Waking: cards after a climb, until all are awake", function()
 		orders += 1
 	end
 	check(orders > 20, `players meet the tower in different orders: {orders}`)
+	-- With no boss beaten, no floor has another version to offer.
 	for climb = 1, 22 do
 		record.offer = Waking.offer(record, 7)
 		equal(#record.offer, math.min(3, 23 - climb), `cards after climb {climb}`)
@@ -3385,6 +3396,132 @@ test("Waking: cards after a climb, until all are awake", function()
 	end
 	equal(#Waking.offer(record, 7), 0, "everything is awake")
 	equal(#record.woken, 22)
+	record.offer = Waking.offer(record, 7, { cellar = 1, halls = 3 })
+	table.sort(record.offer)
+	equal(table.concat(record.offer, ","), "burnt,stores", "but for the floors whose bosses are beaten")
+end)
+
+test("Waking: another version of a floor waits for its boss, and is among the cards from then on", function()
+	local bosses = {}
+	for _, floor in Floors.list do
+		bosses[floor.id] = 1
+	end
+	for user = 1, 60 do
+		local record = Waking.newRecord()
+		for climb = 1, #Waking.list do
+			for _, id in Waking.offer(record, user, { crypt = 1 }) do
+				check(Waking.byId[id].kind ~= "floor" or id == "blind", `{id} before its floor's boss`)
+			end
+			record.offer = Waking.offer(record, user, bosses)
+			equal(#record.offer, math.min(3, #Waking.list + 1 - climb))
+			local floors = 0
+			for _, id in record.offer do
+				floors += if Waking.byId[id].kind == "floor" then 1 else 0
+			end
+			if climb <= 4 then
+				equal(floors, 1, "one floor, and two of the other kinds")
+			end
+			check(Waking.wake(record, record.offer[(user + climb) % #record.offer + 1]))
+		end
+		equal(#record.woken, #Waking.list)
+	end
+end)
+
+test("Waking: a floor just woken is on the way of the next climb, and then on about half", function()
+	local met = {}
+	for seed = 1, 200 do
+		local usual = Floors.climb(seed).themes
+		for _, id in Waking.VERSIONS do
+			local home = Waking.byId[id].home
+			local fresh = Waking.cleanTower({ woken = { id }, fresh = { id } })
+			local themes = Waking.themes(fresh, seed)
+			check(table.find(themes, home), `{home} is passed`)
+			local used = {}
+			for depth, theme in themes do
+				check(not used[theme], "no floor twice")
+				used[theme] = true
+				equal(Floors.byId[theme].band, Floors.BANDS[depth])
+			end
+			equal(Waking.version(fresh, seed, home), id)
+			local later = Waking.cleanTower({ woken = { id } })
+			equal(table.concat(Waking.themes(later, seed), ","), table.concat(usual, ","), "later climbs go where they would")
+			local version = Waking.version(later, seed, home)
+			check(version == id or version == home)
+			met[id] = (met[id] or 0) + (if version == id then 1 else 0)
+			equal(Waking.version(Waking.emptyTower(), seed, home), home, "asleep, it is never met")
+		end
+	end
+	for id, times in met do
+		check(times > 70 and times < 130, `{id} on {times} of 200`)
+	end
+	equal(Waking.version(Waking.emptyTower(), 1, "archive"), "archive", "a floor without another version")
+end)
+
+test("The Theatre and the Observatory open by a deed, are certain once, and pay no points", function()
+	local Deeds, Mastery = load("Deeds"), load("Mastery")
+	equal(#Waking.places, 2)
+	for _, place in Waking.places do
+		local floor = Floors.byId[place.id]
+		check(floor.open == place.id and Deeds.byId[place.id].opens == "floor", `{place.id} is what its deed opens`)
+		check(not table.find(Waking.list, place), "no card wakes it")
+		equal(#place.gifts, 3)
+		check(#floor.arrival == 2 and #floor.lore > 80 and #floor.boss.intro == 2)
+		check(Waking.LESSONS[place.id], "its boss learns")
+		local record = Waking.newRecord()
+		for _, gift in place.gifts do
+			equal(Waking.giftOf(gift.id), place.id)
+			check(Relics.byId[gift.id].wakes == place.id and Relics.byId[gift.id].later, gift.id)
+		end
+		equal(#Waking.open(record, {}), 0, "nothing opens by itself")
+		equal(#Waking.open(record, { [place.id] = true }), 1)
+		equal(#Waking.open(record, { [place.id] = true }), 0, "only once")
+		equal(Waking.awake(record), 0, "it is not one of the thirty")
+		local met = 0
+		for seed = 1, 300 do
+			local usual = Floors.climb(seed).themes
+			local fresh = Waking.themes(Waking.cleanTower({ woken = { place.id }, fresh = { place.id } }), seed)
+			check(table.find(fresh, place.id), "certain in the next climb")
+			local used = {}
+			for depth, id in fresh do
+				check(not used[id], "no floor twice")
+				used[id] = true
+				equal(Floors.byId[id].band, Floors.BANDS[depth])
+				check(id == place.id or id == usual[depth], "and the others stay where they were")
+			end
+			met += if table.find(Waking.themes(Waking.cleanTower({ woken = { place.id } }), seed), place.id) then 1 else 0
+			check(not table.find(Waking.themes(Waking.emptyTower(), seed), place.id), "shut, it is never met")
+		end
+		check(met > 80 and met < 160, `{place.id} on {met} of 300 climbs`)
+		check(not table.find(Mastery.FLOORS, place.id), "no floor mastery")
+		local before = Mastery.points(Mastery.new(), 0)
+		local record2 = Mastery.new()
+		record2.b[place.id] = 20
+		record2.f[place.id] = 1e6
+		equal(Mastery.points(record2, 0), before)
+	end
+	-- Both at once: two different floors, a stair apart or more.
+	for seed = 1, 100 do
+		local both = { "theatre", "observatory" }
+		local themes = Waking.themes(Waking.cleanTower({ woken = both, fresh = both }), seed)
+		check(table.find(themes, "theatre") and table.find(themes, "observatory"), "both are certain")
+	end
+end)
+
+test("The floors' other versions: sound rooms, places to stand, and nothing more to spend", function()
+	for _, floor in Floors.versions do
+		local home = Floors.byId[floor.of]
+		equal(Floors.home(floor.id), home.id)
+		equal(Floors.home(home.id), home.id)
+		equal(Floors.versionOf[home.id], floor)
+		equal(floor.band, home.band)
+		check(floor.hazard ~= home.hazard and floor.boss.kind ~= home.boss.kind, `{floor.id} plays another way`)
+		check(#floor.arrival == 2 and #floor.lore > 80 and #floor.boss.intro == 2)
+		check(not table.find(load("Mastery").FLOORS, floor.id), "its boss pays no point of the tree")
+		for _, entry in floor.roster do
+			check(SharedFoes[entry.kind] and not SharedFoes[entry.kind].boss, entry.kind)
+		end
+	end
+	equal(table.concat(Floors.reached({ "stores", "cellar", "stores" }), ","), "stores,cellar")
 end)
 
 test("Waking: fresh things are certain, champions one a floor, and walls never move", function()

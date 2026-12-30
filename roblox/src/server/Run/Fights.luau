@@ -108,8 +108,8 @@ local function errands(foes)
 end
 
 kinds.lantern = {
-	fits = function(_run, room)
-		return #room.lanterns > 0
+	fits = function(run, room)
+		return #room.lanterns > 0 and run.world.floor.hazard ~= "blind" -- none burns that long there
 	end,
 	begin = function(run, fight)
 		local room = fight.room
@@ -313,8 +313,8 @@ local function dark(run, fight, on: boolean)
 end
 
 kinds.blackout = {
-	fits = function(_run, room)
-		return #room.lanterns >= 3
+	fits = function(run, room)
+		return #room.lanterns >= 3 and run.world.floor.hazard ~= "blind" -- it is dark as it is
 	end,
 	begin = function(run, fight)
 		local room = fight.room
@@ -349,7 +349,7 @@ kinds.blackout = {
 	end,
 	prize = function(run, fight)
 		share(run, function(climber)
-			climber.sparks = Config.MAX_SPARKS
+			climber.sparks = Party.mostSparks(climber)
 			Party.publish(climber)
 			Loot.drop(run, climber, "coin", fight.room.center, 7 + run.depth)
 		end)

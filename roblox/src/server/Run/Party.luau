@@ -68,6 +68,8 @@ local Party = {}
 
 local notify = Net.event("Notify")
 
+Party.BUBBLED = 0.12 -- how fast anyone goes in a Glassblower's bubble
+
 function Party.new(player: Player): Climber
 	local climber: Climber = {
 		player = player,
@@ -247,6 +249,12 @@ function Party.live(climber: Climber): { string }
 end
 
 -- Recomputes stats from relics and applies walk speed.
+-- What circles a climber: motes of their relics, and sparks they juggle.
+function Party.orbit(climber: Climber)
+	local juggled = (climber :: any).juggled or 0
+	climber.player:SetAttribute("Orbitals", math.min(10, math.min(8, math.floor(climber.stats.orbitals)) + juggled))
+end
+
 function Party.rebuild(climber: Climber)
 	local oldMax = climber.stats.max_hp
 	-- The Ember Tree's layer: its book-element nodes follow the book carried,
@@ -290,15 +298,18 @@ function Party.rebuild(climber: Climber)
 	if climber.book and climber.book.element == "tide" and c.resonance > 0 then
 		climber.stats.undertow = 0.12 * c.resonance
 	end
-	climber.player:SetAttribute("Orbitals", math.min(8, math.floor(climber.stats.orbitals)))
+	Party.orbit(climber)
 	local humanoid = Party.humanoid(climber)
 	if humanoid then
 		local footing = climber.footing or 1
 		humanoid.WalkSpeed = if climber.downed
 			then Config.WALK_SPEED * 0.8
-			else Config.WALK_SPEED * climber.stats.speed * footing * (climber.pace or 1) * (if Party.rushed(climber)
-				then Party.RUSH
-				else 1)
+			else Config.WALK_SPEED
+				* climber.stats.speed
+				* footing
+				* (climber.pace or 1)
+				* (if c.bubble then Party.BUBBLED else 1)
+				* (if Party.rushed(climber) then Party.RUSH else 1)
 	end
 	Party.publish(climber)
 end
@@ -430,12 +441,57 @@ function Party.newRoom(climber: Climber)
 end
 
 -- How far the glow a climber carries reaches: brighter as kindle rises.
+-- Caught sparks a climber can hold (more with an Ember Net).
+function Party.mostSparks(climber: Climber): number
+	return Config.MAX_SPARKS + math.floor((climber.stats :: any).ember_net or 0)
+end
+
 function Party.lightRadius(climber: Climber): number
 	return (3.2 + 0.6 * Party.kindleLevel(climber)) * Config.STUDS_PER_METRE
 end
 
+-- A bubble closes round a climber: they can hardly walk until it bursts or
+-- they dash. False if one held them a moment ago.
+function Party.trap(climber: Climber, seconds: number, folder: Instance): boolean
+	local c = climber :: any
+	local now = os.clock()
+	local root = Party.root(climber)
+	if not root or climber.downed or c.bubble or (c.bubbleAgain or 0) > now or now < climber.dashUntil then
+		return false
+	end
+	local ball = Instance.new("Part")
+	ball.Name = "Bubble"
+	ball.Shape = Enum.PartType.Ball
+	ball.Size = Vector3.one * 8
+	ball.Color = Color3.fromHex("ffd8c4")
+	ball.Material = Enum.Material.Glass
+	ball.Transparency = 0.6
+	ball.CanCollide, ball.CanQuery, ball.CanTouch, ball.CastShadow, ball.Massless = false, false, false, false, true
+	ball.CFrame = root.CFrame
+	local weld = Instance.new("WeldConstraint")
+	weld.Part0, weld.Part1 = root, ball
+	weld.Parent = ball
+	ball.Parent = folder
+	c.bubble = { untilAt = now + seconds, part = ball }
+	c.bubbleAgain = now + seconds + 2.5
+	Party.rebuild(climber)
+	return true
+end
+
+function Party.untrap(climber: Climber)
+	local c = climber :: any
+	if c.bubble then
+		c.bubble.part:Destroy()
+		c.bubble = nil
+		Party.rebuild(climber)
+	end
+end
+
 function Party.tick(climber: Climber, dt: number)
 	local c = climber :: any
+	if c.bubble and (os.clock() > c.bubble.untilAt or os.clock() < climber.dashUntil or climber.downed) then
+		Party.untrap(climber)
+	end
 	if c.rushing and not Party.rushed(climber) then
 		c.rushing = false
 		Party.rebuild(climber)

@@ -508,9 +508,11 @@ end
 -- led, the second somewhere else if the tower has anywhere else to go; the
 -- floors already climbed are never offered again. Their twists and their
 -- prizes always differ.
-function Folk.ways(seed: number, number: number, climbed: { string }): { Way }
+--
+-- `themes` is where the tower's memory leads instead (Waking.themes).
+function Folk.ways(seed: number, number: number, climbed: { string }, themes: { string }?): { Way }
 	local rng = Rng.derive("two-stairs", seed, number)
-	local climb = Floors.climb(seed)
+	local climb = { themes = themes or Floors.climb(seed).themes, twists = Floors.climb(seed).twists }
 	local band = Floors.BANDS[number]
 	local fresh, later = {}, {}
 	for _, floor in Floors.list do
@@ -522,7 +524,7 @@ function Folk.ways(seed: number, number: number, climbed: { string }): { Way }
 	local at = table.find(later, first)
 	if at then
 		table.remove(later, at)
-	else
+	elseif Floors.byId[first].open == nil or table.find(climbed, first) then
 		-- That floor was climbed early, by another stair.
 		local pool = if #fresh > 0 then fresh else later
 		first = if #pool > 0 then table.remove(pool, rng:int(1, #pool)) :: string else first

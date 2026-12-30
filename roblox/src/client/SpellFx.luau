@@ -493,6 +493,95 @@ function SpellFx.wave(at: Vector3, speed: number, reach: number, color: Color3, 
 	end)
 end
 
+-- A line of fire crossing a room in lanes, with some lanes left open
+-- (server Run/Versions). `lanes` and `gaps` list "lane:from:to" in studs
+-- along its way; `wait` is how long it only burns at the wall.
+local fronts: { [number]: { [number]: { Part } } } = {}
+
+function SpellFx.front(
+	id: number,
+	corner: Vector3,
+	ahead: Vector3,
+	speed: number,
+	wait: number,
+	lane: number,
+	lanes: string,
+	gaps: string,
+	color: Color3
+)
+	local across = Vector3.new(math.abs(ahead.Z), 0, math.abs(ahead.X))
+	local rows = {}
+	local last = 0
+	for i, from, to in string.gmatch(lanes, "(%d+):(%d+):(%d+)") do
+		local n, a, b = tonumber(i) :: number, tonumber(from) :: number, tonumber(to) :: number
+		local outer = basePart("Front", Vector3.new(lane * 0.98, 5, 1.6), color)
+		local inner = basePart("FrontHeart", Vector3.new(lane * 0.7, 3, 1.8), Color3.fromHex("ffe08a"))
+		outer.Transparency, inner.Transparency = 0.35, 0.15
+		table.insert(rows, { n = n, from = a, to = b, outer = outer, inner = inner })
+		last = math.max(last, b)
+	end
+	local parts = {}
+	for _, row in rows do
+		parts[row.n] = { row.outer, row.inner }
+	end
+	fronts[id] = parts
+	-- Where it is safe to stand.
+	for i, from, to in string.gmatch(gaps, "(%d+):(%d+):(%d+)") do
+		local n, a, b = tonumber(i) :: number, tonumber(from) :: number, tonumber(to) :: number
+		local at = corner + across * (n + 0.5) * lane + ahead * (a + b) / 2 + Vector3.new(0, 0.14, 0)
+		local strip = basePart("FrontGap", Vector3.new(lane, 0.1, b - a), Color3.fromHex("bfe6ff"))
+		strip.CFrame = CFrame.lookAt(at, at + ahead)
+		strip.Transparency = 0.7
+		local time = wait + b / speed
+		TweenService:Create(strip, TweenInfo.new(time, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Transparency = 1 }):Play()
+		Debris:AddItem(strip, time)
+	end
+	local born = os.clock()
+	local connection
+	connection = RunService.RenderStepped:Connect(function()
+		local since = os.clock() - born
+		local along = (since - wait) * speed
+		if along > last or fronts[id] ~= parts then
+			connection:Disconnect()
+			for _, row in rows do
+				row.outer:Destroy()
+				row.inner:Destroy()
+			end
+			if fronts[id] == parts then
+				fronts[id] = nil
+			end
+			return
+		end
+		local grown = math.clamp(since / wait, 0.12, 1)
+		for _, row in rows do
+			local shown = parts[row.n] ~= nil and along <= row.to
+			local at = corner + across * (row.n + 0.5) * lane + ahead * math.max(row.from, along)
+			local flick = math.sin(since * 13 + row.n * 2.1) * 0.5 + math.sin(since * 7.3 + row.n) * 0.5
+			local high = (5 + flick * 1.1) * grown
+			for i, part in { row.outer, row.inner } do
+				local h = if i == 1 then high else high * 0.6
+				part.Size = Vector3.new(part.Size.X, h, part.Size.Z)
+				part.CFrame = if shown
+					then CFrame.lookAt(at + Vector3.new(0, h / 2, 0), at + ahead + Vector3.new(0, h / 2, 0))
+					else CFrame.new(0, -500, 0)
+			end
+		end
+	end)
+end
+
+-- One lane of it is out, or (without an id) all of it.
+function SpellFx.frontOut(id: number?, lane: number?)
+	if not id then
+		fronts = {}
+	elseif fronts[id] and lane then
+		local pair = fronts[id][lane]
+		fronts[id][lane] = nil
+		if pair then
+			SpellFx.burst(pair[1].Position, Color3.fromHex("e8f0f4"), 6)
+		end
+	end
+end
+
 -- A flat fan on the floor: where a gust is about to blow.
 function SpellFx.cone(at: Vector3, dir: Vector3, reach: number, angle: number, duration: number, color: Color3)
 	for i = -2, 2 do
@@ -718,6 +807,22 @@ function SpellFx.finisher(at: Vector3, look, big: boolean)
 	end
 end
 
+-- A clock has stopped: the colour goes out of things until it strikes.
+local stillGrade: ColorCorrectionEffect? = nil
+function SpellFx.still(seconds: number)
+	if not stillGrade then
+		local grade = Instance.new("ColorCorrectionEffect")
+		grade.Name = "EmberkeepStill"
+		grade.Parent = game:GetService("Lighting")
+		stillGrade = grade
+	end
+	local on = seconds > 0
+	TweenService:Create(stillGrade :: ColorCorrectionEffect, TweenInfo.new(if on then 0.2 else 0.35), {
+		Saturation = if on then -0.55 else 0,
+		TintColor = if on then Color3.fromHex("dfeaf4") else Color3.new(1, 1, 1),
+	}):Play()
+end
+
 function SpellFx.beat(at: Vector3, color: Color3)
 	if not beatGrade then
 		local grade = Instance.new("ColorCorrectionEffect")
@@ -824,7 +929,7 @@ function SpellFx.start()
 					SpellFx.finisher(fx.p, finisher, (fx.n or 8) >= 20)
 				end
 			elseif fx.t == "beam" then
-				SpellFx.beam(fx.a, fx.b, fx.c, 0.3, 0.2)
+				SpellFx.beam(fx.a, fx.b, fx.c, fx.w or 0.3, fx.d or 0.2)
 			elseif fx.t == "warn" then
 				SpellFx.warn(fx.p, fx.r, fx.c, fx.d)
 			elseif fx.t == "shake" then
@@ -850,6 +955,10 @@ function SpellFx.start()
 					Sounds.at(`rise_{fx.e}`, fx.p, 1, 0.94 + math.random() * 0.12)
 				end
 				SpellFx.burst(fx.p + Vector3.new(0, 2, 0), fx.c, 12)
+			elseif fx.t == "front" then
+				SpellFx.front(fx.i, fx.p, fx.d, fx.s, fx.k, fx.w, fx.l, fx.g, fx.c)
+			elseif fx.t == "frontout" then
+				SpellFx.frontOut(fx.i, fx.n)
 			elseif fx.t == "wave" then
 				SpellFx.wave(fx.p, fx.s, fx.r, fx.c, fx.g, fx.n)
 			elseif fx.t == "cone" then
@@ -872,6 +981,8 @@ function SpellFx.start()
 						end
 					end
 				end
+			elseif fx.t == "still" then
+				SpellFx.still(fx.d)
 			elseif fx.t == "dash" then
 				if fx.u == player.UserId and onDashBack then
 					onDashBack()

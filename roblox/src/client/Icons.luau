@@ -504,6 +504,130 @@ function draw.calling_warden(p)
 	p.bar(18, 13, 18, 4, Color3.fromHex("5a7a9c"), 0, 1)
 end
 
+-- The floors that wake: a jar broken open, the tide at a stair, an antler
+-- on fire and one candle in the dark.
+function draw.stores(p)
+	local glass, light = Color3.fromHex("8a7ab0"), Color3.fromHex("c9b0ff")
+	p.bar(18, 5.6, 14, 5, LEATHER, 0, 1)
+	p.bar(18, 21, 23, 26, glass, 0, 6)
+	p.bar(18, 21.6, 18, 21, Color3.fromHex("3a3050"), 0, 4)
+	p.gem(14, 26, 4.4, light)
+	p.gem(22, 22, 3.6, EMBER)
+	p.gem(15, 16.6, 2.8, Color3.fromHex("fff0c6"))
+	p.bar(24.6, 13, 1.6, 11, light, 35)
+	p.bar(27, 19, 1.6, 8, light, -40)
+end
+
+function draw.tidal(p)
+	local water, foam = Color3.fromHex("3f8f8a"), Color3.fromHex("8fe0cc")
+	p.disc(18, 13, 10.6, BRASS)
+	p.disc(18, 13, 7.2, DARK)
+	p.disc(18, 13, 5.6, foam)
+	p.bar(18, 13, 1.8, 13, BRASS)
+	for _, x in { 5.4, 30.6 } do
+		p.disc(x, 13, 2.6, BRASS)
+	end
+	p.bar(18, 28, 32, 10, water, 0, 3)
+	for i = -1, 1 do
+		p.gem(18 + i * 10, 24, 4.4, foam)
+	end
+	p.bar(18, 30, 30, 8, water, 0, 2)
+end
+
+function draw.burnt(p)
+	local horn = Color3.fromHex("4a3f3a")
+	for _, side in { -1, 1 } do
+		p.bar(18 + side * 6, 19, 3, 16, horn, side * 32, 1)
+		p.bar(18 + side * 11.4, 11, 2.6, 13, horn, side * 8, 1)
+		p.bar(18 + side * 5.4, 11.6, 2.4, 10, horn, side * -14, 1)
+		p.gem(18 + side * 12.6, 5.6, 4, EMBER)
+		p.gem(18 + side * 4, 6.6, 3, Color3.fromHex("ff8a3a"))
+	end
+	p.gem(18, 27, 7.4, horn)
+	p.bar(18, 29.6, 6, 9, horn, 0, 2)
+	p.disc(15, 26, 1.6, EMBER)
+	p.disc(21, 26, 1.6, EMBER)
+end
+
+function draw.blind(p)
+	p.disc(18, 18, 16, Color3.fromHex("20222e"))
+	p.disc(18, 13, 9.6, Color3.fromHex("3f4260"))
+	p.disc(18, 13, 5.6, Color3.fromHex("6d72a0"))
+	p.bar(18, 25, 6.4, 14, PARCHMENT, 0, 2)
+	p.bar(18, 31.6, 13, 2.6, BRASS, 0, 1)
+	p.gem(18, 13, 4.4, EMBER)
+	p.gem(18, 14, 2, Color3.fromHex("fff0c6"))
+end
+
+-- And of the upper ones: a page with its order struck out, a bubble on a
+-- pipe, a clock with a bird in it and a fire burnt nearly down.
+function draw.inked(p)
+	p.bar(18, 18, 24, 30, PARCHMENT, -4, 2)
+	p.bar(16.4, 9.6, 14, 2.4, Color3.fromHex("6a5a80"), -4, 1)
+	p.bar(18, 18, 18, 6, Color3.fromHex("2a1f3a"), -4, 1)
+	p.bar(18, 18, 25, 2.6, BLOOD, -14, 1)
+	p.disc(27, 28.6, 6, Color3.fromHex("4a3a68"))
+	p.disc(20.6, 31, 2.6, Color3.fromHex("4a3a68"))
+end
+
+function draw.glassworks(p)
+	local glass = Color3.fromHex("ffd8c4")
+	p.bar(9.6, 27, 3, 20, STEEL, 45, 1)
+	p.disc(21, 14, 11.4, Color3.fromHex("c98a78"))
+	p.disc(21, 14, 9.4, Color3.fromHex("6a4640"))
+	p.disc(17.4, 10.6, 2.8, glass)
+	p.disc(24.4, 18.6, 1.6, glass)
+	p.gem(13.4, 22.6, 4.4, EMBER)
+end
+
+function draw.stopped(p)
+	p.gem(18, 9.4, 11, LEATHER)
+	p.bar(18, 20, 22, 19, LEATHER, 0, 2)
+	p.disc(18, 19.6, 7.6, PARCHMENT)
+	p.bar(18, 16.6, 1.8, 7, DARK, 0, 1)
+	p.bar(16.4, 17.4, 1.8, 5, DARK, -40, 1)
+	p.bar(18, 6.6, 5, 4.4, Color3.fromHex("6fa6ae"), 0, 2)
+	p.gem(22, 7, 2.2, EMBER)
+	p.bar(18, 31, 1.6, 5, BRASS, 0, 1)
+	p.disc(18, 33.4, 2.6, BRASS)
+end
+
+function draw.dying(p)
+	p.disc(18, 18, 16, Color3.fromHex("1e1a24"))
+	p.disc(18, 22, 9.6, Color3.fromHex("4a2f28"))
+	p.bar(14, 28, 15, 4, LEATHER, 18, 1)
+	p.bar(22, 28, 15, 4, LEATHER, -18, 1)
+	p.gem(18, 21, 5.4, Color3.fromHex("ff8a4a"))
+	p.gem(18, 22, 2.6, Color3.fromHex("fff0c6"))
+	p.disc(12, 11, 1, EMBER)
+	p.disc(24.6, 8.6, 0.8, EMBER)
+end
+
+function draw.theatre(p)
+	local red, deep = Color3.fromHex("b8453c"), Color3.fromHex("8f2f3a")
+	p.bar(18, 18, 30, 26, Color3.fromHex("2a1a1c"), 0, 2)
+	p.disc(18, 19, 7.6, PARCHMENT)
+	p.disc(15, 17.4, 1.3, DARK)
+	p.disc(21, 17.4, 1.3, DARK)
+	p.bar(18, 22.6, 6.4, 1.8, red, 0, 1)
+	p.bar(5.6, 18, 5.6, 27, red, 0, 2)
+	p.bar(30.4, 18, 5.6, 27, red, 0, 2)
+	p.bar(9, 14, 3, 18, deep, 10, 1)
+	p.bar(27, 14, 3, 18, deep, -10, 1)
+	p.bar(18, 5.4, 32, 4.6, BRASS, 0, 2)
+end
+
+function draw.observatory(p)
+	local night = Color3.fromHex("33406e")
+	p.disc(18, 19, 14, night)
+	p.bar(18, 28.6, 31, 9, Color3.fromHex("8a7c4c"), 0, 2)
+	p.bar(20.4, 15.6, 5, 17, BRASS, 42, 2)
+	p.disc(26.4, 9, 3.2, Color3.fromHex("cfe8ff"))
+	p.gem(11, 13.4, 3.6, Color3.fromHex("ffffff"))
+	p.gem(14.6, 21, 2.2, Color3.fromHex("ffe9b0"))
+	p.disc(17.6, 8.6, 0.9, Color3.fromHex("ffffff"))
+end
+
 function draw.calling_lifelight(p)
 	local leaf = Color3.fromHex("a8e0b0")
 	p.disc(18, 18, 13, Color3.fromHex("3c5a44"))

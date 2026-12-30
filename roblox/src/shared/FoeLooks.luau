@@ -97,6 +97,11 @@ function gaits.wind(t: number, pace: number, _r: number): (number, CFrame)
 	local tick = math.floor(t * 8) % 2 * 2 - 1
 	return 0, CFrame.Angles(0, tick * 0.05 * pace, tick * 0.09 * pace)
 end
+function gaits.dangle(t: number, pace: number, r: number): (number, CFrame)
+	-- From its strings: it swings, and is late for its own steps.
+	return math.abs(math.sin(t * 2.1)) * 0.25 * r,
+		CFrame.Angles(-0.2 * pace + math.sin(t * 2.6) * 0.09, math.sin(t * 1.5) * 0.3, math.sin(t * 2.1) * 0.14)
+end
 function gaits.still(): (number, CFrame)
 	return 0, CFrame.identity
 end
@@ -1066,6 +1071,790 @@ looks.lure = {
 	strike = 0,
 	parts = function(r, _h, add)
 		add("Line", ROD, v(2.4, 0.16, 0.16) * r, "2b4a50", at(0, r * 1.9, 0), UP)
+	end,
+}
+
+-- The bosses of the floors' second versions. There is only ever one of
+-- each, so they may have twice as many parts.
+FoeLooks.MOST_BOSS = 14
+
+-- A hoarder in a tall hat, a lens over one eye and jars at his belt. (The
+-- great jar on his back fills up, so the server hangs that.)
+looks.collector = {
+	gait = "stomp",
+	strike = -14,
+	parts = function(r, h, add)
+		add("Brim", ROD, v(0.2, 2.7, 2.7) * r, "2f2838", at(0, h * 0.5 + r * 0.05, 0) * turn(0, 0, 4), UP)
+		add("Crown", ROD, v(1.25, 1.6, 1.6) * r, "3a3146", at(0, h * 0.5 + r * 0.7, 0) * turn(0, 0, 4), UP)
+		add("Band", ROD, v(0.24, 1.68, 1.68) * r, "c9a04a", at(0, h * 0.5 + r * 0.26, 0) * turn(0, 0, 4), UP)
+		add("Lens", ROD, v(0.24, 0.78, 0.78) * r, "ffe3a0", at(r * 0.36, h * 0.16, -r * 1.0), FORTH, { glow = true })
+		add("Rim", ROD, v(0.16, 0.98, 0.98) * r, "c9a04a", at(r * 0.36, h * 0.16, -r * 0.98), FORTH, { metal = true })
+		add("Apron", BLOCK, v(1.6, h * 0.42 / r, 0.16) * r, "5a4a3a", at(0, -h * 0.24, -r * 1.02), CFrame.identity)
+		for i, side in { -1, 0, 1 } do
+			add(
+				"BeltJar",
+				BLOCK,
+				v(0.42, 0.55, 0.42) * r,
+				({ "c9b0ff", "ffd98a", "9fd8ff" })[i],
+				at(side * r * 0.62, -h * 0.12, -r * 1.25),
+				at(0, -r * 0.2, 0),
+				{ glow = true, move = "hang", amount = 0.12 }
+			)
+		end
+		for _, side in { -1, 1 } do
+			add(
+				"Arm",
+				BLOCK,
+				v(0.5, 1.9, 0.5) * r,
+				"4a4058",
+				at(side * r * 1.2, h * 0.2, -r * 0.1),
+				at(0, -r * 0.8, 0),
+				{ move = "arms", side = side }
+			)
+			add(
+				"Boot",
+				BLOCK,
+				v(0.75, 0.5, 1.1) * r,
+				"2a2028",
+				at(side * r * 0.5, -h * 0.5 + r * 0.25, -r * 0.1),
+				at(0, 0, -r * 0.15),
+				{ move = "step", side = side, amount = 0.5 }
+			)
+		end
+	end,
+}
+
+-- An old brass suit: a round helmet with one lit window, and lead boots.
+looks.diver = {
+	gait = "drag",
+	strike = 12,
+	parts = function(r, h, add)
+		add("Helmet", BALL, v(2.1, 2.1, 2.1) * r, "c99a3e", at(0, h * 0.5 + r * 0.45, 0), CFrame.identity, { metal = true })
+		add("Window", ROD, v(0.3, 1.1, 1.1) * r, "bff5e6", at(0, h * 0.5 + r * 0.5, -r * 0.98), FORTH, { glow = true })
+		add("Frame", ROD, v(0.24, 1.4, 1.4) * r, "7d5c22", at(0, h * 0.5 + r * 0.5, -r * 0.93), FORTH, { metal = true })
+		add("Collar", ROD, v(0.4, 2.7, 2.7) * r, "8a6a2c", at(0, h * 0.5 - r * 0.35, 0), UP, { metal = true })
+		add("Weight", BLOCK, v(1.1, 0.8, 0.4) * r, "4b4f55", at(0, h * 0.12, -r * 1.0), CFrame.identity, { metal = true })
+		add("Belt", ROD, v(0.35, 2.05, 2.05) * r, "4a3524", at(0, -h * 0.12, 0), UP)
+		add("Valve", ROD, v(0.5, 0.6, 0.6) * r, "e0b860", at(0, h * 0.5 + r * 0.6, r * 1.05), FORTH, { metal = true })
+		for _, side in { -1, 1 } do
+			add(
+				"Arm",
+				BLOCK,
+				v(0.62, 2.0, 0.62) * r,
+				"8f7a4c",
+				at(side * r * 1.25, h * 0.28, 0),
+				at(0, -r * 0.85, 0),
+				{ move = "arms", side = side, amount = 0.7 }
+			)
+			add(
+				"Boot",
+				BLOCK,
+				v(0.95, 0.8, 1.4) * r,
+				"4b4f55",
+				at(side * r * 0.58, -h * 0.5 + r * 0.4, 0),
+				at(0, 0, -r * 0.2),
+				{ move = "step", side = side, metal = true, amount = 0.5 }
+			)
+		end
+		add(
+			"Harpoon",
+			ROD,
+			v(4.6, 0.2, 0.2) * r,
+			"d8d8d0",
+			at(r * 1.3, h * 0.05, -r * 0.6),
+			FORTH,
+			{ metal = true, move = "swing", amount = 0.3 }
+		)
+	end,
+}
+looks.coupling = {
+	gait = "still",
+	strike = 0,
+	still = true,
+	parts = function(r, h, add)
+		add("Flange", ROD, v(0.4, 2.8, 2.8) * r, "7d5c22", at(0, -h * 0.5 + r * 0.2, 0), UP, { metal = true })
+		add("Wheel", ROD, v(0.24, 2.4, 2.4) * r, "c8493a", at(0, h * 0.5 + r * 0.3, 0), UP, { metal = true, move = "spin", rate = 0.6 })
+		add("Spoke", BLOCK, v(2.7, 0.3, 0.3) * r, "8a2f24", at(0, h * 0.5 + r * 0.34, 0), CFrame.identity, { move = "spin", rate = 0.6 })
+	end,
+}
+
+-- A great deer burnt black, with fire still in its antlers.
+looks.stag = {
+	gait = "gallop",
+	strike = -24,
+	parts = function(r, h, add)
+		add("Hind", BALL, v(1.7, 1.6, 1.9) * r, "4a413b", at(0, h * 0.02, r * 1.0), CFrame.identity, { round = true })
+		add("Neck", BLOCK, v(0.8, 1.5, 0.8) * r, "4a413b", at(0, h * 0.35, -r * 0.75) * turn(-34, 0, 0), at(0, r * 0.4, 0))
+		add("Head", BLOCK, v(0.75, 0.7, 1.3) * r, "3a322d", at(0, h * 0.5 + r * 0.7, -r * 1.35), at(0, 0, -r * 0.25))
+		add("Eyes", BLOCK, v(0.82, 0.16, 0.2) * r, "ffb14a", at(0, h * 0.5 + r * 0.82, -r * 1.55), CFrame.identity, { glow = true })
+		for _, side in { -1, 1 } do
+			add(
+				"Antler",
+				BLOCK,
+				v(0.2, 1.5, 0.2) * r,
+				"2a231f",
+				at(side * r * 0.3, h * 0.5 + r * 0.95, -r * 1.2) * turn(30, 0, side * -48),
+				at(0, r * 0.7, 0)
+			)
+			add(
+				"Tine",
+				WEDGE,
+				v(0.18, 0.8, 0.4) * r,
+				"ff8a3a",
+				at(side * r * 0.8, h * 0.5 + r * 1.3, -r * 1.1) * turn(-26, 0, side * 6),
+				at(0, r * 0.3, 0),
+				{ glow = true, move = "flame", side = side }
+			)
+			add(
+				"Tip",
+				WEDGE,
+				v(0.18, 0.95, 0.4) * r,
+				"ffc05a",
+				at(side * r * 1.35, h * 0.5 + r * 1.75, -r * 0.8) * turn(10, 0, side * -24),
+				at(0, r * 0.35, 0),
+				{ glow = true, move = "flame", side = side }
+			)
+			for _, back in { -1, 1 } do
+				add(
+					"Leg",
+					BLOCK,
+					v(0.32, 1.7, 0.36) * r,
+					"2f2723",
+					at(side * r * 0.5, -h * 0.18, back * r * 0.85 + r * 0.1),
+					at(0, -r * 0.35, 0),
+					{ move = "step", side = side * back }
+				)
+			end
+		end
+	end,
+}
+
+-- A long coat, a flat hat and a spade.
+looks.gravedigger = {
+	gait = "waddle",
+	strike = -18,
+	parts = function(r, h, add)
+		add("Brim", ROD, v(0.16, 3.0, 3.0) * r, "23242e", at(0, h * 0.44, 0) * turn(-7, 0, 0), UP)
+		add("Hat", ROD, v(0.8, 1.5, 1.5) * r, "2b2c38", at(0, h * 0.44 + r * 0.4, 0) * turn(-7, 0, 0), UP)
+		add("Eyes", BLOCK, v(1.0, 0.16, 0.12) * r, "c6d0ff", at(0, h * 0.3, -r * 0.98), CFrame.identity, { glow = true })
+		add("Scarf", ROD, v(0.5, 1.95, 1.95) * r, "5d4a63", at(0, h * 0.17, 0), UP)
+		add(
+			"Coat",
+			WEDGE,
+			v(2.2, h * 0.72 / r, 1.2) * r,
+			"34364a",
+			at(0, h * 0.12, r * 0.6),
+			at(0, -h * 0.24, r * 0.35),
+			{ move = "tail", amount = 0.3 }
+		)
+		for _, side in { -1, 1 } do
+			add(
+				"Arm",
+				BLOCK,
+				v(0.46, 1.9, 0.46) * r,
+				"3a3c50",
+				at(side * r * 1.1, h * 0.16, -r * 0.1),
+				at(0, -r * 0.75, -r * 0.1),
+				{ move = "arms", side = side, amount = 0.9 }
+			)
+		end
+		add(
+			"Shaft",
+			ROD,
+			v(4.4, 0.2, 0.2) * r,
+			"7a5230",
+			at(r * 1.25, h * 0.02, -r * 0.7) * turn(0, 0, 8),
+			UP,
+			{ move = "swing", amount = 0.6 }
+		)
+		add(
+			"Spade",
+			BLOCK,
+			v(1.1, 1.3, 0.16) * r,
+			"a8b0bc",
+			at(r * 1.25, h * 0.02, -r * 0.7) * turn(0, 0, 8),
+			at(0, r * 2.6, 0),
+			{ move = "swing", amount = 0.6, metal = true }
+		)
+	end,
+}
+looks.grave = {
+	gait = "still",
+	strike = 0,
+	still = true,
+	parts = function(r, h, add)
+		add("Hole", ROD, v(0.12, 1.5, 1.5) * r, "050507", at(0, h * 0.5 + 0.05, -r * 0.1), UP)
+		add("Stone", BLOCK, v(1.1, 1.5, 0.28) * r, "7c7f8e", at(0, h * 0.5 + r * 0.45, r * 0.95) * turn(9, 0, 4), CFrame.identity)
+		add("Cross", BLOCK, v(0.7, 0.14, 0.32) * r, "4a4c58", at(0, h * 0.5 + r * 0.7, r * 0.93) * turn(9, 0, 4), CFrame.identity)
+	end,
+}
+
+-- A walking page of type: loose sheets, a visor and a stamp for a hand.
+looks.misprint = {
+	gait = "glide",
+	strike = -16,
+	parts = function(r, h, add)
+		for i, lean in { -9, 5, -3 } do
+			add(
+				"Sheet",
+				BLOCK,
+				v(1.9 - i * 0.1, h * 0.34 / r, 0.1) * r,
+				if i == 2 then "d8cbb0" else BONE,
+				at(0, h * (0.3 - i * 0.2), -r * 1.02) * turn(-6, 0, lean),
+				CFrame.identity
+			)
+			add("Line", BLOCK, v(1.3, 0.14, 0.06) * r, "2a1f3a", at(0, h * (0.34 - i * 0.2), -r * 1.1) * turn(-6, 0, lean), CFrame.identity)
+		end
+		add("Visor", ROD, v(0.14, 2.5, 2.5) * r, "3f7a5c", at(0, h * 0.45, -r * 0.35) * turn(-10, 0, 0), UP, { clear = 0.15 })
+		add("Eyes", BLOCK, v(1.0, 0.18, 0.12) * r, "e9d8ff", at(0, h * 0.36, -r * 1.0), CFrame.identity, { glow = true })
+		add("Quill", WEDGE, v(0.16, 2.0, 0.6) * r, BONE, at(r * 0.75, h * 0.5 + r * 0.6, r * 0.2) * turn(18, 0, -16), CFrame.identity)
+		add(
+			"Tail",
+			WEDGE,
+			v(1.9, h * 0.6 / r, 1.1) * r,
+			"3a2e4a",
+			at(0, 0, r * 0.6),
+			at(0, -h * 0.18, r * 0.35),
+			{ move = "tail", amount = 0.35 }
+		)
+		for _, side in { -1, 1 } do
+			add(
+				"Arm",
+				BLOCK,
+				v(0.36, 1.9, 0.36) * r,
+				"4a3c60",
+				at(side * r * 1.1, h * 0.22, -r * 0.1),
+				at(0, -r * 0.8, 0),
+				{ move = "arms", side = side }
+			)
+		end
+		add(
+			"Stamp",
+			BLOCK,
+			v(0.95, 0.55, 0.95) * r,
+			"8a3a34",
+			at(r * 1.1, h * 0.22, -r * 0.1),
+			at(0, -r * 1.95, 0),
+			{ move = "arms", side = 1 }
+		)
+	end,
+}
+
+-- The Glassblower and her reflections: the same woman, but in the glass she
+-- has her pipe in the other hand.
+local function glassblower(hand: number, glass: boolean)
+	return function(r, h, add)
+		local clear = if glass then 0.35 else 0
+		add("Hair", BALL, v(1.5, 1.4, 1.5) * r, if glass then "f4dcd2" else "7a3f34", at(0, h * 0.5 + r * 0.3, r * 0.1), CFrame.identity, {
+			round = true,
+			clear = clear,
+		})
+		add("Bun", BALL, v(0.8, 0.8, 0.8) * r, if glass then "f4dcd2" else "8f4c3c", at(0, h * 0.5 + r * 1.05, r * 0.3), CFrame.identity, {
+			round = true,
+			clear = clear,
+		})
+		add("Goggles", ROD, v(0.24, 0.55, 0.55) * r, "ffd27a", at(-r * 0.34, h * 0.34, -r * 0.98), FORTH, { glow = true })
+		add("Goggles", ROD, v(0.24, 0.55, 0.55) * r, "ffd27a", at(r * 0.34, h * 0.34, -r * 0.98), FORTH, { glow = true })
+		add(
+			"Apron",
+			BLOCK,
+			v(1.6, h * 0.5 / r, 0.14) * r,
+			if glass then "e8d0c8" else "5a3a32",
+			at(0, -h * 0.16, -r * 1.02),
+			CFrame.identity,
+			{
+				clear = clear,
+			}
+		)
+		add(
+			"Skirt",
+			WEDGE,
+			v(2.2, h * 0.5 / r, 1.1) * r,
+			if glass then "f0d8d0" else "8f5648",
+			at(0, -h * 0.05, r * 0.55),
+			at(0, -h * 0.18, r * 0.35),
+			{ move = "tail", amount = 0.25, clear = clear }
+		)
+		for _, side in { -1, 1 } do
+			add(
+				"Arm",
+				BLOCK,
+				v(0.42, 1.8, 0.42) * r,
+				if glass then "f4dcd2" else "c98a78",
+				at(side * r * 1.12, h * 0.2, -r * 0.1),
+				at(0, -r * 0.75, 0),
+				{ move = "arms", side = side, amount = 0.8, clear = clear }
+			)
+		end
+		-- Facing the way she does, her right is +X.
+		add("Pipe", ROD, v(3.4, 0.2, 0.2) * r, "4a4a50", at(hand * r * 1.15, h * 0.12, -r * 1.2) * turn(14, 0, 0), FORTH, { metal = true })
+		add(
+			"Gather",
+			BALL,
+			v(0.95, 0.95, 0.95) * r,
+			"ffb070",
+			at(hand * r * 1.15, h * 0.12, -r * 1.2) * turn(14, 0, 0),
+			at(0, 0, -r * 1.9),
+			{
+				glow = true,
+				move = "beat",
+				amount = 0.6,
+			}
+		)
+	end
+end
+looks.glassblower = { gait = "waddle", strike = -14, parts = glassblower(1, false) }
+looks.reflection = { gait = "waddle", strike = -14, parts = glassblower(-1, true) }
+-- The Theatre ----------------------------------------------------------------------------
+
+-- A jointed puppet: a round wooden head, a painted jacket, limbs that swing
+-- a moment after it does. Its strings are the server's (Kinds/Stage).
+looks.marionette = {
+	gait = "dangle",
+	strike = -22,
+	parts = function(r, h, add)
+		add("Head", BALL, v(1.5, 1.5, 1.5) * r, "e0b484", at(0, h * 0.5 + r * 0.55, 0), CFrame.identity, { round = true })
+		add("Hat", WEDGE, v(1.1, 1.3, 1.1) * r, "b8453c", at(0, h * 0.5 + r * 1.65, 0) * turn(0, 0, 8), CFrame.identity)
+		for _, side in { -1, 1 } do
+			add(
+				"Arm",
+				BLOCK,
+				v(0.36, 1.9, 0.36) * r,
+				"b8453c",
+				at(side * r * 1.05, h * 0.36, 0) * turn(0, 0, side * 24),
+				at(0, -r * 0.85, 0),
+				{ move = "swing", side = side }
+			)
+			add(
+				"Leg",
+				BLOCK,
+				v(0.42, 1.5, 0.42) * r,
+				"4a5a7a",
+				at(side * r * 0.45, -h * 0.34, 0),
+				at(0, -r * 0.6, 0),
+				{ move = "step", side = side }
+			)
+		end
+	end,
+}
+
+-- Somebody in a hood, half out of a box, with the book of the play.
+looks.prompter = {
+	gait = "strut",
+	strike = 10,
+	parts = function(r, h, add)
+		add("Shell", BALL, v(2.6, 2.3, 1.5) * r, "e8c878", at(0, h * 0.26, r * 0.75), CFrame.identity, { round = true })
+		add("Rim", BLOCK, v(2.5, 0.22, 0.3) * r, "b08a3c", at(0, h * 0.02, r * 0.35), CFrame.identity)
+		add("Script", BLOCK, v(1.7, 0.16, 1.2) * r, BONE, at(0, -h * 0.02, -r * 1.25) * turn(28, 0, 0), CFrame.identity)
+		add("Spine", BLOCK, v(0.18, 0.24, 1.3) * r, "b8453c", at(0, -h * 0.02 + r * 0.05, -r * 1.25) * turn(28, 0, 0), CFrame.identity)
+		add("Candle", ROD, v(0.8, 0.26, 0.26) * r, WAX, at(r * 1.1, h * 0.16, -r * 0.7), UP)
+		add(
+			"Flame",
+			WEDGE,
+			v(0.2, 0.55, 0.34) * r,
+			FIRE,
+			at(r * 1.1, h * 0.16 + r * 0.4, -r * 0.7),
+			at(0, r * 0.25, 0),
+			{ move = "flame", glow = true }
+		)
+	end,
+}
+
+-- All in black, sleeves rolled up, both hands on the wall in front of it.
+looks.stagehand = {
+	gait = "stomp",
+	strike = -16,
+	parts = function(r, h, add)
+		add("Head", BALL, v(1.0, 1.0, 1.0) * r, "c8a284", at(0, h * 0.5 + r * 0.4, -r * 0.2), CFrame.identity, { round = true })
+		add("Cap", ROD, v(0.4, 1.15, 1.15) * r, "2c2c34", at(0, h * 0.5 + r * 0.8, -r * 0.2), UP)
+		for _, side in { -1, 1 } do
+			add(
+				"Arm",
+				BLOCK,
+				v(0.42, 0.42, 1.3) * r,
+				"c8a284",
+				at(side * r * 1.05, h * 0.16, -r * 0.4),
+				at(0, 0, -r * 0.45),
+				{ move = "arms", side = side, amount = 0.3 }
+			)
+			add(
+				"Boot",
+				BLOCK,
+				v(0.6, 0.6, 0.9) * r,
+				"2c2c34",
+				at(side * r * 0.55, -h * 0.5 + r * 0.3, 0),
+				CFrame.identity,
+				{ move = "step", side = side }
+			)
+		end
+	end,
+}
+
+-- A leading man who was never asked: half his mask laughs and half weeps,
+-- and he wears a ruff, a cloak and somebody else's crown.
+looks.understudy = {
+	gait = "strut",
+	strike = -18,
+	parts = function(r, h, add)
+		add("Ruff", ROD, v(0.4, 2.7, 2.7) * r, BONE, at(0, h * 0.3, 0), UP)
+		add("Head", BALL, v(1.6, 1.8, 1.5) * r, "3a2c3c", at(0, h * 0.5 + r * 0.45, -r * 0.05), CFrame.identity, { round = true })
+		add("Laugh", BLOCK, v(0.62, 1.4, 0.2) * r, "f4ead0", at(-r * 0.31, h * 0.5 + r * 0.45, -r * 0.8), CFrame.identity)
+		add("Weep", BLOCK, v(0.62, 1.4, 0.2) * r, "4a4660", at(r * 0.31, h * 0.5 + r * 0.35, -r * 0.8), CFrame.identity)
+		add("Grin", BLOCK, v(0.4, 0.14, 0.12) * r, "b8453c", at(-r * 0.3, h * 0.5 + r * 0.1, -r * 0.91) * turn(0, 0, -22), CFrame.identity)
+		add(
+			"Tear",
+			BALL,
+			v(0.2, 0.34, 0.14) * r,
+			"9ad0f0",
+			at(r * 0.34, h * 0.5 + r * 0.1, -r * 0.91),
+			CFrame.identity,
+			{ round = true, glow = true }
+		)
+		add("Crown", ROD, v(0.42, 1.5, 1.5) * r, "e0b04a", at(0, h * 0.5 + r * 1.3, 0) * turn(0, 0, 9), UP, { metal = true })
+		add(
+			"Point",
+			WEDGE,
+			v(0.4, 0.6, 0.4) * r,
+			"e0b04a",
+			at(0, h * 0.5 + r * 1.7, -r * 0.5) * turn(0, 0, 9),
+			CFrame.identity,
+			{ metal = true }
+		)
+		add(
+			"Cloak",
+			WEDGE,
+			v(2.7, h * 0.78 / r, 0.9) * r,
+			"8f2f3a",
+			at(0, h * 0.26, r * 0.95),
+			at(0, -h * 0.36, r * 0.1),
+			{ move = "tail", amount = 0.35 }
+		)
+		for _, side in { -1, 1 } do
+			add(
+				"Sleeve",
+				BLOCK,
+				v(0.62, 1.5, 0.62) * r,
+				"8f2f3a",
+				at(side * r * 1.15, h * 0.22, 0) * turn(0, 0, side * 16),
+				at(0, -r * 0.65, 0),
+				{ move = "arms", side = side }
+			)
+			add(
+				"Glove",
+				BALL,
+				v(0.6, 0.6, 0.6) * r,
+				BONE,
+				at(side * r * 1.15, h * 0.22, 0) * turn(0, 0, side * 16),
+				at(0, -r * 1.55, 0),
+				{ move = "arms", side = side, round = true }
+			)
+		end
+	end,
+}
+
+-- The Observatory -------------------------------------------------------------------------
+
+-- A moth with a star for a body and long pale wings.
+looks.star_moth = {
+	gait = "flutter",
+	strike = -30,
+	parts = function(r, _h, add)
+		for _, side in { -1, 1 } do
+			add(
+				"Wing",
+				WEDGE,
+				v(2.3, 0.1, 1.9) * r,
+				"dfe6ff",
+				at(side * r * 0.3, r * 0.2, 0),
+				at(side * r * 1.2, 0, -r * 0.2),
+				{ move = "flap", side = side }
+			)
+			add("Tip", BLOCK, v(0.9, 0.12, 0.7) * r, "8fa0f0", at(side * r * 0.3, r * 0.2, 0), at(side * r * 2.0, 0, r * 0.6), {
+				move = "flap",
+				side = side,
+				glow = true,
+			})
+		end
+		add(
+			"Star",
+			BLOCK,
+			v(0.9, 0.9, 0.3) * r,
+			"ffffff",
+			at(0, r * 0.95, 0) * turn(0, 0, 45),
+			CFrame.identity,
+			{ move = "spin", rate = 1, glow = true }
+		)
+	end,
+}
+
+-- One great round eye of glass on a tall thin coat.
+looks.lensman = {
+	gait = "drag",
+	strike = 8,
+	parts = function(r, h, add)
+		add("Lens", ROD, v(0.3, 2.3, 2.3) * r, "cfe8ff", at(0, h * 0.42, -r * 1.1), FORTH, { clear = 0.25, glow = true })
+		add("Rim", ROD, v(0.22, 2.7, 2.7) * r, "a07838", at(0, h * 0.42, -r * 0.95), FORTH, { metal = true })
+		add("Brim", ROD, v(0.18, 2.6, 2.6) * r, "3a3f5c", at(0, h * 0.5 + r * 1.0, 0), UP)
+		add("Hat", ROD, v(1.0, 1.4, 1.4) * r, "3a3f5c", at(0, h * 0.5 + r * 1.5, 0), UP)
+		for _, side in { -1, 1 } do
+			add(
+				"Tail",
+				WEDGE,
+				v(0.8, h * 0.5 / r, 0.5) * r,
+				"3a3f5c",
+				at(side * r * 0.5, -h * 0.05, r * 0.8),
+				at(0, -h * 0.2, r * 0.1),
+				{ move = "tail", amount = 0.3 }
+			)
+		end
+	end,
+}
+
+-- A burning glass on three legs.
+looks.lens = {
+	gait = "still",
+	strike = 0,
+	still = true,
+	parts = function(r, h, add)
+		add(
+			"Glass",
+			ROD,
+			v(0.36, 3.7, 3.7) * r,
+			"e8f4ff",
+			at(0, h * 0.5 + r * 1.6, 0),
+			FORTH,
+			{ clear = 0.2, glow = true, move = "spin", rate = 0.4 }
+		)
+		add("Hoop", ROD, v(0.28, 4.3, 4.3) * r, "a07838", at(0, h * 0.5 + r * 1.6, 0), FORTH, { metal = true, move = "spin", rate = 0.4 })
+		for _, a in { 0, 120, 240 } do
+			add("Leg", BLOCK, v(0.36, h / r, 0.36) * r, "7d5c22", turn(0, a, 0) * at(0, 0, r * 1.3) * turn(-16, 0, 0), CFrame.identity)
+		end
+	end,
+}
+
+-- A little sun in brass rings. Its planets are the server's (Kinds/Sky).
+looks.orrery = {
+	gait = "hover",
+	strike = 0,
+	parts = function(r, _h, add)
+		add(
+			"Ring",
+			ROD,
+			v(0.14, 3.1, 3.1) * r,
+			"b8923e",
+			at(0, 0, 0) * turn(0, 0, 78),
+			CFrame.identity,
+			{ metal = true, move = "spin", rate = 0.7 }
+		)
+		add("Plate", ROD, v(0.24, 1.5, 1.5) * r, "7d5c22", at(0, -r * 1.05, 0), UP, { metal = true })
+		add("Pin", ROD, v(1.1, 0.2, 0.2) * r, "7d5c22", at(0, r * 1.25, 0), UP, { metal = true })
+		add("Pole", BALL, v(0.4, 0.4, 0.4) * r, "ffe9b0", at(0, r * 1.85, 0), CFrame.identity, { round = true, glow = true })
+	end,
+}
+
+-- A robe the colour of night, a tall hat, and a telescope she leans on.
+looks.astronomer = {
+	gait = "glide",
+	strike = 12,
+	parts = function(r, h, add)
+		add("Hat", WEDGE, v(1.3, 2.3, 1.3) * r, "2c3468", at(0, h * 0.5 + r * 1.55, r * 0.2) * turn(10, 0, 0), CFrame.identity)
+		add("Brim", ROD, v(0.18, 2.7, 2.7) * r, "2c3468", at(0, h * 0.5 + r * 0.45, 0), UP)
+		add("Moon", ROD, v(0.2, 0.7, 0.7) * r, "ffe9b0", at(0, h * 0.5 + r * 1.2, -r * 0.7) * turn(10, 0, 0), FORTH, { glow = true })
+		add("Hair", BLOCK, v(1.7, 1.9, 0.5) * r, "e8ecf8", at(0, h * 0.28, r * 0.85), at(0, 0, 0), { move = "tail", amount = 0.2 })
+		add("Eyes", BLOCK, v(1.0, 0.16, 0.12) * r, "ffffff", at(0, h * 0.34, -r * 0.98), CFrame.identity, { glow = true })
+		add(
+			"Robe",
+			WEDGE,
+			v(2.8, h * 0.62 / r, 1.3) * r,
+			"2c3468",
+			at(0, 0, r * 0.7),
+			at(0, -h * 0.2, r * 0.1),
+			{ move = "tail", amount = 0.25 }
+		)
+		for i, p in { { -0.8, -0.1 }, { 0.5, -0.28 }, { 0.75, 0.05 } } do
+			add(
+				"Star",
+				BLOCK,
+				v(0.24, 0.24, 0.1) * r,
+				"ffe9b0",
+				at(p[1] * r, h * p[2], -r * 1.0) * turn(0, 0, 45 + i * 10),
+				CFrame.identity,
+				{ glow = true }
+			)
+		end
+		for _, side in { -1, 1 } do
+			add(
+				"Sleeve",
+				WEDGE,
+				v(0.6, 1.7, 0.9) * r,
+				"3c478c",
+				at(side * r * 1.1, h * 0.2, -r * 0.2),
+				at(0, -r * 0.7, 0),
+				{ move = "arms", side = side, amount = 0.8 }
+			)
+		end
+		add("Tube", ROD, v(3.2, 0.5, 0.5) * r, "b8923e", at(r * 1.35, h * 0.12, -r * 0.7) * turn(38, 0, 0), FORTH, { metal = true })
+		add(
+			"Glass",
+			ROD,
+			v(0.3, 0.75, 0.75) * r,
+			"cfe8ff",
+			at(r * 1.35, h * 0.12, -r * 0.7) * turn(38, 0, 0),
+			at(0, 0, -r * 1.6) * FORTH,
+			{ glow = true }
+		)
+	end,
+}
+
+-- A star she has set down on the floor.
+looks.star_point = {
+	gait = "still",
+	strike = 0,
+	still = true,
+	parts = function(r, h, add)
+		add("Ray", BLOCK, v(0.5, 2.7, 0.5) * r, "ffffff", at(0, h * 0.35, 0), CFrame.identity, { glow = true, move = "spin", rate = 1.2 })
+		add("Ray", BLOCK, v(2.7, 0.5, 0.5) * r, "ffffff", at(0, h * 0.35, 0), CFrame.identity, { glow = true, move = "spin", rate = 1.2 })
+		add("Base", ROD, v(0.14, 2.6, 2.6) * r, "8fa0f0", at(0, -h * 0.5 + 0.1, 0), UP, { clear = 0.4, glow = true })
+	end,
+}
+
+looks.bubble = {
+	gait = "hover",
+	strike = 0,
+	parts = function(r, _h, add)
+		add(
+			"Skin",
+			BALL,
+			v(2.5, 2.5, 2.5) * r,
+			"ffe4d2",
+			CFrame.identity,
+			CFrame.identity,
+			{ round = true, clear = 0.6, move = "beat", amount = 0.4 }
+		)
+		add("Shine", BALL, v(0.5, 0.5, 0.5) * r, "ffffff", at(-r * 0.6, r * 0.8, -r * 0.6), CFrame.identity, { round = true, glow = true })
+	end,
+}
+
+-- A painted wooden bird, too big for its clock, on the end of a spring.
+looks.cuckoo = {
+	gait = "hop",
+	strike = 20,
+	parts = function(r, h, add)
+		add("Head", BALL, v(1.35, 1.35, 1.35) * r, "6fa6ae", at(0, h * 0.5 + r * 0.45, -r * 0.45), CFrame.identity, { round = true })
+		add(
+			"Beak",
+			WEDGE,
+			v(0.55, 0.4, 1.1) * r,
+			"f0a840",
+			at(0, h * 0.5 + r * 0.5, -r * 1.2),
+			at(0, r * 0.12, -r * 0.35),
+			{ move = "jaw" }
+		)
+		add("Jaw", BLOCK, v(0.5, 0.18, 0.9) * r, "c9803f", at(0, h * 0.5 + r * 0.28, -r * 1.2), at(0, 0, -r * 0.3))
+		for _, side in { -1, 1 } do
+			add(
+				"Eye",
+				ROD,
+				v(0.16, 0.42, 0.42) * r,
+				"fff0c6",
+				at(side * r * 0.62, h * 0.5 + r * 0.6, -r * 0.7),
+				CFrame.identity,
+				{ glow = true }
+			)
+			add(
+				"Wing",
+				WEDGE,
+				v(0.24, 1.3, 2.1) * r,
+				"3f6f78",
+				at(side * r * 1.0, h * 0.15, 0),
+				at(side * r * 0.12, 0, r * 0.45),
+				{ move = "flap", side = side, amount = 0.6 }
+			)
+			add("Foot", BLOCK, v(0.45, 0.2, 0.8) * r, "f0a840", at(side * r * 0.45, -h * 0.5 + r * 0.1, -r * 0.3), CFrame.identity, {
+				move = "step",
+				side = side,
+				amount = 0.5,
+			})
+		end
+		add("Crest", WEDGE, v(0.22, 0.9, 0.8) * r, "e06a5a", at(0, h * 0.5 + r * 1.2, -r * 0.3) * turn(-20, 0, 0), CFrame.identity)
+		add("Tail", WEDGE, v(1.1, 0.24, 1.6) * r, "3f6f78", at(0, h * 0.05, r * 0.8) * turn(24, 180, 0), at(0, 0, -r * 0.7), {
+			move = "tail",
+			amount = 0.5,
+		})
+		add("Spring", ROD, v(1.2, 0.5, 0.5) * r, "c9b07a", at(0, -h * 0.1, r * 1.1), FORTH, { metal = true })
+	end,
+}
+looks.wall_clock = {
+	gait = "still",
+	strike = 5,
+	still = true,
+	parts = function(r, h, add)
+		add("RoofLeft", BLOCK, v(1.9, 0.3, 1.8) * r, "5a3f28", at(-r * 0.7, h * 0.5 + r * 0.45, 0) * turn(0, 0, 38), CFrame.identity)
+		add("RoofRight", BLOCK, v(1.9, 0.3, 1.8) * r, "5a3f28", at(r * 0.7, h * 0.5 + r * 0.45, 0) * turn(0, 0, -38), CFrame.identity)
+		add("Face", ROD, v(0.2, 1.5, 1.5) * r, "f2e6c4", at(0, h * 0.16, -r * 1.02), FORTH, { glow = true })
+		add("Hand", BLOCK, v(0.14, 1.1, 0.1) * r, "2a2018", at(0, h * 0.16, -r * 1.16), CFrame.identity, { move = "spin", rate = 0.4 })
+		add("Door", BLOCK, v(0.9, 0.9, 0.12) * r, "3f6f78", at(0, h * 0.42, -r * 1.02), CFrame.identity)
+		add("Bob", ROD, v(0.18, 0.7, 0.7) * r, "e2c06a", at(0, -h * 0.2, -r * 0.95), at(0, -h * 0.24, 0) * FORTH, {
+			move = "swing",
+			amount = 1.2,
+			metal = true,
+		})
+	end,
+}
+
+-- A Keeper's outline once more, but old, burnt at the hem and crowned with
+-- what is left of the first fire.
+looks.first_keeper = {
+	gait = "glide",
+	strike = -10,
+	parts = function(r, h, add)
+		add("Brim", ROD, v(0.18, 3.1, 3.1) * r, "3a2622", at(0, h * 0.44, 0) * turn(-8, 0, -5), UP)
+		add("Crown", WEDGE, v(1.2, 1.5, 1.4) * r, "4a302a", at(0, h * 0.44 + r * 0.8, r * 0.1), turn(0, 180, 0))
+		add(
+			"Ember",
+			BALL,
+			v(0.5, 0.5, 0.5) * r,
+			"ffb14a",
+			at(0, h * 0.44 + r * 0.2, -r * 0.95),
+			CFrame.identity,
+			{ glow = true, move = "beat" }
+		)
+		add("Beard", WEDGE, v(1.0, 1.5, 0.5) * r, "d8d0c4", at(0, h * 0.06, -r * 0.95) * turn(180, 0, 0), CFrame.identity)
+		add("Eyes", BLOCK, v(0.95, 0.16, 0.1) * r, "ffcf8a", at(0, h * 0.26, -r * 0.98), CFrame.identity, { glow = true })
+		add(
+			"Cloak",
+			WEDGE,
+			v(2.3, h * 0.95 / r, 1.5) * r,
+			"5a3a34",
+			at(0, h * 0.12, r * 0.6),
+			at(0, -h * 0.16, r * 0.35),
+			{ move = "tail", amount = 0.35 }
+		)
+		for i = -1, 1 do
+			add("Hem", WEDGE, v(0.5, 0.6, 0.2) * r, "ff8a3a", at(i * r * 0.7, -h * 0.48, r * 1.15), CFrame.identity, {
+				glow = true,
+				move = "flame",
+				side = if i == 0 then -1 else 1,
+			})
+		end
+		for _, side in { -1, 1 } do
+			add(
+				"Page",
+				BLOCK,
+				v(0.95, 0.12, 1.15) * r,
+				BONE,
+				at(side * r * 0.46, h * 0.0, -r * 1.45) * turn(18, 0, side * 16),
+				CFrame.identity,
+				{ glow = true }
+			)
+		end
+		add("Staff", ROD, v(h * 1.15 / r, 0.22, 0.22) * r, "6a4a34", at(r * 1.35, h * 0.06, -r * 0.3), UP, { move = "swing", amount = 0.2 })
+		add("Lamp", BALL, v(0.8, 0.8, 0.8) * r, "ffd27a", at(r * 1.35, h * 0.06, -r * 0.3), at(0, h * 0.62, 0), {
+			glow = true,
+			round = true,
+			move = "swing",
+			amount = 0.2,
+		})
 	end,
 }
 

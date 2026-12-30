@@ -18,6 +18,7 @@ export type FoeKind = {
 	boss: boolean?,
 	flying: boolean?,
 	inert: boolean?,
+	mark: boolean?, -- scenery that is there to be struck: spells can aim at it
 	ghost: boolean?, -- drifts through pillars and furniture
 	noElite: boolean?,
 	champion: boolean?, -- stands in for a whole fight (Shared/Waking)
@@ -81,7 +82,7 @@ local Foes = {
 	cog = kind(26, 1.0, 0.4, "b08a4a", { shape = "flat", coins = 0.3 }),
 	chime = kind(30, 0.8, 0.48, "c9a860", { shape = "tall", coins = 0.4 }),
 	-- Scenery of a fight
-	shackle_post = kind(30, 0, 0.35, "6b5a46", { contact = false, inert = true, coins = 0, shape = "tall", height = 2.6 }),
+	shackle_post = kind(30, 0, 0.35, "6b5a46", { contact = false, inert = true, mark = true, coins = 0, shape = "tall", height = 2.6 }),
 	dropped_lantern = kind(1, 0, 0.3, "f7bb6d", { contact = false, inert = true, coins = 0 }),
 	ember = kind(1, 0, 0.25, "ff9a4a", { contact = false, inert = true, coins = 0 }),
 	-- The Training Yard: they never strike back, and stand up again.
@@ -103,7 +104,7 @@ local Foes = {
 	swarm_mother = kind(190, 1.0, 0.8, "8f7fb8", { coins = 3, noElite = true, champion = true }),
 	duelist = kind(170, 1.9, 0.5, "b8483c", { coins = 3, shape = "tall", height = 2.3, noElite = true, champion = true, contact = false }),
 	bellringer = kind(170, 0.8, 0.65, "b59a52", { coins = 3, shape = "tall", height = 2.5, noElite = true, champion = true }),
-	keg = kind(16, 0, 0.42, "9a6a3a", { contact = false, inert = true, coins = 0, height = 0.9 }),
+	keg = kind(16, 0, 0.42, "9a6a3a", { contact = false, inert = true, mark = true, coins = 0, height = 0.9 }),
 	brood = kind(7, 3.1, 0.22, "b7a6d8", { coins = 0, flying = true, noElite = true }),
 	-- The ordinary foes that wake in the tower, and join its crowd.
 	doorkeeper = kind(46, 1.05, 0.55, "8f7a62", { coins = 0.8, shape = "block", height = 2.1 }),
@@ -116,9 +117,9 @@ local Foes = {
 	tocker = kind(38, 2.9, 0.42, "c9b27a", { coins = 0.5, shape = "tall", height = 1.8 }),
 	shade = kind(66, 2.1, 0.42, "6f66a8", { coins = 1, shape = "tall", height = 2.0, noElite = true, contact = false }),
 	sunspot = kind(34, 0, 0.5, "ff9a3a", { coins = 0.5, shape = "flat", noElite = true, contact = false }),
-	lure = kind(1, 0, 0.24, "ffe08a", { contact = false, inert = true, coins = 0 }),
+	lure = kind(1, 0, 0.24, "ffe08a", { contact = false, inert = true, mark = true, coins = 0 }),
 	-- A Mosskeeper that remembers grows hearts that are not its own.
-	false_heart = kind(16, 0, 0.45, "d07a8a", { contact = false, inert = true, coins = 0 }),
+	false_heart = kind(16, 0, 0.45, "d07a8a", { contact = false, inert = true, mark = true, coins = 0 }),
 	-- Summoned by bosses
 	effigy = kind(34, 2.4, 0.38, "e8d8b8", { contact = false, coins = 0, shape = "tall", noElite = true }),
 	bulb = kind(70, 0, 0.55, "9bc46a", { coins = 0, noElite = true }),
@@ -131,6 +132,32 @@ local Foes = {
 	kilnmother = kind(320, 0, 1.3, "6a4a3a", { coins = 0, boss = true, shape = "block", height = 3.2 }),
 	hourkeeper = kind(300, 0, 1.1, "c9a860", { coins = 0, boss = true, shape = "tall", height = 2.6 }),
 	last_light = kind(300, 2.2, 0.8, "4a3a6e", { coins = 0, boss = true, height = 2.2 }),
+	-- The bosses of the floors' second versions, and what they bring
+	collector = kind(290, 1.1, 0.9, "8a7a9c", { coins = 0, boss = true, shape = "block", height = 2.7 }),
+	diver = kind(290, 0.95, 0.95, "b8923e", { coins = 0, boss = true, shape = "tall", height = 2.8 }),
+	coupling = kind(40, 0, 0.42, "d8a24a", { contact = false, inert = true, mark = true, coins = 0, shape = "tall", height = 1.6 }),
+	stag = kind(310, 1.6, 0.95, "7a6a60", { coins = 0, boss = true, height = 1.9 }),
+	gravedigger = kind(290, 1.2, 0.8, "6e7088", { coins = 0, boss = true, shape = "tall", height = 2.9 }),
+	grave = kind(20, 0, 0.8, "3a332c", { contact = false, inert = true, mark = true, coins = 0, shape = "flat", height = 0.5 }),
+	misprint = kind(290, 1.15, 0.85, "5a4a72", { coins = 0, boss = true, shape = "tall", height = 2.7 }),
+	glassblower = kind(290, 1.2, 0.85, "c98a78", { coins = 0, boss = true, shape = "tall", height = 2.7 }),
+	bubble = kind(9, 1.5, 0.75, "ffd8c4", { contact = false, coins = 0, noElite = true, height = 1.5 }),
+	reflection = kind(12, 0, 0.85, "e8c8bc", { contact = false, coins = 0, noElite = true, shape = "tall", height = 2.7 }),
+	cuckoo = kind(290, 1.4, 0.9, "5f8f98", { coins = 0, boss = true, height = 2.0 }),
+	wall_clock = kind(1, 0, 0.9, "8a6a42", { contact = false, inert = true, coins = 0, shape = "tall", height = 2.8 }),
+	first_keeper = kind(320, 2.1, 0.75, "8a5a48", { coins = 0, boss = true, shape = "tall", height = 2.6, contact = false }),
+	-- The Keepers' Theatre
+	marionette = kind(30, 2.0, 0.42, "d8a87a", { shape = "tall", height = 1.9, coins = 0.5 }),
+	prompter = kind(28, 1.35, 0.45, "7a4a5a", { shape = "tall", height = 1.8, coins = 0.6, contact = false }),
+	stagehand = kind(44, 1.15, 0.55, "5a5a62", { shape = "block", height = 2.0, coins = 0.7 }),
+	understudy = kind(320, 1.5, 0.85, "c9b8d0", { coins = 0, boss = true, shape = "tall", height = 2.7 }),
+	-- The Observatory
+	star_moth = kind(13, 2.4, 0.32, "b8c8ff", { flying = true, coins = 0.25 }),
+	lensman = kind(32, 1.3, 0.45, "c9a860", { shape = "tall", height = 2.0, coins = 0.6, contact = false }),
+	lens = kind(13, 0, 0.3, "7d5c22", { contact = false, inert = true, mark = true, coins = 0, shape = "tall", height = 1.7 }),
+	orrery = kind(38, 1.15, 0.55, "ffd27a", { coins = 0.7, noElite = true }),
+	astronomer = kind(320, 1.3, 0.8, "5a6aa8", { coins = 0, boss = true, shape = "tall", height = 2.9 }),
+	star_point = kind(13, 0, 0.36, "dfe8ff", { contact = false, inert = true, mark = true, coins = 0, height = 0.9 }),
 	-- The raid's bosses: a whole party's work (healthFor counts the party)
 	dawn = kind(560, 1.5, 0.95, "f0b060", { coins = 0, boss = true, shape = "block", height = 2.8 }),
 	dusk = kind(560, 1.1, 0.85, "7a68c8", { coins = 0, boss = true, shape = "tall", height = 3.0 }),

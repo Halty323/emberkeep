@@ -40,7 +40,7 @@ export type Prop = {
 	block: Furnish.Block?,
 	hitAt: number?,
 }
-export type Pillar = { position: Vector3, radius: number }
+export type Pillar = { position: Vector3, radius: number, parts: { BasePart }? }
 export type Seam = { id: string, point: Vector3, parts: { BasePart }, revealed: boolean, rooms: { string } }
 export type Tile = { part: BasePart, ring: number, home: CFrame, color: Color3, material: Enum.Material }
 export type Mount = { id: string, position: Vector3, normal: Vector3, canvas: BasePart }
@@ -645,6 +645,9 @@ local function keepProp(world: World, room: RoomWorld, prop: Prop)
 	table.insert(room.props, prop)
 end
 
+-- A breakable thing somebody else built.
+WorldBuilder.addProp = keepProp
+
 local function buildProp(world: World, room: RoomWorld, position: Vector3, rng: Rng.Rng)
 	local barrel = rng:chance(0.45)
 	local p: Part
@@ -673,25 +676,48 @@ end
 
 -- A square stone column with a plinth and a capital, up to the ceiling joists.
 local function buildPillar(geometry: Instance, room: RoomWorld, at: Vector3, look: any)
-	part(
-		geometry,
-		"Pillar",
-		Vector3.new(4, H, 4),
-		CFrame.new(at + Vector3.new(0, H / 2, 0)),
-		look.wall:Lerp(look.cap, 0.3),
-		look.wallMaterial
-	)
-	for _, trim in { { y = 0.8, h = 1.6 }, { y = H - 2.6, h = 1.2 } } do
-		Decor.bit(
+	local parts = {
+		part(
 			geometry,
-			"PillarTrim",
-			Vector3.new(5.2, trim.h, 5.2),
-			CFrame.new(at + Vector3.new(0, trim.y, 0)),
-			look.cap,
-			Enum.Material.Slate
+			"Pillar",
+			Vector3.new(4, H, 4),
+			CFrame.new(at + Vector3.new(0, H / 2, 0)),
+			look.wall:Lerp(look.cap, 0.3),
+			look.wallMaterial
+		),
+	}
+	for _, trim in { { y = 0.8, h = 1.6 }, { y = H - 2.6, h = 1.2 } } do
+		table.insert(
+			parts,
+			Decor.bit(
+				geometry,
+				"PillarTrim",
+				Vector3.new(5.2, trim.h, 5.2),
+				CFrame.new(at + Vector3.new(0, trim.y, 0)),
+				look.cap,
+				Enum.Material.Slate
+			)
 		)
 	end
-	table.insert(room.pillars, { position = at, radius = 2.5 })
+	table.insert(room.pillars, { position = at, radius = 2.5, parts = parts })
+end
+
+-- Something broke a pillar: only its foot is left, and it stops nothing.
+function WorldBuilder.fellPillar(_world: World, room: RoomWorld, pillar: Pillar): boolean
+	local index = table.find(room.pillars, pillar)
+	if not index then
+		return false
+	end
+	table.remove(room.pillars, index)
+	room.grid = nil
+	for i, p in pillar.parts or {} do
+		if i == 2 then
+			p.CanCollide = false -- its plinth stays, broken off
+		else
+			p:Destroy()
+		end
+	end
+	return true
 end
 
 -- A wall across a two by two hall, too high to jump and low enough to see
@@ -794,6 +820,40 @@ local function buildMotes(parent: Instance, center: Vector3, size: Vector3, colo
 	emitter.Parent = holder
 end
 
+-- The Tidal Cistern's dry places: a ledge in every corner that has room for
+-- one, with that corner's lantern on it.
+local ISLAND = { from = CELL / 2 - 13, to = CELL / 2 - 1.2 }
+local function buildIslands(world: World, room: RoomWorld, look: any)
+	for _, c in room.plan.cells do
+		local centre = WorldBuilder.cellCenter(world.origin, c.x, c.z) - world.origin
+		for _, sx in { -1, 1 } do
+			for _, sz in { -1, 1 } do
+				local xa, xb = centre.X + sx * ISLAND.from, centre.X + sx * ISLAND.to
+				local za, zb = centre.Z + sz * ISLAND.from, centre.Z + sz * ISLAND.to
+				local rect = { x0 = math.min(xa, xb), x1 = math.max(xa, xb), z0 = math.min(za, zb), z1 = math.max(za, zb) }
+				local taken = false
+				local function meets(other: Ways.Rect): boolean
+					return other.x0 < rect.x1 and other.x1 > rect.x0 and other.z0 < rect.z1 and other.z1 > rect.z0
+				end
+				for _, block in room.blocks do
+					taken = taken or meets(block.rect)
+				end
+				for _, pit in room.pits do
+					taken = taken or meets(pit)
+				end
+				for _, ledge in room.ledges do
+					taken = taken or meets(ledge.rect)
+				end
+				if not taken then
+					local height = Layouts.KINDS.ledge.height
+					table.insert(room.ledges, Furnish.ledge(world.geometry, world.origin, rect, height, look))
+					room.rise = height
+				end
+			end
+		end
+	end
+end
+
 -- `dead` adds to the share of lanterns that start dead (heat, twists).
 function WorldBuilder.build(plan: FloorGen.FloorPlan, origin: Vector3, parent: Instance, dead: number?): World
 	local floor = Floors.byId[plan.floorId]
@@ -882,6 +942,9 @@ function WorldBuilder.build(plan: FloorGen.FloorPlan, origin: Vector3, parent: I
 			roomWorld.center = WorldBuilder.clearNear(world, roomWorld, roomWorld.center, 4)
 			roomWorld.anchor = WorldBuilder.clearNear(world, roomWorld, roomWorld.anchor, 4)
 		end
+		if floor.hazard == "tide" and (room.type == "combat" or room.type == "boss") then
+			buildIslands(world, roomWorld, look)
+		end
 		-- Dressing has its own stream so it never shifts the layout's rolls.
 		local decorRng = Rng.new(room.seed + 7919)
 		local calm = room.type ~= "combat" and room.type ~= "boss"
@@ -944,7 +1007,9 @@ function WorldBuilder.build(plan: FloorGen.FloorPlan, origin: Vector3, parent: I
 				not hole
 				or (Vector3.new(centre.X, 0, centre.Z) - Vector3.new(hole.center.X, 0, hole.center.Z)).Magnitude > hole.half + 4
 			then
-				Decor.chandelier(geometry, centre, decorRng)
+				if look.candles > 0 then
+					Decor.chandelier(geometry, centre, decorRng)
+				end
 			end
 			if calm then
 				Decor.rug(geometry, centre, decorRng)

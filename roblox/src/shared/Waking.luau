@@ -3,11 +3,15 @@
 -- against them, which bosses have learned from being beaten, and how all of
 -- that shapes the next climb.
 --
---   woken    things asleep in the tower: elite traits, champions and foes. After
+--   woken    things asleep in the tower: elite traits, champions, foes and
+--            second versions of its floors (those only once the floor's usual
+--            boss is beaten). After
 --            a climb that cleared a floor the player picks one card, and
 --            that thing is part of the tower from then on. It is certain to
 --            be in the very next climb, and its gift (a relic or a held
 --            item) is offered there. Until then its gift is in no pool.
+--            Two whole floors open by a deed instead of a card, and are
+--            kept in the same list from then on ("place").
 --   grudge   whoever felled the player waits on that floor next climb. It
 --            has a name, casts the book they carried and holds a relic it
 --            took from them.
@@ -34,12 +38,13 @@ local Waking = {}
 export type Gift = { kind: string, id: string } -- kind: relic or item
 export type Thing = {
 	id: string, -- an elite trait or a foe kind
-	kind: string, -- elite, champion or foe
+	kind: string, -- elite, champion, foe, floor or place
 	name: string,
 	line: string, -- what it does, for its card
 	gift: Gift,
 	color: Color3,
-	home: string?, -- the floor a foe keeps to; none: it turns up on any
+	gifts: { Gift }?, -- all of them, when it brings more than one
+	home: string?, -- the floor a foe keeps to, none if it turns up on any; the floor a version is of
 }
 export type Grudge = {
 	name: string,
@@ -188,19 +193,138 @@ Waking.list = {
 		"hearth"
 	),
 	thing("sunspot", "foe", "The Sunspot", "Burning floor that spreads. Strike it early.", "relic", "second_sun", "ffb04a", "hearth"),
+	thing(
+		"stores",
+		"floor",
+		"The Shattered Stores",
+		"Another cellar: jars of sparks to break, and the Collector.",
+		"relic",
+		"ember_net",
+		"c9b0ff",
+		"cellar"
+	),
+	thing(
+		"tidal",
+		"floor",
+		"The Tidal Cistern",
+		"Another cistern: the water comes and goes, and the Old Diver walks in it.",
+		"relic",
+		"bottle_rocket",
+		"8fe0cc",
+		"cistern"
+	),
+	thing(
+		"burnt",
+		"floor",
+		"The Burnt Halls",
+		"Other halls: fire runs across them, and behind it the Stag of Ash.",
+		"relic",
+		"spore_pouch",
+		"ff9f5e",
+		"halls"
+	),
+	thing(
+		"blind",
+		"floor",
+		"The Blind Crypt",
+		"Another crypt: no light but your own, and the Gravedigger.",
+		"relic",
+		"moth_lantern",
+		"a6acd8",
+		"crypt"
+	),
+	thing(
+		"inked",
+		"floor",
+		"The Inkbound Archive",
+		"Another archive: ink in the aisles, shelves to topple, and the Misprint.",
+		"relic",
+		"ink_well",
+		"b49ae0",
+		"archive"
+	),
+	thing(
+		"glassworks",
+		"floor",
+		"The Glassworks",
+		"Another kiln: hot glass that splits spells, and the Glassblower.",
+		"relic",
+		"glaziers_heel",
+		"ffc9a8",
+		"kiln"
+	),
+	thing(
+		"stopped",
+		"floor",
+		"The Stopped Belfry",
+		"Another belfry: spells hang until the bell strikes. The Cuckoo does not wait.",
+		"relic",
+		"alchemists_spoon",
+		"bfe0d8",
+		"belfry"
+	),
+	thing(
+		"dying",
+		"floor",
+		"The Dying Hearth",
+		"Another way to end: the light runs low, and the First Keeper sits by it.",
+		"relic",
+		"jugglers_gloves",
+		"ff9a6a",
+		"hearth"
+	),
+} :: { Thing }
+
+-- The floors that open by a deed of the same id. Each brings three relics.
+local function place(id: string, line: string, color: string, gifts: { string }): Thing
+	local list = {}
+	for _, gift in gifts do
+		table.insert(list, { kind = "relic", id = gift })
+	end
+	return {
+		id = id,
+		kind = "place",
+		name = Floors.byId[id].name,
+		line = line,
+		gift = list[1],
+		gifts = list,
+		color = Color3.fromHex(color),
+	}
+end
+Waking.places = {
+	place(
+		"theatre",
+		"Scenery drops in mid-fight, puppets hang from strings, and the boss plays those you beat.",
+		"e08a8a",
+		{ "paper_birds", "tin_soldier", "stained_glass" }
+	),
+	place(
+		"observatory",
+		"You jump high and fall slowly under a dome of glass, and the stars come down.",
+		"a9bcff",
+		{ "piggy_bank", "slow_match", "dragons_throat" }
+	),
 } :: { Thing }
 
 Waking.byId = {} :: { [string]: Thing }
 Waking.ELITES = {} :: { string }
 Waking.CHAMPIONS = {} :: { string }
 Waking.FOES = {} :: { string }
+Waking.VERSIONS = {} :: { string }
+local GROUPS =
+	{ elite = Waking.ELITES, champion = Waking.CHAMPIONS, foe = Waking.FOES, floor = Waking.VERSIONS } :: { [string]: { string } }
 for _, t in Waking.list do
 	Waking.byId[t.id] = t
-	table.insert(if t.kind == "elite" then Waking.ELITES elseif t.kind == "champion" then Waking.CHAMPIONS else Waking.FOES, t.id)
+	table.insert(GROUPS[t.kind], t.id)
+end
+for _, t in Waking.places do
+	Waking.byId[t.id] = t
 end
 
 Waking.CARDS = 3 -- cards to choose from after a climb
 Waking.CHAMPION_CHANCE = 0.5 -- of a champion on a floor above the first
+Waking.VERSION_CHANCE = 0.5 -- of a floor being its other version, once that is awake
+Waking.PLACE_CHANCE = 0.4 -- of each floor that opened by a deed being on the way
 Waking.GRUDGE_RELICS = 3 -- the most a grudge can hold
 Waking.GUESTS = 3 -- how many kinds of woken foes a floor has, besides those at home there
 Waking.GUEST_WEIGHT = 1 -- in a floor's crowd (its own foes add up to about ten)
@@ -216,6 +340,16 @@ Waking.LESSONS = {
 	kiln = "Now she throws half-fired Clinkers out of her door.",
 	belfry = "Now he stops the hands dead, then sweeps the other way.",
 	hearth = "Now it casts your own spellbook, exactly as you do.",
+	stores = "Now he throws the jar before you can fill it.",
+	tidal = "Now he leaves mines in the high water. Watch for bubbles.",
+	burnt = "Now its ashes charge back the way it came.",
+	blind = "Now the graves you leave open wake the dead.",
+	inked = "Now he strikes orders out. Do the opposite of those.",
+	glassworks = "Now her bubbles burst into splinters.",
+	stopped = "Now a second bird answers from the clock across the room.",
+	dying = "Now they dash straight at you when they have cast.",
+	theatre = "Now he plays two parts at once.",
+	observatory = "Now she draws a second figure over the first.",
 } :: { [string]: string }
 
 -- What a player keeps -----------------------------------------------------------
@@ -288,13 +422,24 @@ end
 
 -- Choosing what wakes -------------------------------------------------------------
 
--- The cards after a climb, in an order of the player's own: a trait, a
--- champion and a foe while all three still sleep, or else more of the rest.
-function Waking.offer(record: Record, user: number): { string }
+-- Whether a thing may be woken yet: a floor's other version waits until its
+-- usual boss is beaten.
+function Waking.ready(id: string, bosses: { [string]: number }?): boolean
+	local t = Waking.byId[id]
+	return t.kind ~= "floor" or (bosses ~= nil and bosses[t.home :: string] ~= nil)
+end
+
+local ORDER = { "elite", "champion", "foe" }
+
+-- The cards after a climb, in an order of the player's own: three of
+-- different kinds while there are, or else more of the rest. A floor's other
+-- version is among them whenever one is ready, in place of another kind, a
+-- different one each time. `bosses` is who the player has beaten.
+function Waking.offer(record: Record, user: number, bosses: { [string]: number }?): { string }
 	local rng = Rng.derive("waking", user, #record.woken)
-	local asleep = { elite = {}, champion = {}, foe = {} } :: { [string]: { string } }
+	local asleep = { elite = {}, champion = {}, foe = {}, floor = {} } :: { [string]: { string } }
 	for _, t in Waking.list do
-		if not table.find(record.woken, t.id) then
+		if not table.find(record.woken, t.id) and Waking.ready(t.id, bosses) then
 			table.insert(asleep[t.kind], t.id)
 		end
 	end
@@ -304,11 +449,15 @@ function Waking.offer(record: Record, user: number): { string }
 			table.insert(out, table.remove(list, rng:int(1, #list)) :: string)
 		end
 	end
-	take(asleep.elite)
-	take(asleep.champion)
-	take(asleep.foe)
+	local without = if #asleep.floor > 0 then ORDER[#record.woken % #ORDER + 1] else ""
+	for _, kind in ORDER do
+		if kind ~= without then
+			take(asleep[kind])
+		end
+	end
+	take(asleep.floor)
 	local rest = {}
-	for _, list in { asleep.elite, asleep.champion, asleep.foe } do
+	for _, list in { asleep.elite, asleep.champion, asleep.foe, asleep.floor } do
 		for _, id in list do
 			table.insert(rest, id)
 		end
@@ -330,11 +479,39 @@ function Waking.wake(record: Record, id: string): boolean
 	return true
 end
 
+-- Opens the floors whose deeds are done: each is certain to be in the next
+-- climb. Answers what is new.
+function Waking.open(record: Record, done: { [string]: boolean }): { string }
+	local new = {}
+	for _, t in Waking.places do
+		if done[t.id] and not table.find(record.woken, t.id) then
+			table.insert(record.woken, t.id)
+			table.insert(record.fresh, t.id)
+			table.insert(new, t.id)
+		end
+	end
+	return new
+end
+
+-- How many of the cards are awake.
+function Waking.awake(record: Record): number
+	local n = 0
+	for _, id in record.woken do
+		n += if Waking.byId[id].kind ~= "place" then 1 else 0
+	end
+	return n
+end
+
 -- Whether a gift may turn up for a climber: anything that is nobody's gift,
 -- and the gifts of what they have woken.
 local GIFTS: { [string]: string } = {} -- gift id -> what it takes
 for _, t in Waking.list do
 	GIFTS[t.gift.id] = t.id
+end
+for _, t in Waking.places do
+	for _, gift in t.gifts :: { Gift } do
+		GIFTS[gift.id] = t.id
+	end
 end
 function Waking.giftOf(id: string): string?
 	return GIFTS[id]
@@ -391,18 +568,28 @@ function Waking.nameFor(rng: Rng.Rng): string
 	return `{rng:pick(NAMES)} {rng:pick(BYNAMES)}`
 end
 
+-- Every floor with a boss a climb can meet: the eight, their versions, and
+-- the two that open by a deed.
+function Waking.floors(): { Floors.Floor }
+	local out = table.clone(Floors.list)
+	table.move(Floors.versions, 1, #Floors.versions, #out + 1, out)
+	table.move(Floors.more, 1, #Floors.more, #out + 1, out)
+	return out
+end
+
 -- A foe kind in words: "the Hearth Warden", "a charger".
 function Waking.kindName(kind: string): string
 	local t = Waking.byId[kind]
 	if t then
 		return if t.kind == "foe" then "a " .. string.gsub(t.name, "^The ", "") else t.name
 	end
-	for _, floor in Floors.list do
+	for _, floor in Waking.floors() do
 		if floor.boss.kind == kind then
 			local words = string.gsub(string.lower(floor.boss.name), "(%a)([%w']*)", function(a, b)
 				return string.upper(a) .. b
 			end)
-			return words
+			-- "The Stag of Ash"
+			return (string.gsub(words, " Of ", " of "))
 		end
 	end
 	return "a " .. string.gsub(kind, "_", " ")
@@ -465,9 +652,9 @@ end
 -- Every floor whose boss a player has beaten.
 function Waking.learnedOf(bosses: { [string]: number }): { string }
 	local out = {}
-	for _, id in Mastery.FLOORS do
-		if Mastery.bossTier(bosses[id]) > 0 then
-			table.insert(out, id)
+	for _, floor in Waking.floors() do
+		if Mastery.bossTier(bosses[floor.id]) > 0 then
+			table.insert(out, floor.id)
 		end
 	end
 	return out
@@ -570,15 +757,76 @@ export type Placed = {
 	boss: { number }, -- grudges the floor's boss carries on
 }
 
+-- The eight floors' themes as a climb's memory leads through them: the
+-- seed's own, but a version just woken is certain to be met, so a climb
+-- that would miss its floor goes there first. A floor that opened by a deed
+-- is certain once, and later takes a middle floor's place now and then.
+function Waking.themes(tower: Tower, seed: number): { string }
+	local themes = table.clone(Floors.climb(seed).themes)
+	local taken: { [number]: boolean } = {}
+	local missing = {}
+	for _, id in tower.fresh do
+		local t = Waking.byId[id]
+		if t.kind == "floor" then
+			local at = table.find(themes, t.home :: string)
+			if at then
+				taken[at] = true
+			else
+				table.insert(missing, t.home :: string)
+			end
+		end
+	end
+	for _, home in missing do
+		for number, band in Floors.BANDS do
+			if band == Floors.byId[home].band and not taken[number] then
+				themes[number] = home
+				taken[number] = true
+				break
+			end
+		end
+	end
+	for _, t in Waking.places do
+		local fresh = table.find(tower.fresh, t.id) ~= nil
+		if table.find(tower.woken, t.id) then
+			local rng = Rng.derive("place", seed, t.id)
+			local here = rng:chance(Waking.PLACE_CHANCE)
+			local free = {}
+			for number, band in Floors.BANDS do
+				if band == Floors.byId[t.id].band and not taken[number] then
+					table.insert(free, number)
+				end
+			end
+			if (fresh or here) and #free > 0 then
+				local number = rng:pick(free)
+				themes[number] = t.id
+				taken[number] = true
+			end
+		end
+	end
+	return themes
+end
+
+-- Which version of a floor a climb meets.
+function Waking.version(tower: Tower, seed: number, home: string): string
+	local version = Floors.versionOf[home]
+	if not version or not table.find(tower.woken, version.id) then
+		return home
+	end
+	if table.find(tower.fresh, version.id) then
+		return version.id
+	end
+	return if Rng.derive("version", seed, home):chance(Waking.VERSION_CHANCE) then version.id else home
+end
+
 -- The floor of a climb a fresh foe is met on: its own, or the first; one
 -- that lives far up, or on a floor this climb does not pass, comes down to
 -- the second.
-function Waking.meets(id: string, seed: number): number
+function Waking.meets(id: string, seed: number, tower: Tower?): number
 	local home = Waking.byId[id].home
 	if not home then
 		return 1
 	end
-	local at = table.find(Floors.climb(seed).themes, home)
+	local at = table.find(if tower then Waking.themes(tower, seed) else Floors.climb(seed).themes, home)
 	return if at and at <= Waking.FAR_HOME then at else 2
 end
 
@@ -592,7 +840,7 @@ function Waking.guests(tower: Tower, seed: number, number: number, floorId: stri
 	for _, id in tower.woken do
 		local t = Waking.byId[id]
 		if t.kind == "foe" then
-			if t.home == floorId then
+			if t.home == Floors.home(floorId) then
 				table.insert(out, { kind = id, weight = Waking.GUEST_WEIGHT * 1.5, cap = 1, guest = true })
 			elseif not t.home then
 				table.insert(free, id)
@@ -633,7 +881,7 @@ function Waking.place(plan: FloorGen.FloorPlan, tower: Tower): Placed
 			table.insert(freshChampions, id)
 		elseif kind == "elite" then
 			table.insert(freshElites, id)
-		elseif Waking.meets(id, plan.seed) == plan.number then
+		elseif kind == "foe" and Waking.meets(id, plan.seed, tower) == plan.number then
 			table.insert(freshFoes, id)
 		end
 	end
