@@ -249,6 +249,10 @@ def effects():
     }.items():
         for i, take in enumerate(takes):
             e[f"{group}_{i + 1}"] = impact(take)
+    # The small animals.
+    e["mouse"] = mix(sweep(0.09, 3100, 3900, 0.3, 0.004, 14), later(sweep(0.1, 3500, 2900, 0.22, 0.004, 14), 0.1))
+    t = times(1.8)
+    e["purr"] = mix(noise(1.8, 0.6, 0.05, 0.04, 0.12, 0.2, 70), sweep(1.8, 52, 48, 0.5, 0.1, 0.3)) * (0.35 + 0.65 * np.abs(np.sin(np.pi * 24 * t))) * np.sin(np.pi * t / 1.8) ** 0.5
     return e
 
 

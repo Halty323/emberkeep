@@ -17,7 +17,7 @@ export type Room = {
 	template: string,
 	name: string,
 	cells: { Cell },
-	type: string, -- start, combat, treasure, shop, rest, boss, secret, dark
+	type: string, -- start, combat, treasure, shop, rest, boss, secret, dark, folk
 	depth: number,
 	portals: { string },
 	awardsRelic: boolean,
@@ -33,6 +33,11 @@ export type Room = {
 	verse: number?, -- how many lanterns must burn together
 	divided: boolean?, -- a low wall across the middle, with two gaps
 	tiles: number?, -- a floor of this many tiles a side, which can fall
+	layout: any?, -- what stands in it (Shared/Layouts)
+	bell: boolean?, -- a cursed bell hangs there
+	fight: string?, -- the kind of fight, if not the usual one (Shared/Fights)
+	folk: string?, -- who lives there (Shared/Folk)
+	cage: string?, -- who is locked up there
 }
 export type Lesson = { kind: string, count: number, each: number } -- `each` more for every climber past two
 export type FloorPlan = {
@@ -498,7 +503,45 @@ local function addChests(plan: FloorPlan)
 	end
 end
 
-function FloorGen.generate(seed: number, number: number): FloorPlan
+-- One more room, behind an open doorway of its own, for whoever lives
+-- there (Shared/Folk): a single cell off any room but the boss's. Made
+-- after everything else, so that nothing else on the floor moves.
+local function addFolkRoom(plan: FloorPlan, who: string)
+	local rng = Rng.derive("folk-spot", plan.seed, plan.number)
+	local candidates: { { cell: Cell, dir: Cell } } = {}
+	for _, room in sortedRooms(plan) do
+		if room.type == "boss" or room.type == "secret" then
+			continue
+		end
+		for _, edge in outline(room) do
+			local x, z = edge.cell.x + edge.dir.x, edge.cell.z + edge.dir.z
+			if math.abs(x) <= FloorGen.BOUNDS and math.abs(z) <= FloorGen.BOUNDS and not plan.owners[key(x, z)] then
+				table.insert(candidates, edge)
+			end
+		end
+	end
+	if #candidates == 0 then
+		return
+	end
+	local edge = rng:pick(candidates)
+	local host = plan.rooms[plan.owners[key(edge.cell.x, edge.cell.z)]]
+	local room = placeRoom(
+		plan,
+		Floors.roomById.hearth_1x1,
+		{ { x = 0, z = 0 } },
+		{ x = edge.cell.x + edge.dir.x, z = edge.cell.z + edge.dir.z }
+	)
+	room.type = "folk"
+	room.folk = who
+	room.depth = host.depth + 1
+	addPortal(plan, edge.cell, edge.dir)
+end
+
+-- What a climb bends about a floor: another stair's theme and twist, and
+-- whose room is on it.
+export type Bent = { floor: string?, twist: string?, folk: string? }
+
+function FloorGen.generate(seed: number, number: number, bent: Bent?): FloorPlan
 	local plan: FloorPlan? = nil
 	for try = 0, FloorGen.MAX_ATTEMPTS - 1 do
 		plan = attempt(seed, number, try)
@@ -509,7 +552,13 @@ function FloorGen.generate(seed: number, number: number): FloorPlan
 	local result = plan or fallback(seed, number)
 	addSecretRoom(result)
 	addChests(result)
-	local twist = Floors.climb(seed).twists[number]
+	if bent and bent.folk and bent.folk ~= "" then
+		addFolkRoom(result, bent.folk)
+	end
+	if bent and bent.floor then
+		result.floorId = bent.floor
+	end
+	local twist = if bent and bent.twist then bent.twist else Floors.climb(seed).twists[number]
 	result.twist = if twist and twist ~= "" then twist else nil
 	return result
 end
@@ -599,6 +648,9 @@ function FloorGen.validate(plan: FloorPlan): { string }
 	end
 	if (counts.dark or 0) > 1 then
 		table.insert(problems, "there can be at most one altar")
+	end
+	if (counts.folk or 0) > 1 then
+		table.insert(problems, "only one of the tower's people keeps a room on a floor")
 	end
 	if (counts.secret or 0) > 1 then
 		table.insert(problems, "there can be at most one secret room")

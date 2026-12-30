@@ -9,6 +9,7 @@ local Community = require(script.Parent.Community)
 local Cosmetics = require(script.Parent.Cosmetics)
 local Daily = require(script.Parent.Daily)
 local Deeds = require(script.Parent.Deeds)
+local Folk = require(script.Parent.Folk)
 local Gauntlet = require(script.Parent.Gauntlet)
 local Guilds = require(script.Parent.Guilds)
 local Heat = require(script.Parent.Heat)
@@ -115,6 +116,7 @@ export type Profile = {
 	-- What the tower remembers of this player, and their deeds.
 	waking: Waking.Record,
 	deeds: Deeds.Record,
+	folk: Folk.Record, -- who they have freed, and what their last climb left to talk about
 }
 
 -- A leaderboard this player is on that has not closed yet, or has closed
@@ -144,7 +146,7 @@ export type Reward = { xp: number, embers: number, lines: { { label: string, xp:
 
 local Progression = {}
 
-Progression.PROFILE_VERSION = 11
+Progression.PROFILE_VERSION = 12
 Progression.MAX_LEVEL = 100 -- levels past this are Rekindled levels
 Progression.REKINDLED_XP = 25000
 Progression.BUILD_SLOTS = 3
@@ -222,6 +224,7 @@ function Progression.newProfile(now: number): Profile
 		shelf = "",
 		waking = Waking.newRecord(),
 		deeds = Deeds.newRecord(),
+		folk = Folk.newRecord(),
 	}
 end
 
@@ -306,6 +309,7 @@ function Progression.migrate(data: any, now: number): Profile
 	data.shelf = if kept then Pages.write({ line = kept.line, root = kept.root }) else ""
 	data.waking = Waking.clean(data.waking)
 	data.deeds = Deeds.clean(data.deeds)
+	data.folk = Folk.clean(data.folk)
 	data.version = Progression.PROFILE_VERSION
 	return data :: Profile
 end

@@ -25,7 +25,7 @@ end
 
 -- A flat stone with a page floating over it.
 local function build(run, at: Vector3, label: string): (Part, ProximityPrompt)
-	local ground = Vector3.new(at.X, run.world.origin.Y, at.Z)
+	local ground = run.Foes.groundOf(run, at)
 	local stone = Instance.new("Part")
 	stone.Name = "PageStone"
 	stone.Anchored = true

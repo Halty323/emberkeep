@@ -215,7 +215,12 @@ end)
 type Box = { part: any, x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, door: boolean }
 local boxes: { [any]: { Box } } = {}
 local boxCount: { [any]: number } = {}
-local SOLID = { Wall = true, Lintel = true, Seam = true, Pillar = true, Door = true, Divider = true, Crate = true, Barrel = true }
+local SOLID: { [string]: boolean } = {}
+for _, name in
+	string.split("Wall Lintel Seam Pillar Door Divider Crate Barrel LowWall HighWall Ledge LongTable Bench Bookcase Press Jars Powder", " ")
+do
+	SOLID[name] = true
+end
 local function boxesOf(folder: any): { Box }
 	if not boxes[folder] then
 		local list = {}
@@ -775,8 +780,8 @@ function Bots.put(player: any, position: any)
 	moveTo(Bots.root(player), CFrame.new(position))
 end
 
--- Whether a bot could stand here: inside the fight's room, clear of walls
--- and pillars.
+-- Whether a bot could stand here: inside the fight's room, clear of walls,
+-- furniture and pits.
 function Bots.free(run: any, at: any): boolean
 	local room = run.activeRoom and run.world.rooms[run.activeRoom]
 	if not room or not run.Builder.inside(run.world, room, at, 2) then
@@ -787,7 +792,7 @@ function Bots.free(run: any, at: any): boolean
 			return false
 		end
 	end
-	return true
+	return not run.Builder.blocked(run.world, room, at, 1)
 end
 
 -- Takes whatever a bot has been offered and not answered: the book asked
@@ -830,6 +835,15 @@ function Bots.fight(server: any, run: any, player: any, prefer: ((any) -> number
 		local way = if far.Magnitude > 0.5 then far.Unit else Vector3.new(1, 0, 0)
 		if far.Magnitude < near then
 			way = -way
+		else
+			-- Round the furniture, as a person would walk.
+			local room, o = run.world.rooms[run.activeRoom], run.world.origin
+			local grid = run.Builder.gridOf(run.world, room)
+			local Ways = server.shared("Ways")
+			local x, z = Ways.toward(grid, here.X - o.X, here.Z - o.Z, best.position.X - o.X, best.position.Z - o.Z, 1.2)
+			if x then
+				way, blocked = Vector3.new(x, 0, z), false
+			end
 		end
 		for _, turn in if blocked then { 0.9, -0.9, 1.6, -1.6, 0 } else { 0, 0.9, -0.9 } do
 			local side = if bots[player] == -1 then -turn else turn
@@ -922,6 +936,9 @@ local function untouchable(run: any)
 	end
 end
 
+-- The Last Light has to be lit before it can be hurt: `brawl` knows how.
+local lastLight: (any, any) -> number
+
 -- Every fight of the floor, the boss last, and up the stair. `seen` hears
 -- how long each room took.
 local function climbFloor(server: any, run: any, seen: ((any, number) -> ())?)
@@ -946,7 +963,12 @@ local function climbFloor(server: any, run: any, seen: ((any, number) -> ())?)
 		end
 		server.pass(0.3)
 		equal(run.activeRoom, room.id, "the fight began")
-		local took = clearRoom(server, run, 240)
+		local took
+		if room.plan.type == "boss" and run.world.floor.id == "hearth" then
+			took = lastLight(server, run)
+		else
+			took = clearRoom(server, run, 240)
+		end
 		if seen then
 			seen(room, took)
 		end
@@ -1089,7 +1111,9 @@ test("A daily tower tears the same page for everyone", function()
 end)
 
 test("Every book is drawn where the server flies it", function()
-	local server, run = climbWith({ "Ann", "Bo" }, "climb")
+	local server, run = climbWith({ "Ann", "Bo" }, "climb", function(server)
+		server.run("Life").look = function() end -- nobody next door for a stray spell to wake
+	end)
 	local ann, bo = server.players[1], server.players[2]
 	local climber = run.climbers[ann]
 	local screen = server.screen(bo)
@@ -2641,6 +2665,12 @@ local function brawl(server: any, run: any, limit: number): (number, number)
 end
 
 -- The relics a reliquary lays out for a player.
+lastLight = function(server, run)
+	local took = brawl(server, run, 300)
+	equal(run.activeRoom, nil, "the Last Light goes out")
+	return took
+end
+
 local function laidOut(server: any, run: any, player: any, at: any): { string }
 	local best, near = nil, math.huge
 	for _, thing in run.world.interact:GetChildren() do
@@ -2660,6 +2690,814 @@ local function laidOut(server: any, run: any, player: any, at: any): { string }
 	end
 	return ids
 end
+
+-- A tower whose fight rooms are all furnished with these layouts, where
+-- they fit; the rest as the seed has it.
+local function furnishedWith(names: { string }, ids: { string }, number: number, seed: number): (any, any)
+	local wanted = {}
+	local server, run = towerWith(names, "climb", function(_, _, server)
+		local Layouts = server.shared("Layouts")
+		for _, id in ids do
+			wanted[Layouts.byId[id].shape] = id
+		end
+		Layouts.furnish = function(plan)
+			for _, id in plan.order do
+				local room = plan.rooms[id]
+				if room.type == "combat" then
+					room.layout = Layouts.furnishRoom(plan, room, false, wanted[Layouts.shapeOf(room)])
+				end
+			end
+		end
+	end, seed)
+	if number > 1 then
+		server.director.toFloor(run, number)
+		server.pass(0.5)
+	end
+	return server, run
+end
+
+test("Each of the 24 rooms can be fought in and won", function()
+	local left: { [string]: string } = {}
+	local list = newServer().shared("Layouts").list
+	for _, layout in list do
+		left[layout.id] = layout.shape
+	end
+	for turn = 1, 30 do
+		local pick, shapes = {}, {}
+		for _, l in list do
+			local id, shape = l.id, left[l.id]
+			if shape and not shapes[shape] then
+				shapes[shape] = true
+				table.insert(pick, id)
+			end
+		end
+		if #pick == 0 then
+			break
+		end
+		local number = 1 + turn % 4
+		local server, run = furnishedWith({ "Ann" }, pick, number, 900 + turn)
+		for _, id in run.world.plan.order do
+			local room = run.world.rooms[id]
+			local layout = room.plan.layout and room.plan.layout.id
+			if not layout or not left[layout] then
+				continue
+			end
+			left[layout] = nil
+			check(#room.lanterns > 0, `{layout} keeps a lantern`)
+			for _, lantern in room.lanterns do
+				check(not run.Builder.blocked(run.world, room, lantern.position, 1), `{layout}: a lantern stands in something`)
+			end
+			check(not run.Builder.blocked(run.world, room, room.center, 3), `{layout}: its middle is clear`)
+			walkIn(server, run, room)
+			for _, foe in run.foes do
+				check(
+					foe.def.flying or not run.Builder.blocked(run.world, room, foe.position, 0.5),
+					`{layout}: a {foe.kind} appeared in something`
+				)
+			end
+			local took, hits = brawl(server, run, 150)
+			if measure then
+				print(`      floor {number} {layout}: {math.floor(took)} s, {hits} hits`)
+			end
+		end
+	end
+	local missing = {}
+	for id in left do
+		table.insert(missing, id)
+	end
+	equal(table.concat(missing, ", "), "", "layouts nobody fought in")
+end)
+
+-- A fight in one layout with these foes and no others.
+local function staged(layout: string, kinds: { string }, number: number?): (any, any, any)
+	for seed = 1, 40 do
+		local server, run = furnishedWith({ "Ann" }, { layout }, number or 1, seed)
+		for _, id in run.world.plan.order do
+			local room = run.world.rooms[id]
+			if room.plan.layout and room.plan.layout.id == layout then
+				walkIn(server, run, room)
+				server.run("Foes").clearAll(run)
+				server.run("Foes").spawnEncounter(run, room, { kinds = kinds })
+				untouchable(run)
+				return server, run, room
+			end
+		end
+	end
+	error(`no room for {layout}`)
+end
+
+local function overPit(run: any, room: any, off: number): any
+	local pit = room.pits[1]
+	return run.world.origin + Vector3.new(pit.x0 - off, 0, (pit.z0 + pit.z1) / 2)
+end
+
+test("A pit swallows what is thrown in, and gives a climber back", function()
+	local server, run, room = staged("well", { "spitter", "charger", "mote" })
+	local ann = server.players[1]
+	local climber = run.climbers[ann]
+	Bots.put(ann, room.anchor + Vector3.new(0, 3, 0))
+	local spitter, charger, mote = run.foes[1], run.foes[2], run.foes[3]
+	-- Walking never takes a foe over the edge; a blow does.
+	spitter.position = overPit(run, room, 0.5)
+	for _ = 1, 10 do
+		server.pass(0.1)
+		check(spitter.alive, "it keeps its feet")
+	end
+	spitter.position = overPit(run, room, 0.5)
+	run.Foes.damage(run, spitter, 1, { owner = climber, cause = "hit", dir = Vector3.new(1, 0, 0), knockback = 2 })
+	local kills = climber.summary.kills
+	server.pass(0.3)
+	check(not spitter.alive, "thrown in, it is gone")
+	equal(climber.summary.kills, kills + 1, "and it counts")
+	for _, pickup in run.pickups do
+		check(not run.Builder.pitAt(run.world, pickup.position), "what it dropped can be reached")
+	end
+	-- A charge does not stop for a pit.
+	charger.position = overPit(run, room, 3)
+	charger.windup = 0
+	charger.chargeDir = Vector3.new(1, 0, 0)
+	charger.chargeTime = 1
+	server.pass(0.5)
+	check(not charger.alive, "a charger runs in by itself")
+	-- A mote flies.
+	check(mote.def.flying == true or mote.alive, "nothing else fell")
+	-- Ann falls: half a heart, and back where she stood.
+	climber.graceUntil, climber.hp, climber.wards, climber.shieldLeft = 0, 4, 0, 0
+	Bots.put(ann, overPit(run, room, 5) + Vector3.new(0, 3, 0))
+	server.pass(0.3)
+	Bots.put(ann, overPit(run, room, -3) + Vector3.new(0, -8, 0))
+	climber.graceUntil = 0
+	server.pass(0.15)
+	check(Bots.at(ann).Y > run.world.origin.Y, "up again")
+	check(not run.Builder.pitAt(run.world, Bots.at(ann)), "beside the pit")
+	equal(climber.hp, 3, "half a heart")
+	climber.graceUntil, climber.hp = 0, 1
+	Bots.put(ann, overPit(run, room, -3) + Vector3.new(0, -8, 0))
+	server.pass(0.15)
+	equal(climber.hp, 1, "never the last one")
+	check(not climber.downed, "and never down")
+end)
+
+test("Foes walk round a table, up a dais and through nothing", function()
+	local server, run, room = staged("dais", { "charger" })
+	local ann = server.players[1]
+	local foe = run.foes[1]
+	local top = run.world.origin + Vector3.new((room.ledges[1].rect.x0 + room.ledges[1].rect.x1) / 2, 0, room.ledges[1].inner.z0 + 1)
+	equal(run.Builder.groundAt(run.world, top) - run.world.origin.Y, 3, "the dais is three studs high")
+	Bots.put(ann, top + Vector3.new(0, 6, 0))
+	foe.position = top + Vector3.new(0, 0, -11)
+	foe.timer = 100 -- no charge: it only walks
+	local highest = 0
+	for _ = 1, 80 do
+		server.pass(0.05)
+		highest = math.max(highest, foe.position.Y - run.world.origin.Y)
+	end
+	check(highest > 2.9, `it climbed {highest} studs`)
+	check(run.Foes.dist2(foe.position, Bots.at(ann)) < 6, "and reached her")
+	-- A spell cast level from up there still reaches the floor's foes.
+	foe.position = run.Foes.groundOf(run, top + Vector3.new(0, 0, -11))
+	server.pass(0.2)
+	check(run.Spells.top(foe) > 7, "nothing on the floor is out of reach")
+
+	server, run, room = staged("feast", { "charger" })
+	ann, foe = server.players[1], run.foes[1]
+	local long = room.blocks[1].rect
+	local middle = run.world.origin + Vector3.new((long.x0 + long.x1) / 2, 0, (long.z0 + long.z1) / 2)
+	local across = if long.x1 - long.x0 > long.z1 - long.z0 then Vector3.new(0, 0, 1) else Vector3.new(1, 0, 0)
+	Bots.put(ann, middle + across * 9 + Vector3.new(0, 3, 0))
+	foe.position = middle - across * 9
+	foe.timer = 100
+	for _ = 1, 200 do
+		server.pass(0.05)
+		check(not run.Builder.blocked(run.world, room, foe.position, 0.8), "it never stands in the furniture")
+		if run.Foes.dist2(foe.position, Bots.at(ann)) < 5 then
+			break
+		end
+	end
+	check(run.Foes.dist2(foe.position, Bots.at(ann)) < 5, "it found the way round")
+end)
+
+test("Furniture breaks: by blows, by a charge, and kegs go off", function()
+	local server, run, room = staged("stores", { "snuffer", "snuffer" })
+	local ann = server.players[1]
+	local climber = run.climbers[ann]
+	local keg, crate = nil, nil
+	for _, prop in room.props do
+		keg = if prop.kind == "powder" then prop else keg
+		crate = if prop.kind == "crate" then prop else crate
+	end
+	check(keg and crate, "a keg and a crate")
+	local blocks = #room.blocks
+	local a = crate.position + Vector3.new(-6, 0, 0)
+	run.Spells.touchWorld(run, climber, a, crate.position)
+	equal(crate.hp, 0, "one blow for a crate")
+	equal(#room.blocks, blocks - 1, "the way is free")
+	Bots.put(ann, room.anchor + Vector3.new(0, 3, 0))
+	local foe = run.foes[1]
+	foe.position = run.Foes.groundOf(run, keg.position + Vector3.new(5, 0, 0))
+	foe.targetable = true
+	local before = foe.hp
+	run.Loot.breakProp(run, keg, climber)
+	server.pass(0.3)
+	equal(foe.hp, before, "a beat to get away")
+	server.pass(0.5)
+	check(foe.hp < before or not foe.alive, "then it goes off")
+
+	server, run, room = staged("feast", { "charger" })
+	local long = nil
+	for _, prop in room.props do
+		long = if prop.kind == "table" then prop else long
+	end
+	equal(long.hp, 3, "a table takes three")
+	run.Loot.hitProp(run, long, run.climbers[server.players[1]])
+	run.Loot.hitProp(run, long, run.climbers[server.players[1]])
+	equal(long.hp, 2, "but one spell is one blow")
+	local charger = run.foes[1]
+	charger.position = run.Foes.groundOf(run, long.position + Vector3.new(0, 0, 10))
+	charger.chargeDir, charger.chargeTime, charger.windup = Vector3.new(0, 0, -1), 1, 0
+	server.pass(0.6)
+	equal(long.hp, 0, "a charger goes through it")
+end)
+
+-- A tower where every fight is of one kind ("" for the usual one).
+local function towerOf(names: { string }, kind: string, seed: number, number: number?, bell: boolean?): (any, any)
+	local server, run = towerWith(names, "climb", function(_, _, server)
+		server.shared("Fights").assign = function(plan)
+			for _, id in plan.order do
+				local room = plan.rooms[id]
+				if room.type == "combat" then
+					room.fight = if kind ~= "" then kind else nil
+					room.bell = bell
+				end
+			end
+		end
+	end, seed)
+	if (number or 1) > 1 then
+		server.director.toFloor(run, number)
+		server.pass(0.5)
+	end
+	return server, run
+end
+
+local function firstFight(run: any, cells: number?): any
+	for _, id in run.world.plan.order do
+		local room = run.world.rooms[id]
+		if room.plan.type == "combat" and not run.roomState[id] and #room.plan.cells >= (cells or 1) then
+			return room
+		end
+	end
+	return nil
+end
+
+test("Foes are busy before you walk in, and take the first hit hard", function()
+	local server, run = towerOf({ "Ann" }, "", 77)
+	local ann = server.players[1]
+	local climber = run.climbers[ann]
+	server.pass(2)
+	local room, foes = nil, nil
+	for id, list in run.calm do
+		if run.world.rooms[id].plan.type == "combat" then
+			room, foes = run.world.rooms[id], list
+		end
+	end
+	check(room and #foes > 0, "the room next door is lived in")
+	equal(#run.foes, 0, "but nobody fights yet")
+	local before = {}
+	for _, foe in foes do
+		before[foe] = foe.position
+	end
+	server.pass(6)
+	local moved = 0
+	for foe, at in before do
+		moved += if run.Foes.dist2(foe.position, at) > 1 then 1 else 0
+		check(foe.def.flying or not run.Builder.blocked(run.world, room, foe.position, 0.3), `a {foe.kind} walked into something`)
+		check(run.Builder.inside(run.world, room, foe.position, 0), "and stays at home")
+	end
+	check(moved > 0, "somebody has something to do")
+	-- A spell through the doorway starts it.
+	local victim = nil
+	for _, foe in foes do
+		victim = if foe.targetable and not foe.inert and foe.elite == "" then foe else victim
+	end
+	local life = victim.hp
+	run.Life.touched(run, climber, run.Foes.center(victim) + Vector3.new(0, 0, 9), run.Foes.center(victim))
+	victim = run.startled.foe -- whoever stood in the way
+	life = victim.hp
+	server.pass(0.25)
+	equal(run.activeRoom, room.id, "the fight began")
+	check(run.Builder.inside(run.world, room, Bots.at(ann), 1), "and she stands inside")
+	check(not victim.alive or victim.hp < life, "it was hit")
+	check(not victim.unaware, "and knows it")
+	-- Another that has not noticed takes double.
+	local plain = run.Foes.spawn(run, "brute", room, room.center, nil)
+	server.pass(0.1)
+	plain.hp, plain.maxHp = 1000, 1000
+	local a = run.Foes.damage(run, plain, 10, { owner = climber, cause = "hit" })
+	plain.unaware = true
+	plain.exposedCheck = math.huge
+	local b = run.Foes.damage(run, plain, 10, { owner = climber, cause = "hit" })
+	local d = run.Foes.damage(run, plain, 10, { owner = climber, cause = "hit" })
+	check(math.abs(b - 2 * d) < 0.01 and a <= b, `{a}, then {b} unseen, then {d}`)
+	server.pass(2.5)
+	for _, foe in run.foes do
+		check(not foe.unaware, `a {foe.kind} still has not noticed`)
+	end
+	brawl(server, run, 150)
+end)
+
+test("Every kind of foe has something to do, and none leaves its room", function()
+	local server, run = towerOf({ "Ann" }, "", 78)
+	local room = firstFight(run)
+	run.Life.clearFloor(run)
+	local habits = run.Life.HABITS
+	local kinds = {}
+	for id in server.shared("Floors").byId do
+		for _, entry in server.shared("Floors").byId[id].roster do
+			kinds[entry.kind] = true
+			check(habits[entry.kind], `{entry.kind} has a habit`)
+		end
+	end
+	for kind in kinds do
+		run.foes = {}
+		run.quiet = true
+		run.Foes.spawn(run, kind, room, room.anchor, nil)
+		run.Foes.spawn(run, kind, room, room.anchor + Vector3.new(4, 0, 0), nil)
+		run.quiet = false
+		run.calm[room.id] = run.foes
+		run.foes = {}
+		for _ = 1, 40 do
+			server.pass(0.25)
+			for _, foe in run.calm[room.id] do
+				check(run.Builder.inside(run.world, room, foe.position, 0), `a {kind} left its room`)
+			end
+		end
+		run.Life.clearFloor(run)
+	end
+end)
+
+test("Two kinds at each other's throats wear each other down", function()
+	local found = 0
+	for seed = 1, 60 do
+		local server, run = towerOf({ "Ann" }, "", seed, 2)
+		server.pass(1)
+		for id, foes in run.calm do
+			local room = run.world.rooms[id]
+			if not room.feud then
+				continue
+			end
+			found += 1
+			local before, after = 0, 0
+			for _, foe in foes do
+				before += foe.hp
+			end
+			server.pass(12)
+			for _, foe in foes do
+				after += foe.hp
+				check(foe.alive, "but none falls to another")
+			end
+			check(after < before, "they hurt each other")
+			walkIn(server, run, room)
+			check(server.told(server.players[1], "throats"), "and she is told")
+			brawl(server, run, 150)
+			break
+		end
+		if found >= 2 then
+			return
+		end
+	end
+	error("no feud in sixty towers")
+end)
+
+test("Three waves, one side after another, and coins", function()
+	local server, run = towerOf({ "Ann" }, "waves", 5)
+	local room = firstFight(run)
+	walkIn(server, run, room)
+	local first = #run.foes
+	check(first >= 2, "a first wave")
+	untouchable(run)
+	local most, coins = 1, run.climbers[server.players[1]].coins
+	local began = now
+	while run.activeRoom and now - began < 150 do
+		most = math.max(most, run.fight and run.fight.wave or 0)
+		Bots.fight(server, run, server.players[1])
+		server.pass(0.1)
+	end
+	equal(run.activeRoom, nil, "won")
+	equal(most, 3, "three of them")
+	equal(server.runState:GetAttribute("Task"), nil, "the line at the top is gone")
+	server.pass(1)
+	local lying = 0
+	for _, pickup in run.pickups do
+		lying += if string.find(pickup.def, "coin") then 1 else 0
+	end
+	check(lying > 0 or run.climbers[server.players[1]].coins > coins, "coins")
+end)
+
+test("The lantern is held for forty seconds, snuffed, lit again", function()
+	local server, run = towerOf({ "Ann" }, "lantern", 5)
+	local ann = server.players[1]
+	local room = firstFight(run)
+	walkIn(server, run, room)
+	untouchable(run)
+	local fight = run.fight
+	equal(fight.kind, "lantern")
+	check(fight.lantern.burning, "it burns")
+	-- Nobody defends it: they put it out.
+	local began = now
+	while fight.lantern.burning and now - began < 40 do
+		server.pass(0.1)
+	end
+	check(not fight.lantern.burning, "left alone, it goes out")
+	local held = fight.held
+	server.pass(1)
+	check(fight.held <= held + 0.01, "and the time stands still")
+	server.director.relight(run, room, fight.lantern, run.climbers[ann])
+	began = now
+	while run.activeRoom and now - began < 150 do
+		if not fight.lantern.burning then
+			Bots.light(server, ann, fight.lantern)
+		end
+		Bots.fight(server, run, ann, function(foe)
+			return run.Foes.dist2(foe.position, fight.lantern.position)
+		end)
+		server.pass(0.1)
+	end
+	equal(run.activeRoom, nil, "the doors open")
+	if measure then
+		print(`      held {math.floor(fight.held)} s in {math.floor(now - fight.began)} s`)
+	end
+	equal(run.world.interact:FindFirstChild("HoldRing"), nil, "the ring is gone")
+end)
+
+test("The runner is caught, and the rest scatter", function()
+	for seed = 5, 8 do
+		local server, run = towerOf({ "Ann" }, "hunt", seed)
+		local room = firstFight(run)
+		walkIn(server, run, room)
+		untouchable(run)
+		local quarry = run.fight.quarry
+		check(quarry and quarry.alive, "somebody runs")
+		local took = clearRoom(server, run, 150, function(foe)
+			return if foe.quarry then -200 else 0
+		end)
+		check(not quarry.alive, "caught")
+		equal(run.Foes.aliveIn(run, room), 0, "and nobody stays")
+		if measure then
+			print(`      caught in {math.floor(took)} s`)
+		end
+	end
+end)
+
+test("Blackout: every light out, and back when it is won", function()
+	local server, run = towerOf({ "Ann" }, "blackout", 6)
+	local ann = server.players[1]
+	local room = firstFight(run, 2)
+	check(room, "a wide room")
+	if #room.lanterns < 3 then
+		return
+	end
+	walkIn(server, run, room)
+	untouchable(run)
+	equal(run.fight.kind, "blackout")
+	for _, lantern in room.lanterns do
+		check(not lantern.burning, "dark")
+	end
+	server.pass(0.5)
+	local hidden = 0
+	for _, foe in run.foes do
+		hidden += if foe.shrouded and foe.fade > 0.5 then 1 else 0
+	end
+	check(hidden > 0, "and something is in it")
+	for _, lantern in room.lanterns do
+		server.director.relight(run, room, lantern, run.climbers[ann])
+	end
+	server.pass(0.3)
+	for _, foe in run.foes do
+		if foe.shrouded and run.Foes.litAt(run, room, foe.position, false) then
+			equal(foe.fade, 0, "light shows it")
+		end
+	end
+	clearRoom(server, run, 150)
+	equal(run.climbers[ann].sparks > 0, true, "sparks")
+end)
+
+test("The cursed bell brings a won fight back, once, for a relic", function()
+	local server, run = towerOf({ "Ann" }, "", 9, 2, true)
+	local ann = server.players[1]
+	local room = firstFight(run)
+	local bell = run.bells[room.id]
+	check(bell and not bell.prompt.Enabled, "it hangs there, silent")
+	server.trigger(bell.prompt, ann)
+	equal(run.activeRoom, nil, "and cannot be rung yet")
+	walkIn(server, run, room)
+	untouchable(run)
+	clearRoom(server, run, 200)
+	check(bell.prompt.Enabled, "now it can")
+	local rooms = run.roomsCleared
+	server.trigger(bell.prompt, ann)
+	server.pass(0.3)
+	equal(run.activeRoom, room.id, "they are back")
+	clearRoom(server, run, 240)
+	equal(run.roomsCleared, rooms, "it is no other room")
+	equal(run.bells[room.id], nil, "the bell is gone")
+	local relics = laidOut(server, run, ann, room.center)
+	equal(#relics, 3, "three relics to choose from")
+end)
+
+-- A climb whose first floor has someone's room, or someone's cage.
+local function folkTower(names: { string }, freed: { string }, resident: string, captive: string?, seed: number?): (any, any)
+	return towerWith(names, "climb", function(data, _, server)
+		data.folk.freed = table.clone(freed)
+		server.shared("Fights").assign = function() end
+		server.shared("Folk").resident = function(_, floor)
+			return if floor == 1 then resident else ""
+		end
+		server.shared("Folk").captive = function()
+			return captive, 1
+		end
+	end, seed)
+end
+
+local function figureOf(run: any, who: string): any
+	for _, figure in run.figures do
+		if figure.who == who then
+			return figure
+		end
+	end
+	return nil
+end
+
+local function ask(server: any, player: any, figure: any): any
+	Bots.put(player, figure.at + Vector3.new(0, 3, -4))
+	server.pass(0.3)
+	local before = #server.got(player, "Offer")
+	server.trigger(figure.prompt, player)
+	local offers = server.got(player, "Offer")
+	return if #offers > before then offers[#offers] else nil
+end
+
+local function answer(server: any, player: any, offer: any, id: string?)
+	for i, option in offer.options do
+		if not id or option.id == id then
+			server.fire(player, "Choose", { kind = "folk", key = offer.key, index = i })
+			return
+		end
+	end
+	error(`{id} was not offered`)
+end
+
+local function said(server: any, player: any): { string }
+	local out = {}
+	for _, note in server.got(player, "Notify") do
+		if note.kind == "say" then
+			table.insert(out, note.line)
+		end
+	end
+	return out
+end
+
+test("Each of the six is freed from the cage, and works for you at once", function()
+	for _, person in newServer().shared("Folk").list do
+		local server, run = folkTower({ "Ann" }, {}, "", person.id, 9)
+		local ann = server.players[1]
+		check(run.cage and run.cage.who == person.id, `{person.id} is locked up`)
+		local cage = run.cage
+		equal(run.Memory.markOf(run, cage.room), "captive", "the map marks the cage")
+		equal(cage.figure.prompt, nil, "nothing to open before the fight")
+		walkIn(server, run, run.world.rooms[cage.room])
+		server.pass(0.5)
+		equal(said(server, ann)[1], person.plea, "a call for help")
+		for _, foe in table.clone(run.foes) do
+			if foe.alive then
+				run.Foes.kill(run, foe, run.climbersList[1])
+			end
+		end
+		server.pass(2)
+		equal(run.activeRoom, nil)
+		local lock = cage.figure.model.PrimaryPart:FindFirstChildOfClass("ProximityPrompt")
+		equal(lock.ActionText, "Break the lock")
+		server.trigger(lock, ann)
+		equal(profileOf(server, ann).folk.freed[1], person.id, "written down at once")
+		equal(run.cage, nil)
+		check(cage.figure.prompt, `{person.name} can be asked`)
+		check(not cage.figure.model:FindFirstChild("CageLock"))
+		local climber = run.climbers[ann]
+		table.insert(climber.relics, "warm_wax")
+		climber.hp = 5
+		check(ask(server, ann, cage.figure), `{person.name} has something to offer`)
+	end
+end)
+
+test("The Tinker, the Mapmaker, the Nurse and the Toymaker", function()
+	local server, run = folkTower({ "Ann", "Bo" }, { "tinker" }, "tinker", nil, 5)
+	local ann, bo = server.players[1], server.players[2]
+	local climber = run.climbers[ann]
+	local figure = figureOf(run, "tinker")
+	check(figure, "her room is on the floor")
+	equal(ask(server, ann, figure), nil, "without a relic there is nothing to tune")
+	run.Director.giveRelic(run, climber, "warm_wax")
+	local before = climber.stats.damage
+	local offer = ask(server, ann, figure)
+	answer(server, ann, offer, "warm_wax")
+	check(climber.stats.damage > before + 0.15, "half as strong again")
+	equal(ask(server, ann, figure), nil, "once")
+	run.Director.giveRelic(run, run.climbers[bo], "warm_wax")
+	check(ask(server, bo, figure), "each for themselves")
+
+	server, run = folkTower({ "Ann" }, { "mapmaker" }, "mapmaker", nil, 5)
+	ann = server.players[1]
+	climber = run.climbers[ann]
+	local bombs = climber.bombs
+	answer(server, ann, ask(server, ann, figureOf(run, "mapmaker")))
+	equal(climber.bombs, bombs + 1)
+	local maps = server.got(ann, "Map")
+	equal(maps[#maps].op, "whole")
+
+	server, run = folkTower({ "Ann" }, { "nurse" }, "nurse", nil, 5)
+	ann = server.players[1]
+	climber = run.climbers[ann]
+	figure = figureOf(run, "nurse")
+	run.Director.giveRelic(run, climber, "warm_wax")
+	climber.hp = 5
+	answer(server, ann, ask(server, ann, figure), "warm_wax")
+	equal(climber.hp, climber.stats.max_hp, "every heart full")
+	equal(table.find(climber.relics, "warm_wax"), nil, "and the relic is hers")
+	climber.takenHere = {}
+	answer(server, ann, ask(server, ann, figure), "hearts")
+	equal(climber.hp, climber.stats.max_hp - 4)
+	local offers = server.got(ann, "Offer")
+	equal(offers[#offers].kind, "relic")
+	local again = ask(server, ann, figure)
+	equal(again.kind, "relic", "what was paid for can still be chosen")
+	server.fire(ann, "Choose", { kind = "relic", key = again.key, index = 1 })
+	equal(#climber.relics, 1)
+	equal(ask(server, ann, figure), nil)
+
+	server, run = folkTower({ "Ann" }, { "toymaker" }, "toymaker", nil, 5)
+	ann = server.players[1]
+	climber = run.climbers[ann]
+	climber.active = "pocket_hearth"
+	offer = ask(server, ann, figureOf(run, "toymaker"))
+	equal(#offer.options, 3)
+	answer(server, ann, offer)
+	equal(climber.active, offer.options[1].id)
+end)
+
+test("The Fortune Teller pays for a feat, the Old Warden for a rule", function()
+	local server, run = folkTower({ "Ann" }, { "teller" }, "teller", nil, 5)
+	local ann = server.players[1]
+	local climber = run.climbers[ann]
+	local figure = figureOf(run, "teller")
+	local offer = ask(server, ann, figure)
+	answer(server, ann, offer)
+	local feat = server.shared("Folk").featById[offer.options[1].id]
+	equal(ann:GetAttribute("Feat"), `{feat.text}|0|{feat.need}`)
+	climber.summary[feat.count] = (climber.summary[feat.count] or 0) + feat.need
+	local coins, seen = climber.coins, #server.got(ann, "Offer")
+	server.pass(0.5)
+	check(climber.coins >= coins + 25, "coins")
+	local offers = server.got(ann, "Offer")
+	equal(offers[seen + 1].kind, "relic")
+	equal(ann:GetAttribute("Feat"), nil)
+	equal(climber.told, nil)
+
+	server, run = folkTower({ "Ann" }, { "warden" }, "warden", nil, 5)
+	ann = server.players[1]
+	climber = run.climbers[ann]
+	figure = figureOf(run, "warden")
+	for _, rule in server.shared("Death").RULES do
+		climber.takenHere = {}
+		climber.curses = {}
+		run.Party.rebuild(climber)
+		climber.hp = climber.stats.max_hp
+		climber.folkOffer = { figure = figure, list = { { id = rule.id } } }
+		server.fire(ann, "Choose", { kind = "folk", key = figure.key, index = 1 })
+		equal(#climber.curses, 1)
+		local hp = climber.hp
+		if rule.id == "rule_mend" then
+			climber.hp = 2
+			run.Party.heal(climber, 2)
+			equal(climber.hp, 2, "nothing heals")
+		elseif rule.id == "rule_bruise" then
+			climber.graceUntil, climber.wards, climber.shieldLeft = 0, 0, 0
+			run.Party.hurt(climber, 1, os.clock(), function() end)
+			equal(climber.hp, hp - 2)
+		end
+	end
+	enter(server, run, "boss")
+	seen = #server.got(ann, "Offer")
+	for _ = 1, 3 do
+		for _, foe in table.clone(run.foes) do
+			if foe.alive then
+				run.Foes.kill(run, foe, climber)
+			end
+		end
+		server.pass(1)
+	end
+	equal(run.activeRoom, nil, "the boss fell")
+	equal(#climber.curses, 0, "the rule is lifted")
+	offers = server.got(ann, "Offer")
+	check(offers[seen + 1] and offers[seen + 1].title == "The Old Warden's wage", "and paid for")
+end)
+
+test("The Mapmaker's two stairs lead to two floors, and a saved climb keeps the choice", function()
+	local server, run = folkTower({ "Ann" }, { "mapmaker" }, "", nil, 5)
+	local ann = server.players[1]
+	enter(server, run, "boss")
+	for _ = 1, 3 do
+		for _, foe in table.clone(run.foes) do
+			if foe.alive then
+				run.Foes.kill(run, foe, run.climbersList[1])
+			end
+		end
+		server.pass(1)
+	end
+	local stairs = {}
+	for _, piece in run.world.interact:GetChildren() do
+		if piece.Name == "Stair" then
+			table.insert(stairs, piece)
+		end
+	end
+	equal(#stairs, 2)
+	check(stairs[1]:GetAttribute("Way") ~= stairs[2]:GetAttribute("Way"))
+	local ways = server.shared("Folk").ways(5, 2, run.floorIds)
+	server.trigger(stairs[2].PromptPoint:FindFirstChildOfClass("ProximityPrompt"), ann)
+	server.pass(5)
+	equal(run.floorNumber, 2)
+	equal(run.world.floor.id, ways[2].floor, "up the second stair")
+	equal(run.world.plan.twist, ways[2].twist)
+	local saved = profileOf(server, ann).resume
+	equal(saved.tower.ways["2"].floor, ways[2].floor, "and the save knows")
+end)
+
+test("People talk about your last climb, once, and then talk shop", function()
+	local server, run = towerWith({ "Ann" }, "climb", function(data, _, server)
+		data.folk.freed = { "nurse" }
+		data.folk.last = { won = false, by = "a brute", floor = "The Crypt", book = "Ash Hymn", beat = "" }
+		server.shared("Folk").resident = function()
+			return "nurse"
+		end
+	end, 5)
+	local ann = server.players[1]
+	local figure = figureOf(run, "nurse")
+	Bots.put(ann, figure.at + Vector3.new(0, 3, -4))
+	server.pass(0.4)
+	local lines = said(server, ann)
+	check(string.find(lines[#lines], "a brute"), lines[#lines])
+	run.climbersList[1].killer = { kind = "brute", floor = 1 }
+	server.director.finish(run, false)
+	server.pass(3)
+	local last = profileOf(server, ann).folk.last
+	equal(last.by, "a brute")
+	equal(last.book, run.climbersList[1].book.name)
+	equal(last.won, false)
+end)
+
+test("A whole climb, with everyone freed to help and two stairs at every boss", function()
+	local everyone = {}
+	local server, run = towerWith({ "Ann", "Bo" }, "climb", function(data, _, server)
+		table.clear(everyone)
+		for _, person in server.shared("Folk").list do
+			table.insert(everyone, person.id)
+		end
+		data.folk.freed = table.clone(everyone)
+	end, 31)
+	local ann = server.players[1]
+	local met, floors = {}, {}
+	for floor = 1, 5 do
+		equal(run.floorNumber, floor)
+		check(not table.find(floors, run.world.floor.id), `{run.world.floor.id} again`)
+		table.insert(floors, run.world.floor.id)
+		for _, figure in run.figures do
+			if figure.who ~= "merchant" then
+				table.insert(met, figure.who)
+				local offer = ask(server, ann, figure)
+				if offer then
+					answer(server, ann, offer)
+				end
+			end
+		end
+		local began = now
+		climbFloor(server, run)
+		if measure then
+			print(`   {run.world.floor.id}: {math.floor(now - began)} s of fights, {#run.climbersList[1].relics} relics`)
+		end
+	end
+	equal(run.phase, "results")
+	equal(#met, 5, "one of them on every floor")
+	check(profileOf(server, ann).folk.last.won, "and they will talk about it")
+end)
+
+test("A seeded tower has none of its people in it", function()
+	local server, run = towerWith({ "Ann" }, "daily", function(data)
+		data.folk.freed = { "nurse", "mapmaker" }
+	end)
+	check(run.cage == nil)
+	for _, room in run.world.rooms do
+		check(room.plan.type ~= "folk")
+	end
+	equal(run.Director and #server.players, 1)
+end)
 
 test("Every champion can be met, fought and won, and leaves its item", function()
 	for _, thing in newServer().shared("Waking").CHAMPIONS do

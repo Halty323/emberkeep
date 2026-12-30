@@ -23,6 +23,7 @@
 -- Pure data and rules: no Instances.
 
 local FloorGen = require(script.Parent.FloorGen)
+local Folk = require(script.Parent.Folk)
 local Floors = require(script.Parent.Floors)
 local Foes = require(script.Parent.Foes)
 local Mastery = require(script.Parent.Mastery)
@@ -54,6 +55,13 @@ export type Tower = {
 	fresh: { string }, -- woken since the last climb: certain to be in this one
 	learned: { string }, -- the floors whose bosses know their new move
 	grudges: { Held },
+	-- The people of the tower (Shared/Folk).
+	freed: { string }, -- by anyone in the party
+	missing: { string }, -- still locked up somewhere
+	captive: string?, -- who sits in this climb's cage, "" once it is open
+	cage: number?, -- the floor of the cage
+	visits: { string }, -- whose room each floor had, "" for nobody's
+	ways: { [string]: Folk.Way }, -- the stairs taken, by the floor they led to
 }
 export type Record = {
 	woken: { string }, -- in the order they were woken
@@ -393,7 +401,7 @@ end
 -- The tower a party climbs --------------------------------------------------------
 
 function Waking.emptyTower(): Tower
-	return { woken = {}, fresh = {}, learned = {}, grudges = {} }
+	return { woken = {}, fresh = {}, learned = {}, grudges = {}, freed = {}, missing = {}, visits = {}, ways = {} }
 end
 
 -- Every floor whose boss a player has beaten.
@@ -407,7 +415,7 @@ function Waking.learnedOf(bosses: { [string]: number }): { string }
 	return out
 end
 
-export type Member = { user: number, record: Record, bosses: { [string]: number } }
+export type Member = { user: number, record: Record, bosses: { [string]: number }, freed: { string }? }
 
 -- Everything any member has woken, everyone's fresh wakings and grudges,
 -- and the new moves of every boss any of them has beaten. (Which climbs
@@ -427,6 +435,23 @@ function Waking.tower(members: { Member }): Tower
 		add(tower.learned, Waking.learnedOf(m.bosses))
 		if m.record.grudge then
 			table.insert(tower.grudges, { user = m.user, grudge = table.clone(m.record.grudge) })
+		end
+		add(tower.freed, m.freed or {})
+	end
+	-- Still locked up: whoever nobody here has freed, or else whoever is
+	-- new to one of them.
+	for _, person in Folk.list do
+		if not table.find(tower.freed, person.id) then
+			table.insert(tower.missing, person.id)
+		end
+	end
+	if #tower.missing == 0 then
+		for _, m in members do
+			for _, person in Folk.list do
+				if not table.find(m.freed or {}, person.id) then
+					add(tower.missing, { person.id })
+				end
+			end
 		end
 	end
 	return tower
@@ -453,6 +478,25 @@ function Waking.cleanTower(raw: any): Tower
 			if grudge and type(held.user) == "number" and #tower.grudges < 4 then
 				table.insert(tower.grudges, { user = held.user, grudge = grudge })
 			end
+		end
+	end
+	tower.freed = Folk.known(raw.freed)
+	tower.missing = Folk.known(raw.missing)
+	if type(raw.captive) == "string" and (raw.captive == "" or Folk.byId[raw.captive]) and type(raw.cage) == "number" then
+		tower.captive, tower.cage = raw.captive, raw.cage
+	end
+	if type(raw.visits) == "table" then
+		for floor = 1, Floors.FLOORS do
+			local who = raw.visits[floor]
+			if type(who) ~= "string" then
+				break
+			end
+			table.insert(tower.visits, if Folk.byId[who] then who else "")
+		end
+	end
+	if type(raw.ways) == "table" then
+		for floor = 1, Floors.FLOORS do
+			tower.ways[tostring(floor)] = Folk.cleanWay(raw.ways[tostring(floor)])
 		end
 	end
 	return tower

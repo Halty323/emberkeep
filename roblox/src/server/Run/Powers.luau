@@ -158,7 +158,7 @@ function Powers.afterCast(run, climber, origin: Vector3, dir: Vector3, opts)
 			local reach = 12 * S
 			local wall = Spells.wallHit(run, origin, origin + aim * reach)
 			local land = if wall then wall.Position - aim * 3 else origin + aim * reach
-			land = Vector3.new(land.X, run.world.origin.Y, land.Z)
+			land = run.Foes.groundOf(run, land)
 			Spells.fx(run, { t = "warn", p = land, r = 1.6 * S, d = 0.6, c = Color3.fromHex("ffb070") })
 			Spells.fx(run, { t = "beam", a = land + Vector3.new(0, 40, 0), b = land, c = Color3.fromHex("ffd27a") })
 			task.delay(0.6, function()
@@ -421,7 +421,7 @@ function Powers.onDash(run, climber, dir: Vector3)
 	-- Seismic Boots: where the dash ends, the floor erupts (twice with Aftershock).
 	if (stats.quake or 0) > 0 then
 		local land = root.Position + dir * Config.DASH_SPEED * Config.DASH_TIME * Party.dashReach(climber)
-		land = Vector3.new(land.X, run.world.origin.Y, land.Z)
+		land = run.Foes.groundOf(run, land)
 		local element = if climber.book then climber.book.element else ""
 		local status = ({ ember = { burn = 1 }, frost = { chill = 1 }, venom = { poison = 1 } })[element] or {}
 		local function erupt()

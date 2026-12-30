@@ -60,6 +60,8 @@ local LEVELS: { [string]: number } = {
 	break_wood = 0.4,
 	door_slam = 0.5,
 	door_lock = 0.22,
+	mouse = 0.16,
+	purr = 0.5,
 }
 for _, element in { "ember", "frost", "storm", "venom", "radiance", "glass", "wax", "tide" } do
 	LEVELS[`cast_{element}`] = 0.2

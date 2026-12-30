@@ -9,6 +9,7 @@ local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Config = require(Shared.Config)
 local Dashes = require(Shared.Dashes)
 local Death = require(Shared.Death)
+local Folk = require(Shared.Folk)
 local Forge = require(Shared.Forge)
 local Relics = require(Shared.Relics)
 local Stats = require(Shared.Stats)
@@ -171,6 +172,11 @@ function Party.publish(climber: Climber)
 		table.insert(curses, `{Death.curseName(curse)}: {Death.curseText(curse)}`)
 	end
 	p:SetAttribute("Curses", table.concat(curses, "\n"))
+	local tuned = {}
+	for id in c.tuned or {} do
+		table.insert(tuned, id)
+	end
+	p:SetAttribute("Tuned", table.concat(tuned, ","))
 end
 
 function Party.cooldown(climber: Climber): number
@@ -248,7 +254,13 @@ function Party.rebuild(climber: Climber)
 	local effects = Tree.effects(c0.treeSet or {}, if climber.book then climber.book.element else "", c0.partySize or 1)
 	c0.tree = effects
 	local relics = Party.live(climber)
-	climber.stats = Stats.fromRelics(relics, Death.statChanges(c0.curses), effects.stats)
+	-- What the Tinker has added to the relics carried counts beside the tree.
+	local extra = Folk.extra(relics, c0.tuned)
+	for k, v in effects.stats do
+		extra[k] = (extra[k] or 0) + v
+	end
+	c0.extra = extra
+	climber.stats = Stats.fromRelics(relics, Death.statChanges(c0.curses), extra)
 	if climber.stats.max_hp > oldMax then
 		climber.hp = math.min(climber.stats.max_hp, climber.hp + climber.stats.max_hp - oldMax)
 	end
@@ -322,7 +334,7 @@ function Party.giveRelic(climber: Climber, id: string): { string }
 end
 
 function Party.heal(climber: Climber, halfHearts: number)
-	if climber.downed then
+	if climber.downed or climber.stats.mendless > 0 then
 		return
 	end
 	local spare = climber.hp + halfHearts - climber.stats.max_hp
@@ -373,7 +385,7 @@ function Party.hurt(climber: Climber, amount: number, now: number, onDowned: (Cl
 		Party.publish(climber)
 		return false
 	end
-	climber.hp = math.max(0, climber.hp - amount)
+	climber.hp = math.max(0, climber.hp - amount - climber.stats.bruise)
 	climber.graceUntil = now + Config.HURT_GRACE
 	Party.gutter(climber)
 	if climber.hp <= 0 and onFall and onFall(climber) then

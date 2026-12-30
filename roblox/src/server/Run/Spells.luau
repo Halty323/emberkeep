@@ -87,9 +87,10 @@ function Spells.low(foe): number
 end
 
 -- And the highest. A book that casts level from the hand has to be able to
--- reach what crawls, so nothing counts as lower than that.
+-- reach what crawls, so nothing counts as lower than that; and one cast from
+-- a ledge what stands below it.
 function Spells.top(foe): number
-	return foe.position.Y + math.max(foe.lift + foe.height, 4.6)
+	return foe.position.Y + math.max(foe.lift + foe.height, 4.6) + foe.below
 end
 
 Spells.flat = flat
@@ -105,15 +106,23 @@ end
 -- Bends an aim a few degrees onto a visible foe (touch and gamepad only).
 local function assist(run, origin: Vector3, dir: Vector3): Vector3
 	local best, bestDot = nil, math.cos(math.rad(Config.AIM_ASSIST_DEGREES))
-	for _, foe in run.foes do
-		if foe.alive and foe.targetable then
-			local to = run.Foes.center(foe) - origin
-			if to.Magnitude < 120 then
-				local d = to.Unit:Dot(dir)
-				if d > bestDot then
-					best, bestDot = to.Unit, d
+	local function consider(foes)
+		for _, foe in foes do
+			if foe.alive and foe.targetable then
+				local to = run.Foes.center(foe) - origin
+				if to.Magnitude < 120 then
+					local d = to.Unit:Dot(dir)
+					if d > bestDot then
+						best, bestDot = to.Unit, d
+					end
 				end
 			end
+		end
+	end
+	consider(run.foes)
+	if not run.activeRoom then
+		for _, foes in run.calm do
+			consider(foes) -- what has not noticed anyone yet
 		end
 	end
 	return if best then dir:Lerp(best, 0.75).Unit else dir
@@ -597,7 +606,7 @@ function Spells.eruption(run, climber, origin: Vector3, dir: Vector3, damage: nu
 			at = target.position
 		end
 	end
-	at = Vector3.new(at.X, run.world.origin.Y, at.Z)
+	at = run.Foes.groundOf(run, at)
 	local radius = 1.4 * S * math.sqrt(stats.size or 1) * (if (stats.grow or 0) > 0 then 1.35 else 1)
 	local function rise()
 		Spells.rise(run, climber, at, radius, damage, stats, color, "rise")
@@ -677,6 +686,7 @@ end
 
 -- Dead lanterns relit and crates broken along a spell's path.
 function Spells.touchWorld(run, climber, a: Vector3, b: Vector3)
+	run.Life.touched(run, climber, a, b)
 	local room = run.world.rooms[run.activeRoom or ""] or run.world.rooms[WorldBuilder.roomAt(run.world, a) or ""]
 	if not room then
 		return
@@ -691,8 +701,14 @@ function Spells.touchWorld(run, climber, a: Vector3, b: Vector3)
 		end
 	end
 	for _, prop in room.props do
-		if prop.hp > 0 and touch(a, b, prop.position, prop.radius, prop.position.Y - 2, prop.position.Y + 2) then
-			run.Loot.breakProp(run, prop, climber)
+		if prop.hp <= 0 then
+			continue
+		end
+		local met = if prop.rect
+			then WorldBuilder.meetsProp(run.world, prop, a, b, 0.6)
+			else touch(a, b, prop.position, prop.radius, prop.position.Y - 2, prop.position.Y + 2) ~= nil
+		if met then
+			run.Loot.hitProp(run, prop, climber)
 		end
 	end
 end
@@ -1146,7 +1162,7 @@ Spells.endShot = endShot
 -- Where a spell ends, its element meets what lies on the floor; a miss in
 -- the Mosskeeper's room grows moss.
 local function landed(run, shot, at: Vector3, missed: boolean)
-	local ground = Vector3.new(at.X, run.world.origin.Y, at.Z)
+	local ground = run.Foes.groundOf(run, at)
 	if run.residue and shot.stats and at.Y - run.world.origin.Y < 9 then
 		if (shot.stats.burn or 0) > 0 or (shot.stats.explosion or 0) > 0 then
 			run.lastIgniter = shot.owner
@@ -1170,7 +1186,7 @@ local function leaveTrail(run, shot, dt: number)
 	if not run.residue then
 		return
 	end
-	local ground = Vector3.new(shot.pos.X, run.world.origin.Y, shot.pos.Z)
+	local ground = run.Foes.groundOf(run, shot.pos)
 	if shot.trail and not shot.child then
 		shot.trailTick = (shot.trailTick or 0) - dt
 		if shot.trailTick <= 0 then

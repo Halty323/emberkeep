@@ -279,6 +279,7 @@ function Retention.state(data: Progression.Profile, now: number): { [string]: an
 		owned = owned,
 		waking = data.waking,
 		deeds = data.deeds,
+		folk = data.folk,
 		wins = data.wins,
 	}
 	for k, v in Growth.state(data) do

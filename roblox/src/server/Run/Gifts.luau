@@ -186,7 +186,7 @@ local function stepAllies(run, dt: number)
 	for i = #list, 1, -1 do
 		local ally = list[i]
 		if now > ally.untilAt or not run.activeRoom or not run.climbers[ally.owner.player] then
-			run.Spells.fx(run, { t = "burst", p = ally.core.Position, c = Color3.fromHex("ffd27a"), n = 8 })
+			run.Spells.fx(run, { t = "burst", p = ally.core.CFrame.Position, c = Color3.fromHex("ffd27a"), n = 8 })
 			dismiss(run, i)
 			continue
 		end
@@ -208,7 +208,7 @@ local function stepAllies(run, dt: number)
 				)
 			end
 		end
-		local at = Vector3.new(ally.position.X, run.world.origin.Y + ally.size / 2 + 0.4 + math.sin(ally.age * 8) * 0.2, ally.position.Z)
+		local at = run.Foes.groundOf(run, ally.position) + Vector3.new(0, ally.size / 2 + 0.4 + math.sin(ally.age * 8) * 0.2, 0)
 		ally.body.CFrame = CFrame.new(at)
 		ally.core.CFrame = CFrame.new(at)
 	end
@@ -268,7 +268,7 @@ function handlers.keg(run, climber, def, root)
 	run.kegs = run.kegs or {}
 	local aim = flat(climber.aim or root.CFrame.LookVector)
 	aim = if aim.Magnitude > 0.1 then aim.Unit else Vector3.new(0, 0, -1)
-	local at = Vector3.new(root.Position.X, run.world.origin.Y + 1.5, root.Position.Z) + aim * 3
+	local at = run.Foes.groundOf(run, root.Position) + Vector3.new(0, 1.5, 0) + aim * 3
 	if run.Spells.wallHit(run, root.Position, at) then
 		return "No room to roll it"
 	end

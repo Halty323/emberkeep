@@ -11,10 +11,13 @@ local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Config = require(Shared.Config)
 local FloorGen = require(Shared.FloorGen)
 local Floors = require(Shared.Floors)
+local Layouts = require(Shared.Layouts)
 local Raids = require(Shared.Raids)
 local Rng = require(Shared.Rng)
+local Ways = require(Shared.Ways)
 
 local Decor = require(script.Parent.Decor)
+local Furnish = require(script.Parent.Furnish)
 
 export type Lantern = {
 	id: number,
@@ -24,7 +27,19 @@ export type Lantern = {
 	flame: BasePart,
 	light: PointLight,
 }
-export type Prop = { id: number, part: BasePart, position: Vector3, radius: number, hp: number, room: string }
+export type Prop = {
+	id: number,
+	part: BasePart,
+	position: Vector3,
+	radius: number,
+	hp: number, -- how many blows it still takes
+	room: string,
+	kind: string?, -- a layout's piece (Shared/Layouts)
+	rect: Ways.Rect?, -- its foot, when that is no circle
+	loot: boolean?, -- false: nothing in it
+	block: Furnish.Block?,
+	hitAt: number?,
+}
 export type Pillar = { position: Vector3, radius: number }
 export type Seam = { id: string, point: Vector3, parts: { BasePart }, revealed: boolean, rooms: { string } }
 export type Tile = { part: BasePart, ring: number, home: CFrame, color: Color3, material: Enum.Material }
@@ -39,9 +54,15 @@ export type RoomWorld = {
 	doors: { string },
 	center: Vector3,
 	anchor: Vector3, -- centre of the room's first cell
+	middle: Vector3, -- of the box round it, whatever stands there
 	mounts: { Mount }, -- where paintings hang
 	tiles: { Tile }, -- a floor that can fall (the raid's last hall)
 	shrink: number, -- how far its edges have fallen in, in studs
+	blocks: { Furnish.Block }, -- furniture and low walls
+	pits: { Ways.Rect },
+	ledges: { Furnish.Ledge },
+	rise: number, -- how high its highest floor is
+	grid: Ways.Grid?, -- where feet can go; made when first asked for
 }
 export type World = {
 	folder: Model,
@@ -109,6 +130,11 @@ local function middleOf(origin: Vector3, cells: { FloorGen.Cell }, box: Vector3)
 	return box -- three in a row
 end
 
+-- The cell a point is in, as rooms list theirs.
+function WorldBuilder.keyAt(world: World, position: Vector3): string
+	return FloorGen.key(WorldBuilder.cellOf(world.origin, position))
+end
+
 -- The room a point stands in, if any.
 function WorldBuilder.roomAt(world: World, position: Vector3): string?
 	local x, z = WorldBuilder.cellOf(world.origin, position)
@@ -139,7 +165,179 @@ function WorldBuilder.inside(world: World, room: RoomWorld, position: Vector3, m
 	return true
 end
 
--- A random standing point inside a room, clear of pillars.
+-- How high the floor stands at a point: a ledge is higher than the rest.
+function WorldBuilder.groundAt(world: World, position: Vector3): number
+	local room = world.rooms[WorldBuilder.roomAt(world, position) or ""]
+	if not room or room.rise == 0 then
+		return world.origin.Y
+	end
+	return world.origin.Y + Furnish.height(room.ledges, position.X - world.origin.X, position.Z - world.origin.Z)
+end
+
+-- The floor under a point.
+function WorldBuilder.onFloor(world: World, position: Vector3): Vector3
+	return Vector3.new(position.X, WorldBuilder.groundAt(world, position), position.Z)
+end
+
+-- The pit a point is over, if any, at least `margin` studs from its edge.
+function WorldBuilder.pitAt(world: World, position: Vector3, margin: number?): Ways.Rect?
+	local room = world.rooms[WorldBuilder.roomAt(world, position) or ""]
+	if not room or #room.pits == 0 then
+		return nil
+	end
+	local x, z, m = position.X - world.origin.X, position.Z - world.origin.Z, margin or 0
+	for _, pit in room.pits do
+		if x > pit.x0 + m and x < pit.x1 - m and z > pit.z0 + m and z < pit.z1 - m then
+			return pit
+		end
+	end
+	return nil
+end
+
+-- The middle of the pit nearest a point, or the point itself.
+function WorldBuilder.pitNear(world: World, position: Vector3): Vector3
+	local room = world.rooms[WorldBuilder.roomAt(world, position) or ""]
+	local best, bestDist = position, math.huge
+	for _, pit in if room then room.pits else {} do
+		local at = world.origin + Vector3.new((pit.x0 + pit.x1) / 2, 0, (pit.z0 + pit.z1) / 2)
+		local d = Vector3.new(at.X - position.X, 0, at.Z - position.Z).Magnitude
+		if d < bestDist then
+			best, bestDist = at, d
+		end
+	end
+	return best
+end
+
+-- Whether something `r` wide would stand in a pillar, in furniture or over
+-- a pit.
+function WorldBuilder.blocked(world: World, room: RoomWorld, position: Vector3, r: number): boolean
+	local x, z = position.X - world.origin.X, position.Z - world.origin.Z
+	for _, pillar in room.pillars do
+		local dx, dz = position.X - pillar.position.X, position.Z - pillar.position.Z
+		if dx * dx + dz * dz < (pillar.radius + r) ^ 2 then
+			return true
+		end
+	end
+	for _, block in room.blocks do
+		if Ways.touches(block.rect, x, z, r) then
+			return true
+		end
+	end
+	for _, pit in room.pits do
+		if Ways.touches(pit, x, z, r) then
+			return true
+		end
+	end
+	return false
+end
+
+-- The nearest place to a point where something `r` wide can stand.
+function WorldBuilder.clearNear(world: World, room: RoomWorld, position: Vector3, r: number): Vector3
+	local function good(at: Vector3): boolean
+		return WorldBuilder.inside(world, room, at, r) and not WorldBuilder.blocked(world, room, at, r)
+	end
+	if good(position) then
+		return WorldBuilder.onFloor(world, position)
+	end
+	for ring = 1, 16 do
+		for i = 0, 11 do
+			local a = i / 12 * math.pi * 2
+			local at = position + Vector3.new(math.cos(a), 0, math.sin(a)) * ring * 2
+			if good(at) then
+				return WorldBuilder.onFloor(world, at)
+			end
+		end
+	end
+	return position
+end
+
+-- Where feet can go in a room (Shared/Ways).
+function WorldBuilder.gridOf(world: World, room: RoomWorld): Ways.Grid
+	local grid = room.grid
+	if not grid then
+		local rects, rounds = table.clone(room.pits), {}
+		for _, block in room.blocks do
+			table.insert(rects, block.rect)
+		end
+		for _, pillar in room.pillars do
+			local p = pillar.position - world.origin
+			table.insert(rounds, { x = p.X, z = p.Z, r = pillar.radius })
+		end
+		grid = Ways.new(room.cells, rects, rounds)
+		room.grid = grid
+	end
+	return grid :: Ways.Grid
+end
+
+-- Something breakable is gone: the way is free there.
+function WorldBuilder.propGone(world: World, prop: Prop)
+	local room = world.rooms[prop.room]
+	local index = room and prop.block and table.find(room.blocks, prop.block :: Furnish.Block)
+	if index then
+		table.remove(room.blocks, index)
+		room.grid = nil
+	end
+end
+
+-- Whether a breakable thing is within `r` studs of a point.
+function WorldBuilder.propWithin(world: World, prop: Prop, at: Vector3, r: number): boolean
+	if prop.rect then
+		return Ways.touches(prop.rect, at.X - world.origin.X, at.Z - world.origin.Z, r)
+	end
+	local dx, dz = prop.position.X - at.X, prop.position.Z - at.Z
+	return dx * dx + dz * dz <= (r + prop.radius) ^ 2
+end
+
+-- Whether a line passes a breakable thing, `r` studs wide.
+function WorldBuilder.meetsProp(world: World, prop: Prop, a: Vector3, b: Vector3, r: number): boolean
+	local rect = prop.rect
+	if not rect then
+		return false
+	end
+	local o = world.origin
+	local wide = { x0 = rect.x0 - r, x1 = rect.x1 + r, z0 = rect.z0 - r, z1 = rect.z1 + r }
+	local ax, az, dx, dz = a.X - o.X, a.Z - o.Z, b.X - a.X, b.Z - a.Z
+	local t0, t1 = 0, 1
+	for _, axis in { { ax, dx, wide.x0, wide.x1 }, { az, dz, wide.z0, wide.z1 } } do
+		if math.abs(axis[2]) < 1e-6 then
+			if axis[1] < axis[3] or axis[1] > axis[4] then
+				return false
+			end
+		else
+			local p, q = (axis[3] - axis[1]) / axis[2], (axis[4] - axis[1]) / axis[2]
+			t0, t1 = math.max(t0, math.min(p, q)), math.min(t1, math.max(p, q))
+		end
+	end
+	if t0 > t1 then
+		return false
+	end
+	local half = prop.part.Size.Y / 2 + r
+	local y = a.Y + (b.Y - a.Y) * t0
+	return math.abs(y - prop.position.Y) < half
+end
+
+-- Just inside the doorway of a room nearest to a point.
+function WorldBuilder.wayIn(world: World, room: RoomWorld, position: Vector3): Vector3
+	local best, bestDist = room.anchor, math.huge
+	for _, id in room.doors do
+		local portal = world.plan.portals[id]
+		if portal.concealed then
+			continue
+		end
+		local dir = Vector3.new(portal.dir.x, 0, portal.dir.z)
+		local edge = WorldBuilder.cellCenter(world.origin, portal.cell.x, portal.cell.z) + dir * (CELL / 2)
+		for _, way in { dir, -dir } do
+			local at = edge + way * 7
+			local d = Vector3.new(at.X - position.X, 0, at.Z - position.Z).Magnitude
+			if d < bestDist and room.cells[WorldBuilder.keyAt(world, at)] then
+				best, bestDist = at, d
+			end
+		end
+	end
+	return WorldBuilder.clearNear(world, room, best, 1.5)
+end
+
+-- A random standing point inside a room, clear of pillars and furniture.
 function WorldBuilder.randomPoint(world: World, room: RoomWorld, rng: Rng.Rng, margin: number): Vector3
 	for _ = 1, 30 do
 		local cell = rng:pick(room.plan.cells)
@@ -151,8 +349,8 @@ function WorldBuilder.randomPoint(world: World, room: RoomWorld, rng: Rng.Rng, m
 				clear = false
 			end
 		end
-		if clear then
-			return p
+		if clear and not WorldBuilder.blocked(world, room, p, 3) then
+			return WorldBuilder.onFloor(world, p)
 		end
 	end
 	return room.anchor
@@ -406,8 +604,8 @@ function WorldBuilder.chestSpot(world: World, room: RoomWorld, rng: Rng.Rng): Ve
 					clear = false
 				end
 			end
-			if clear then
-				table.insert(spots, at)
+			if clear and not WorldBuilder.blocked(world, room, at, 1.1 * S) then
+				table.insert(spots, WorldBuilder.onFloor(world, at))
 			end
 		end
 	end
@@ -440,6 +638,13 @@ function WorldBuilder.setDoor(world: World, portalId: string, closed: boolean)
 	end
 end
 
+local function keepProp(world: World, room: RoomWorld, prop: Prop)
+	prop.id = #world.props + 1
+	prop.part:SetAttribute("PropId", prop.id)
+	world.props[prop.id] = prop
+	table.insert(room.props, prop)
+end
+
 local function buildProp(world: World, room: RoomWorld, position: Vector3, rng: Rng.Rng)
 	local barrel = rng:chance(0.45)
 	local p: Part
@@ -463,11 +668,7 @@ local function buildProp(world: World, room: RoomWorld, position: Vector3, rng: 
 			Enum.Material.WoodPlanks
 		)
 	end
-	local id = #world.props + 1
-	p:SetAttribute("PropId", id)
-	local prop: Prop = { id = id, part = p, position = position + Vector3.new(0, 2, 0), radius = 2.4, hp = 1, room = room.id }
-	world.props[id] = prop
-	table.insert(room.props, prop)
+	keepProp(world, room, { id = 0, part = p, position = position + Vector3.new(0, 2, 0), radius = 2.4, hp = 1, room = room.id })
 end
 
 -- A square stone column with a plinth and a capital, up to the ceiling joists.
@@ -647,11 +848,40 @@ function WorldBuilder.build(plan: FloorGen.FloorPlan, origin: Vector3, parent: I
 			doors = room.portals,
 			center = middleOf(origin, room.cells, (minP + maxP) / 2),
 			anchor = WorldBuilder.cellCenter(origin, first.x, first.z),
+			middle = (minP + maxP) / 2,
 			mounts = {},
 			tiles = {},
 			shrink = 0,
+			blocks = {},
+			pits = {},
+			ledges = {},
+			rise = 0,
 		}
 		world.rooms[id] = roomWorld
+		if room.layout then
+			local built = Furnish.build(geometry, origin, room, look, function(at)
+				buildPillar(geometry, roomWorld, at, look)
+			end, function(p, position, rect, hits, loot, kind)
+				local prop: Prop = {
+					id = 0,
+					part = p,
+					position = position,
+					radius = math.min(rect.x1 - rect.x0, rect.z1 - rect.z0) / 2,
+					hp = hits,
+					room = id,
+					kind = kind,
+					rect = rect,
+					loot = loot,
+				}
+				keepProp(world, roomWorld, prop)
+				return prop
+			end)
+			roomWorld.blocks, roomWorld.pits, roomWorld.ledges = built.blocks, built.pits, built.ledges
+			roomWorld.rise = if #built.ledges > 0 then Layouts.KINDS.ledge.height else 0
+			-- What stands in its middle stands on clear floor.
+			roomWorld.center = WorldBuilder.clearNear(world, roomWorld, roomWorld.center, 4)
+			roomWorld.anchor = WorldBuilder.clearNear(world, roomWorld, roomWorld.anchor, 4)
+		end
 		-- Dressing has its own stream so it never shifts the layout's rolls.
 		local decorRng = Rng.new(room.seed + 7919)
 		local calm = room.type ~= "combat" and room.type ~= "boss"
@@ -674,14 +904,9 @@ function WorldBuilder.build(plan: FloorGen.FloorPlan, origin: Vector3, parent: I
 		for _, c in room.cells do
 			local centre = WorldBuilder.cellCenter(origin, c.x, c.z)
 			if not room.tiles then
-				part(
-					geometry,
-					"Floor",
-					Vector3.new(CELL + T, 2, CELL + T),
-					CFrame.new(centre - Vector3.new(0, 1, 0)),
-					floorColor,
-					look.floorMaterial
-				)
+				local x0, z0 = c.x * CELL - T / 2, c.z * CELL - T / 2
+				local whole = { x0 = x0, x1 = x0 + CELL + T, z0 = z0, z1 = z0 + CELL + T }
+				Furnish.floor(geometry, origin, whole, roomWorld.pits, floorColor, look.floorMaterial)
 			end
 			-- Walls on every edge this room does not share with itself.
 			for _, d in SIDES do
@@ -746,13 +971,31 @@ function WorldBuilder.build(plan: FloorGen.FloorPlan, origin: Vector3, parent: I
 							or room.type == "rest"
 							or room.type == "secret"
 							or room.type == "yard"
+							or room.type == "folk"
 							or not rng:chance(deadShare)
 						)
-					table.insert(roomWorld.lanterns, buildLantern(world, geometry, centre + offset, burning, look.lamp))
+					local at = centre + offset
+					if not WorldBuilder.blocked(world, roomWorld, at, 1.3) then
+						at = WorldBuilder.onFloor(world, at)
+						table.insert(roomWorld.lanterns, buildLantern(world, geometry, at, burning, look.lamp))
+					end
 				end
 			end
 			-- Fights get pillars to hide behind and crates to break.
-			if room.type == "combat" or room.type == "boss" then
+			if room.layout then
+				for _ = 1, room.layout.crates do
+					local along = rng:float(-0.4, 0.4) * CELL
+					local wallSide = rng:pick({ -1, 1 }) * (CELL / 2 - 4.5)
+					local at = centre + (if rng:chance(0.5) then Vector3.new(along, 0, wallSide) else Vector3.new(wallSide, 0, along))
+					if
+						math.abs(along) > 8 -- never in a doorway
+						and WorldBuilder.inside(world, roomWorld, at, 3)
+						and not WorldBuilder.blocked(world, roomWorld, at, 4.5)
+					then
+						buildProp(world, roomWorld, WorldBuilder.onFloor(world, at), rng)
+					end
+				end
+			elseif room.type == "combat" or room.type == "boss" then
 				local spots = if room.pillars
 					then {}
 					elseif rng:chance(0.5) then { Vector3.new(-CELL * 0.22, 0, -CELL * 0.18), Vector3.new(CELL * 0.22, 0, CELL * 0.18) }

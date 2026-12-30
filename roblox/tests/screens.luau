@@ -58,6 +58,7 @@ for _, entry in
 		{ "RemoteEvent", "OnClientEvent" },
 		{ "Instance", "DescendantAdded" },
 		{ "Instance", "DescendantRemoving" },
+		{ "ProximityPrompt", "Triggered" },
 	}
 do
 	roblox.implementProperty(entry[1], entry[2], function(instance)
@@ -97,6 +98,14 @@ end
 roblox.implementMethod("Model", "PivotTo", function() end)
 roblox.implementMethod("Model", "GetPivot", function()
 	return roblox.CFrame.new()
+end)
+
+-- The ground is flat, at nought.
+roblox.implementMethod("Workspace", "Raycast", function(_, from, delta)
+	if from.Y >= 0 and from.Y + delta.Y <= 0 then
+		return { Position = roblox.Vector3.new(from.X, 0, from.Z), Normal = roblox.Vector3.new(0, 1, 0) }
+	end
+	return nil
 end)
 
 -- Where each piece of the interface lands: tests/layout.luau works it out.
@@ -221,7 +230,23 @@ local function newClient(attributes: { [string]: any })
 		}),
 		Workspace = world,
 		Lighting = lighting,
-		CollectionService = quiet,
+		CollectionService = {
+			GetTagged = function(_, tag)
+				local out = {}
+				for _, item in world:GetDescendants() do
+					if item:HasTag(tag) then
+						table.insert(out, item)
+					end
+				end
+				return out
+			end,
+			GetInstanceAddedSignal = function(_, tag)
+				return signalOf(root, `tagged:{tag}`)
+			end,
+			GetInstanceRemovedSignal = function(_, tag)
+				return signalOf(root, `untagged:{tag}`)
+			end,
+		},
 		RunService = {
 			IsServer = function()
 				return false
@@ -383,6 +408,11 @@ local function newClient(attributes: { [string]: any })
 					script = m,
 					require = load,
 					task = task,
+					RaycastParams = {
+						new = function()
+							return {}
+						end,
+					},
 					TweenInfo = {
 						new = function()
 							return {}
@@ -1896,6 +1926,15 @@ test("Every choice, menu and the title fit a small phone", function()
 		says = "−100% on a boss, +112% in a crowd",
 		good = 0,
 	}
+	-- The longest thing any of the tower's people offers.
+	local ware = {
+		id = "hearts",
+		name = "Beat a boss while hurt no more than twice",
+		description = "She takes two hearts out of you, very politely, and opens her cabinet: one of three relics is yours.",
+		take = "Give two hearts",
+		says = "THREE FINE RELICS, PICK ONE",
+		good = 1,
+	}
 	local dark = { name = "Hollow Crown", description = "Power.", tag = "Dark", curse = "Thin Wax.", trial = "Silence." }
 	-- Living books, which their cards cast.
 	local forge = newClient({}).shared("Forge")
@@ -1924,6 +1963,13 @@ test("Every choice, menu and the title fit a small phone", function()
 				{ kind = "relic", key = "1", title = "Choose a relic", options = { card, gauged, card } },
 				{ kind = "relic", key = "1", title = "Four relics", options = { gauged, gauged, gauged, gauged } },
 				{ kind = "relic", key = "draft:1", title = "Draft", options = { card, card, card, card, card } },
+				{
+					kind = "folk",
+					key = "folk:nurse:1",
+					title = "The Nurse",
+					line = "The books must balance.",
+					options = { ware, ware, ware },
+				},
 				{ kind = "book", key = "book", title = "Choose your spellbook", options = { book, book, book, book } },
 				{ kind = "book", key = "book", title = "Four living spellbooks", options = living },
 				{ kind = "bargain", key = "1", title = "Death's bargain", options = { dark, dark, dark } },
@@ -2125,6 +2171,149 @@ test("The map marks what waits, and lets the mark go when it is beaten", functio
 	client.module("MapView").toggle()
 	client.stand(V(22, 0, 20))
 	assert(count() == 2, "one small, one on the big map")
+end)
+
+test("A fight's own line, a feat, and a tuned relic are on the screen", function()
+	local client = climbing(1280, 720)
+	local runState = client.storage.RunState
+	client.set(runState, "Remaining", 4)
+	has(client, "4 little troubles remain")
+	client.set(runState, "Task", "Wave 2 of 3  ·  4 left")
+	has(client, "Wave 2 of 3")
+	client.set(runState, "Task", nil)
+	has(client, "4 little troubles remain")
+	client.set(client.player, "Pins", "gambler:0")
+	client.set(client.player, "Feat", "Relight 6 lanterns|2|6")
+	has(client, "Relight 6 lanterns")
+	has(client, "2/6")
+	client.set(client.player, "Feat", nil)
+	lacks(client, "Relight 6 lanterns")
+	client.set(client.player, "Relics", "warm_wax,quick_wick")
+	assert(not named(client, "Tuned"), "nothing is tuned")
+	client.set(client.player, "Tuned", "warm_wax")
+	assert(named(client, "Tuned"), "the Tinker's mark")
+end)
+
+test("People speak over their heads, look at you, and hang signs over two stairs", function()
+	local client = open({ Level = 12, InRun = true })
+	client.module("People").start()
+	local V = roblox.Vector3.new
+	local Figures = client.shared("Figures")
+	local everyone = { "merchant" }
+	for _, person in client.shared("Folk").list do
+		table.insert(everyone, person.id)
+	end
+	local figure
+	for i, who in everyone do
+		figure = Figures.build(who, roblox.CFrame.new(i * 10, 0, 0), client.workspace)
+		assert(figure.PrimaryPart and figure:FindFirstChild("Eye"), `{who} has a face`)
+		for _, piece in figure:GetDescendants() do
+			if piece:IsA("BasePart") then
+				local at = piece.CFrame.Position
+				assert(at.Y > -0.1 and at.Y < 9, `{who}'s {piece.Name} is {at.Y} up`)
+			end
+		end
+		if who ~= "merchant" then
+			assert(Figures.corner(who, roblox.CFrame.new(i * 10, 0, 0), client.workspace), `{who} has somewhere to work`)
+		end
+	end
+	local eye = figure:FindFirstChild("Eye")
+	local before = eye.CFrame.Position
+	for _ = 1, 8 do
+		client.stand(V(76, 3, -4))
+	end
+	assert((eye.CFrame.Position - before).Magnitude > 0.2, "they turn to look")
+	client.receive(
+		"Notify",
+		{ kind = "say", title = "The Old Warden", line = "A rule kept.", color = roblox.Color3.new(1, 1, 1), figure = figure }
+	)
+	has(client, "A rule kept.")
+	for _ = 1, 40 do
+		client.stand(V(76, 3, -4))
+	end
+	lacks(client, "A rule kept.")
+	local stair = Instance.new("Part")
+	stair.Name = "Stair"
+	stair:SetAttribute("Way", "The Kiln|Swarming|30 coins")
+	stair:AddTag("Way")
+	local foot = Instance.new("Attachment")
+	foot.Name = "PromptPoint"
+	foot.Parent = stair
+	stair.Parent = client.workspace
+	client.stand(V(0, 3, 0))
+	client.stand(V(0, 3, 0))
+	client.stand(V(0, 3, 0))
+	has(client, "The Kiln")
+	has(client, "30 coins")
+	stair.Parent = nil
+	client.stand(V(0, 3, 0))
+	client.stand(V(0, 3, 0))
+	client.stand(V(0, 3, 0))
+	lacks(client, "The Kiln")
+end)
+
+test("The Hearth has only the people this player has freed", function()
+	local client = open({ Level = 12 })
+	client.module("People").start()
+	local V = roblox.Vector3.new
+	local spots = client.server("Hearth").FOLK
+	for who, at in spots do
+		local spot = Instance.new("Part")
+		spot.Size = V(1, 0.2, 1)
+		spot.CFrame = roblox.CFrame.new(at)
+		spot:SetAttribute("Who", who)
+		spot:AddTag("FolkSpot")
+		spot.Parent = client.workspace
+	end
+	client.receive("Meta", stateOf(client, { folk = { freed = { "nurse" } } }))
+	for _ = 1, 4 do
+		client.stand(spots.nurse + V(0, 3, -6))
+	end
+	local home = client.workspace:FindFirstChild("FreedFolk")
+	local count = 0
+	for _, child in home:GetChildren() do
+		count += if child.Name == "Figure" then 1 else 0
+	end
+	assert(count == 1, `{count} people`)
+	has(client, client.shared("Folk").byId.nurse.home)
+end)
+
+test("Mice run from you, and the cat follows whom it likes", function()
+	local client = open({ Level = 12, InRun = true })
+	local critters = client.module("Critters")
+	critters.start()
+	local V = roblox.Vector3.new
+	local run, geometry = Instance.new("Folder"), Instance.new("Folder")
+	run.Name, geometry.Name = "Run", "Geometry"
+	geometry.Parent, run.Parent = run, client.workspace
+	local rooms = {}
+	for i = 0, 7 do
+		table.insert(rooms, { id = `{i},0`, t = "combat", cells = { { i, 0 } } })
+	end
+	client.receive("Map", { op = "floor", floor = 1, origin = V(0, 0, 0), cell = 48, rooms = rooms, portals = {} })
+	task.wait(1.1)
+	assert(#critters.mice > 0, "somebody lives here")
+	local mouse = critters.mice[1]
+	client.stand(mouse.home + V(60, 3, 0))
+	assert(mouse.state ~= "gone")
+	for _ = 1, 12 do
+		client.stand(mouse.at + V(4, 3, 0))
+	end
+	assert(mouse.state == "gone", `it hid: {mouse.state}`)
+	client.set(client.storage.RunState, "Cat", 1)
+	for _ = 1, 4 do
+		client.stand(V(200, 3, 24))
+	end
+	local cat = critters.cat()
+	assert(cat, "a cat")
+	table.clear(critters.mice)
+	for i = 1, 60 do
+		client.stand(V(200 + math.min(i, 30), 3, 24))
+	end
+	local gap = (cat.at - V(230, 0, 24)).Magnitude
+	assert(gap < 14, `it follows: {gap}`)
+	client.set(client.player, "InRun", false)
+	assert(#critters.mice == 0 and critters.cat() == nil, "they stay behind")
 end)
 
 test("The title meets someone who has just opened the game, and lets go of everything", function()

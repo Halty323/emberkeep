@@ -60,6 +60,9 @@ end
 
 -- What the map marks a room with.
 function Memory.markOf(run, roomId: string): string?
+	if run.cage and run.cage.room == roomId then
+		return "captive"
+	end
 	local placed = run.placed
 	if not placed then
 		return nil
@@ -218,6 +221,7 @@ end
 local function named(kind: string): string
 	return Waking.kindName(kind)
 end
+Memory.named = named
 
 -- Called once a room's foes stand in it.
 function Memory.fightBegan(run, room)
@@ -593,7 +597,7 @@ local function best(run, climber, id: string, n: number)
 end
 
 function Memory.fightStarts(run, climber)
-	climber.fight = { cast = false, kills = 0, room = run.activeRoom }
+	climber.fight = { cast = false, kills = 0, hurts = 0, room = run.activeRoom }
 	climber.falls = {}
 end
 
@@ -623,6 +627,16 @@ function Memory.fightWon(run, climber)
 	local fight = climber.fight
 	if fight and not fight.cast and fight.kills >= Deeds.SMALL_FIGHT then
 		best(run, climber, "comet_stride", 1)
+	end
+	if fight then
+		-- For the Fortune Teller's feats.
+		local s = climber.summary
+		if fight.hurts == 0 then
+			s.clean = (s.clean or 0) + 1
+		end
+		if fight.hurts <= 2 and run.world.rooms[fight.room].plan.type == "boss" then
+			s.cleanBoss = (s.cleanBoss or 0) + 1
+		end
 	end
 	climber.fight = nil
 end

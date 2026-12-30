@@ -35,6 +35,7 @@ local COLORS = {
 	boss = Color3.fromHex("da9b80"),
 	secret = Color3.fromHex("b9a2c9"),
 	rest = Color3.fromHex("ffb070"),
+	folk = Color3.fromHex("8fc6e8"),
 	cleared = Color3.fromHex("9b9e82"),
 	unexplored = Color3.fromHex("626957"),
 }
@@ -45,8 +46,9 @@ local MARKS = {
 	champion = { color = Color3.fromHex("ffcf6a"), word = "champion" },
 	grudge = { color = Color3.fromHex("ff5a4a"), word = "grudge" },
 	woken = { color = Color3.fromHex("8fe3ff"), word = "newly woken" },
+	captive = { color = Color3.fromHex("ffffff"), word = "someone locked up" },
 }
-local MARK_ORDER = { "champion", "grudge", "woken" }
+local MARK_ORDER = { "captive", "champion", "grudge", "woken" }
 
 local floor = nil -- the plan the server sent
 local visited: { [string]: boolean } = {}
@@ -69,6 +71,12 @@ end
 -- Rooms you may know about: walked through, or seen through an open door.
 local function known(): { [string]: boolean }
 	local out = {}
+	if floor.whole then
+		for _, room in floor.rooms do
+			out[room.id] = true
+		end
+		return out
+	end
 	for id in visited do
 		out[id] = true
 		for _, portal in floor.portalsOf[id] or {} do
@@ -298,7 +306,7 @@ function MapView.drawFull()
 		end
 	end
 	fullLine.Text =
-		`Floor {floor.floor} · {seen} of {main} rooms visited · gold: reliquary · green: merchant · purple: Death · red: the boss`
+		`Floor {floor.floor} · {seen} of {main} rooms visited · gold: reliquary · green: merchant · blue: a friend · purple: Death · red: the boss`
 end
 
 function MapView.toggle()
@@ -442,6 +450,13 @@ function MapView.start()
 					changed = true
 				end
 			end
+		elseif message.op == "whole" and floor then
+			-- The Mapmaker's copy: every room, and where the hidden one is.
+			floor.whole = true
+			for _, portal in floor.portals do
+				portal.hint = portal.hint or portal.hidden
+			end
+			changed = true
 		elseif message.op == "unmark" and floor then
 			for _, room in floor.rooms do
 				if room.id == message.id then

@@ -210,7 +210,7 @@ function Profiles.tower(players: { Player }, mode: string): Waking.Tower?
 	for _, player in players do
 		local data = Profiles.get(player, 5)
 		if data then
-			table.insert(members, { user = player.UserId, record = data.waking, bosses = data.mastery.b })
+			table.insert(members, { user = player.UserId, record = data.waking, bosses = data.mastery.b, freed = data.folk.freed })
 		end
 	end
 	return Waking.tower(members)

@@ -64,6 +64,8 @@ SoundSheet.REGIONS = {
 	door_slam_2 = { 50.0705, 0.3101 },
 	door_lock_1 = { 50.5007, 0.3564 },
 	door_lock_2 = { 50.9770, 0.2040 },
+	mouse = { 51.3010, 0.2000 },
+	purr = { 51.6210, 1.8000 },
 } :: { [string]: { number } }
 
 SoundSheet.MUSIC = {
