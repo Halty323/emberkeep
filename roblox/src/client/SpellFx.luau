@@ -34,6 +34,13 @@ local geometryParams = RaycastParams.new()
 geometryParams.FilterType = Enum.RaycastFilterType.Include
 
 local onHurt: (() -> ())? = nil
+local onDashBack: (() -> ())? = nil
+
+-- Called when a dash is given back early (Second Wind).
+function SpellFx.onDashBack(fn: () -> ())
+	onDashBack = fn
+end
+
 function SpellFx.setHurtHandler(fn: () -> ())
 	onHurt = fn
 end
@@ -307,6 +314,14 @@ local function step(dt: number)
 	for id, v in shots do
 		if v.removed then
 			shots[id] = nil
+			continue
+		end
+		if v.held then
+			-- A Stopped Watch has it: it hangs where it is.
+			v.held -= dt
+			if v.held <= 0 then
+				v.held = nil
+			end
 			continue
 		end
 		v.age += dt
@@ -758,6 +773,12 @@ function SpellFx.start()
 			end
 		elseif message.k == "p" or message.k == "h" then
 			addShots(message)
+		elseif message.k == "hold" then
+			for _, id in message.ids do
+				if shots[id] then
+					shots[id].held = message.d
+				end
+			end
 		end
 	end)
 	Net.event("ShotEnd").OnClientEvent:Connect(function(ids)
@@ -846,6 +867,10 @@ function SpellFx.start()
 					if root then
 						root.AssemblyLinearVelocity += fx.v
 					end
+				end
+			elseif fx.t == "dash" then
+				if fx.u == player.UserId and onDashBack then
+					onDashBack()
 				end
 			elseif fx.t == "seam" then
 				-- The Miner's Lantern: the hidden doorway glows through the

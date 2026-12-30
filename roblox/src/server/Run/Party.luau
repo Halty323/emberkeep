@@ -7,6 +7,7 @@
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Config = require(Shared.Config)
+local Dashes = require(Shared.Dashes)
 local Death = require(Shared.Death)
 local Forge = require(Shared.Forge)
 local Relics = require(Shared.Relics)
@@ -34,7 +35,7 @@ export type Climber = {
 	kindleQuiet: number,
 	sparks: number,
 	nextCastAt: number,
-	dashReadyAt: number,
+	dashes: Dashes.Dashes,
 	dashUntil: number,
 	graceUntil: number,
 	downed: boolean,
@@ -77,7 +78,7 @@ function Party.new(player: Player): Climber
 		kindleQuiet = 0,
 		sparks = 0,
 		nextCastAt = 0,
-		dashReadyAt = 0,
+		dashes = Dashes.new(),
 		dashUntil = 0,
 		graceUntil = 0,
 		downed = false,
@@ -142,6 +143,17 @@ function Party.publish(climber: Climber)
 	p:SetAttribute("Rekindle", climber.rekindle)
 	p:SetAttribute("Shield", climber.shieldLeft)
 	p:SetAttribute("Relics", table.concat(climber.relics, ","))
+	local c = climber :: any
+	local cracked = {}
+	for id in c.cracked or {} do
+		table.insert(cracked, id)
+	end
+	p:SetAttribute("Cracked", table.concat(cracked, ","))
+	p:SetAttribute("SecondBook", if c.second then c.second.name else nil)
+	p:SetAttribute("Charge", if (climber.stats.charged_wick or 0) > 0 then c.charge or 0 else nil)
+	p:SetAttribute("DashCharges", Party.dashCount(climber))
+	p:SetAttribute("DashReach", Party.dashReach(climber))
+	p:SetAttribute("Jumps", if (climber.stats.storm_kite or 0) > 0 then 2 else 1)
 	local book = climber.book
 	p:SetAttribute("Book", if book then book.id else "")
 	p:SetAttribute("BookName", if book then book.name else "")
@@ -177,12 +189,54 @@ function Party.cooldown(climber: Climber): number
 	if climber.kettleUntil > now then
 		rate *= 1.3 -- the Copper Kettle's boil
 	end
+	if Party.rushed(climber) then
+		rate *= Party.RUSH
+	end
+	-- Two books take turns, so the wait is what lies between theirs.
+	local second = (climber :: any).second
+	local wait = if second then (book.cooldown + second.cooldown) / 2 else book.cooldown
 	-- A building rhythm: slow at first, faster the longer you cast.
-	return book.cooldown * ((climber :: any).beatPace or 1) / rate
+	return wait * ((climber :: any).beatPace or 1) / rate
 end
 
+-- Sugar Rush: quicker hands and feet for a while after a pickup.
+Party.RUSH = 1.33
+function Party.rushed(climber: Climber): boolean
+	return ((climber :: any).rushUntil or 0) > os.clock()
+end
+
+-- Toll Shoes: no rest at all while there are coins to pay with.
+Party.TOLL_REST = 0.25
 function Party.dashCooldown(climber: Climber): number
+	if (climber.stats.toll or 0) > 0 and climber.coins >= 1 then
+		return Party.TOLL_REST
+	end
 	return Config.DASH_COOLDOWN / (1 + climber.stats.dash_cd)
+end
+
+-- Moth Wings: a second dash before the first is back.
+function Party.dashCount(climber: Climber): number
+	return if (climber.stats.wings or 0) > 0 then 2 else 1
+end
+
+-- How many times as far as usual a dash goes (Comet Stride).
+function Party.dashReach(climber: Climber): number
+	return if (climber.stats.comet_stride or 0) > 0 then 3 else 1
+end
+
+-- The relics that work just now: a Glass Sun cracks one with every hit.
+function Party.live(climber: Climber): { string }
+	local cracked = (climber :: any).cracked
+	if not cracked or not next(cracked) then
+		return climber.relics
+	end
+	local out = {}
+	for _, id in climber.relics do
+		if not cracked[id] then
+			table.insert(out, id)
+		end
+	end
+	return out
 end
 
 -- Recomputes stats from relics and applies walk speed.
@@ -193,16 +247,21 @@ function Party.rebuild(climber: Climber)
 	local c0 = climber :: any
 	local effects = Tree.effects(c0.treeSet or {}, if climber.book then climber.book.element else "", c0.partySize or 1)
 	c0.tree = effects
-	climber.stats = Stats.fromRelics(climber.relics, Death.statChanges(c0.curses), effects.stats)
+	local relics = Party.live(climber)
+	climber.stats = Stats.fromRelics(relics, Death.statChanges(c0.curses), effects.stats)
 	if climber.stats.max_hp > oldMax then
 		climber.hp = math.min(climber.stats.max_hp, climber.hp + climber.stats.max_hp - oldMax)
 	end
 	climber.hp = math.min(climber.hp, climber.stats.max_hp)
-	climber.elements = if climber.book then Stats.elementsOf(climber.book.element, climber.relics) else {}
-	climber.pairings = Relics.pairingsOf(climber.relics)
+	climber.elements = if climber.book then Stats.elementsOf(climber.book.element, relics) else {}
+	climber.pairings = Relics.pairingsOf(relics)
 	-- Resonance: relics that sing with the spellbook's element.
 	local c = climber :: any
-	c.resonance = if climber.book then Relics.resonanceOf(climber.book.element, climber.relics) else 0
+	c.secondElements = if c.second then Stats.elementsOf(c.second.element, relics) else nil
+	c.resonance = if climber.book then Relics.resonanceOf(climber.book.element, relics) else 0
+	if climber.book and (climber.stats.single or 0) > 0 then
+		c.resonance = c.resonance * 2 + 1 -- one flame, and it sings twice as loud
+	end
 	if climber.book and climber.book.element == "tide" and c.resonance > 0 then
 		climber.stats.undertow = 0.12 * c.resonance
 	end
@@ -212,7 +271,9 @@ function Party.rebuild(climber: Climber)
 		local footing = climber.footing or 1
 		humanoid.WalkSpeed = if climber.downed
 			then Config.WALK_SPEED * 0.8
-			else Config.WALK_SPEED * climber.stats.speed * footing * (climber.pace or 1)
+			else Config.WALK_SPEED * climber.stats.speed * footing * (climber.pace or 1) * (if Party.rushed(climber)
+				then Party.RUSH
+				else 1)
 	end
 	Party.publish(climber)
 end
@@ -264,9 +325,20 @@ function Party.heal(climber: Climber, halfHearts: number)
 	if climber.downed then
 		return
 	end
+	local spare = climber.hp + halfHearts - climber.stats.max_hp
 	climber.hp = math.min(climber.stats.max_hp, climber.hp + halfHearts)
 	Party.publish(climber)
+	Party.onHeal(climber, halfHearts)
+	if spare > 0 then
+		Party.onSpare(climber)
+	end
 end
+
+-- What healing past full hearts does (Rules: Blood Orange).
+Party.onSpare = function(_climber: Climber) end
+
+-- What else healing does (Gifts: Shared Bread).
+Party.onHeal = function(_climber: Climber, _halfHearts: number) end
 
 -- A quick kill feeds the flame.
 function Party.stoke(climber: Climber)
@@ -338,6 +410,11 @@ function Party.lightRadius(climber: Climber): number
 end
 
 function Party.tick(climber: Climber, dt: number)
+	local c = climber :: any
+	if c.rushing and not Party.rushed(climber) then
+		c.rushing = false
+		Party.rebuild(climber)
+	end
 	climber.kindleQuiet += dt
 	if climber.kindleQuiet > Config.KINDLE_FADE_AFTER and climber.kindleHeat > 0 then
 		local before = Party.kindleLevel(climber)
@@ -385,6 +462,13 @@ function Party.clear(player: Player)
 			"ActiveWait",
 			"Curses",
 			"TrialLine",
+			"Pins",
+			"Cracked",
+			"SecondBook",
+			"Charge",
+			"DashCharges",
+			"DashReach",
+			"Jumps",
 		}
 	do
 		player:SetAttribute(name, nil)

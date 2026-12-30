@@ -12,6 +12,7 @@ local Heat = require(Shared.Heat)
 local Net = require(Shared.Net)
 local Parties = require(Shared.Parties)
 local Twists = require(Shared.Twists)
+local Waking = require(Shared.Waking)
 
 local Links = require(script.Parent.Links)
 
@@ -33,6 +34,7 @@ export type RunTicket = {
 	twists: { string }, -- the climb's twists (Shared/Twists)
 	resume: boolean, -- picking up a saved solo climb
 	floor: number, -- the floor it starts on
+	tower: Waking.Tower, -- what its party has woken, and who waits for them
 	server: string, -- the reserved server's id, for friends who join later
 	home: Home?, -- where this player goes afterwards
 	codes: { [string]: string }, -- party codes by user id
@@ -46,6 +48,7 @@ export type Options = {
 	twists: { string }?,
 	resume: boolean?,
 	floor: number?,
+	tower: Waking.Tower?,
 	home: Home?, -- a climb passes on the Hearth it came from
 	server: string?, -- a raid group's server, which other Hearths go to as well
 	party: { number }?, -- everyone on their way there, when that is more than these players
@@ -127,6 +130,7 @@ function Teleport.toNewRun(players: { Player }, seed: number, opts: Options): bo
 			twists = opts.twists or {},
 			resume = opts.resume == true,
 			floor = opts.floor or 1,
+			tower = opts.tower,
 			server = server,
 			home = opts.home or Teleport.here(),
 			homes = back,
@@ -329,6 +333,7 @@ function Teleport.ticketOf(player: Player): RunTicket?
 		twists = Twists.clean(ticket.twists),
 		resume = ticket.resume == true,
 		floor = floor,
+		tower = Waking.cleanTower(ticket.tower),
 		server = if type(ticket.server) == "string" then ticket.server else "",
 		home = home,
 		codes = carried,

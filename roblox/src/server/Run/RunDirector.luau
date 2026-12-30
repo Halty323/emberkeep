@@ -17,6 +17,7 @@ local Calendar = require(Shared.Calendar)
 local Callouts = require(Shared.Callouts)
 local Climbs = require(Shared.Climbs)
 local Config = require(Shared.Config)
+local Dashes = require(Shared.Dashes)
 local FloorGen = require(Shared.FloorGen)
 local Floors = require(Shared.Floors)
 local Forge = require(Shared.Forge)
@@ -40,18 +41,23 @@ local Growth = require(script.Parent.Parent.Growth)
 local Retention = require(script.Parent.Parent.Retention)
 local Teleport = require(script.Parent.Parent.Teleport)
 local Actives = require(script.Parent.Actives)
+local Traits = require(script.Parent.Traits)
 local TreePowers = require(script.Parent.TreePowers)
 local Altar = require(script.Parent.Altar)
 local Foes = require(script.Parent.Foes)
 local Gallery = require(script.Parent.Gallery)
+local Gifts = require(script.Parent.Gifts)
+local Greats = require(script.Parent.Greats)
 local Guests = require(script.Parent.Guests)
 local Hazards = require(script.Parent.Hazards)
 local Loot = require(script.Parent.Loot)
+local Memory = require(script.Parent.Memory)
 local PageStand = require(script.Parent.PageStand)
 local Party = require(script.Parent.Party)
 local Powers = require(script.Parent.Powers)
 local Raid = require(script.Parent.Raid)
 local Residue = require(script.Parent.Residue)
+local Rules = require(script.Parent.Rules)
 local Spells = require(script.Parent.Spells)
 local Weaving = require(script.Parent.Weaving)
 local WorldBuilder = require(script.Parent.WorldBuilder)
@@ -63,6 +69,7 @@ local runState = ReplicatedStorage:WaitForChild("RunState") :: Folder
 local notify = Net.event("Notify")
 local offerEvent = Net.event("Offer")
 local resultsEvent = Net.event("Results")
+local spellEvent = Net.event("Spell")
 local shotEndEvent = Net.event("ShotEnd")
 local hitsEvent = Net.event("Hits")
 local fxEvent = Net.event("Fx")
@@ -99,11 +106,18 @@ function RunDirector.relight(run, _room, lantern, climber)
 	lantern.litAt = os.clock()
 	Spells.makeNoise(run, lantern.position, 1.5)
 	if run.boss and run.boss.alive and run.boss.spec.onRelight then
-		run.boss.spec.onRelight(run, run.boss)
+		run.boss.spec.onRelight(run, run.boss, lantern)
+	end
+	for _, foe in run.foes do
+		if foe.alive and foe.def.champion and foe.spec.onRelight then
+			foe.spec.onRelight(run, foe, lantern)
+		end
 	end
 	Spells.fx(run, { t = "ring", p = lantern.position + Vector3.new(0, 8, 0), r = 4, c = Color3.fromHex("ffcf7a"), s = "lantern" })
 	if climber then
 		climber.summary.relights += 1
+		Gifts.onRelight(run, climber, lantern)
+		Greats.onRelight(climber, lantern)
 	end
 end
 
@@ -142,7 +156,13 @@ function RunDirector.hurtClimber(run, climber, amount: number, source: string)
 	if run.phase ~= "play" then
 		return
 	end
-	local shieldBefore = climber.shieldLeft
+	local now = os.clock()
+	-- The Parry Glove answers only a blow that would have landed.
+	if now >= climber.graceUntil and now >= climber.dashUntil and Gifts.parried(run, climber) then
+		Memory.count(run, climber, "warden")
+		return
+	end
+	local shieldBefore, wardsBefore = climber.shieldLeft, climber.wards
 	local landed = Party.hurt(climber, amount, os.clock(), function(c)
 		RunDirector.announce(
 			run,
@@ -151,6 +171,7 @@ function RunDirector.hurtClimber(run, climber, amount: number, source: string)
 			Color3.fromHex("e0a18b")
 		)
 		c.summary.downs = (c.summary.downs or 0) + 1
+		Memory.blame(run, c)
 		Powers.onAllyDowned(run, c)
 	end, function(c)
 		return Altar.catchFall(run, c) or Powers.catchFall(run, c)
@@ -158,7 +179,19 @@ function RunDirector.hurtClimber(run, climber, amount: number, source: string)
 	if not landed and climber.shieldLeft < shieldBefore then
 		Powers.onBlocked(run, climber)
 	end
+	if not landed and climber.shieldLeft + climber.wards < shieldBefore + wardsBefore then
+		Memory.count(run, climber, "warden")
+	end
 	if landed then
+		climber.hurtHere = true
+		if source == "the Hour Keeper's hand" then
+			climber.handTouched = true
+		end
+		local actor = run.actor
+		local trait = actor and Traits.list[actor.elite]
+		if trait and trait.landed then
+			trait.landed(run, actor, climber)
+		end
 		Powers.onHurt(run, climber)
 		climber.lastHarm = source
 		fxEvent:FireClient(climber.player, { { t = "hurt" } })
@@ -192,6 +225,9 @@ function RunDirector.giveRelic(run, climber, id: string)
 	end
 	if (Relics.byId[id] and Relics.byId[id].effects.compass or 0) > 0 then
 		RunDirector.sendMap(run, climber.player) -- the compass shows the secrets
+	end
+	if relic and relic.rarity == "great" then
+		Greats.taken(run, climber, id)
 	end
 	discover(climber, id)
 end
@@ -279,7 +315,7 @@ local function sendMap(run, player: Player)
 		for _, c in room.cells do
 			table.insert(cells, { c.x, c.z })
 		end
-		table.insert(rooms, { id = id, t = room.type, cells = cells })
+		table.insert(rooms, { id = id, t = room.type, cells = cells, m = Memory.markOf(run, id) })
 	end
 	local portals = {}
 	-- The Cartographer (Hearthwood) sees where secret rooms hide.
@@ -312,6 +348,11 @@ RunDirector.sendMap = sendMap
 
 function RunDirector.revealOnMap(_run, portalId: string)
 	mapEvent:FireAllClients({ op = "reveal", id = portalId })
+end
+
+-- What a room was marked for has been dealt with.
+function RunDirector.unmark(_run, roomId: string)
+	mapEvent:FireAllClients({ op = "unmark", id = roomId })
 end
 
 -- "Waking Cellar", then "Waking Cellar · Floor 2" once the climb goes deeper.
@@ -418,6 +459,7 @@ function RunDirector.saveClimb(run)
 		seconds = math.floor(os.clock() - run.startedAt),
 		book = 1,
 		bookId = book.id,
+		secondId = if (climber :: any).second then (climber :: any).second.id else nil,
 		relics = table.clone(climber.relics),
 		hp = climber.hp,
 		coins = climber.coins,
@@ -433,6 +475,8 @@ function RunDirector.saveClimb(run)
 		floorIds = table.clone(run.floorIds or {}),
 		floorRooms = table.clone(run.floorRooms or {}),
 		bossesBeaten = table.clone(run.bossesBeaten or {}),
+		tower = run.tower,
+		deeds = table.clone(climber.deeds or {}),
 	}
 	Profiles.update(climber.player, function(data)
 		data.resume = record
@@ -468,12 +512,17 @@ local function restore(run, climber, data): boolean
 	climber.wards = saved.wards
 	climber.active = if saved.active ~= "" then saved.active else nil
 	climber.kitGiven = true -- the kit came with the first floor
+	c.second = if saved.secondId then Forge.lookup(saved.secondId) else nil
 	Party.rebuild(climber)
+	if (climber.stats.two_books or 0) > 0 and not c.second then
+		task.delay(1, Greats.offerSecond, run, climber) -- it was never chosen
+	end
 	climber.hp = math.clamp(saved.hp, 1, climber.stats.max_hp)
 	for key, value in saved.summary do
 		c.summary[key] = value
 	end
 	climber.summary.newDiscoveries = table.clone(saved.discoveries)
+	climber.deeds = table.clone(saved.deeds or {})
 	run.roomsCleared = saved.roomsCleared
 	run.bossesKilled = saved.bossesKilled
 	run.bossKilled = saved.bossesKilled > 0
@@ -501,6 +550,8 @@ local function loadTree(run, climber)
 			return
 		end
 		climber.treeSet = Growth.forClimb(data)
+		-- The gifts that can turn up are those of what they woke themselves.
+		climber.woken = if run.remembers or run.mode.practice then table.clone(data.waking.woken) else {}
 		climber.practice = run.daily and data.dailyScored == Calendar.openDay(run.seed, os.time())
 		Party.rebuild(climber)
 		if run.resume then
@@ -596,6 +647,10 @@ function RunDirector.addClimber(run, player: Player, guest: boolean?)
 		return
 	end
 	local climber = Party.new(player)
+	climber.run = run
+	climber.woken = {}
+	climber.deeds = {}
+	climber.newDeeds = {}
 	climber.joinedFloor = 1
 	if guest then
 		-- What the party did before they came is not theirs to be paid for.
@@ -615,6 +670,7 @@ function RunDirector.addClimber(run, player: Player, guest: boolean?)
 	climber.pace = run.rules.speed
 	run.climbers[player] = climber
 	table.insert(run.climbersList, climber)
+	Memory.floorStarts(run, climber)
 	run.maxParty = math.max(run.maxParty or 0, #run.climbersList)
 	climber.joinedAt = os.clock()
 	climber.connections = {
@@ -629,7 +685,9 @@ function RunDirector.addClimber(run, player: Player, guest: boolean?)
 	placeCharacter(run, climber)
 	refreshPartySize(run)
 	countFriends(run)
-	sendMap(run, player)
+	eachPlayer(run, function(p)
+		sendMap(run, p) -- everyone's: a grudge shows once whoever it is against is here
+	end)
 	loadTree(run, climber)
 	-- Heat 5 and 15, and Paper Hearts: the climb starts short of hearts.
 	climber.hp = math.max(1, climber.hp - run.rules.startHearts)
@@ -730,6 +788,7 @@ function RunDirector.removeClimber(run, player: Player)
 			run.pickups[id] = nil
 		end
 	end
+	Greats.clear(climber)
 	Party.clear(player)
 	refreshPartySize(run)
 	if run.phase ~= "results" then
@@ -765,6 +824,7 @@ local function beginFight(run, room, trigger)
 		end
 		Party.newRoom(climber)
 		Powers.onFightBegan(run, climber)
+		Memory.fightStarts(run, climber)
 	end
 	if room.plan.type == "boss" then
 		local boss = run.world.floor.boss
@@ -777,6 +837,7 @@ local function beginFight(run, room, trigger)
 		RunDirector.announce(run, room.plan.hint[1], room.plan.hint[2], Raids.COLOR)
 	end
 	Foes.spawnEncounter(run, room)
+	Memory.fightBegan(run, room)
 	Altar.fightBegan(run, room)
 end
 
@@ -847,9 +908,25 @@ local function clearRoom(run, room)
 	Loot.roomCleared(run, room)
 	Altar.roomCleared(run, room)
 	PageStand.roomCleared(run, room)
+	Memory.roomCleared(run, room)
 	if room.plan.type == "boss" then
 		Loot.reliquary(run, room.center + Vector3.new(0, 0, -12), 3, 2.5, `boss:{run.floorNumber}`)
 		buildStair(run, room)
+		if not run.raid and run.floorNumber < run.lastFloor then
+			local lacking = false
+			for _, climber in run.climbersList do
+				lacking = lacking or Relics.greatOf(climber.relics) == nil
+			end
+			if lacking then
+				Loot.greatStand(run, room.center + Vector3.new(-14, 0, -6), `great:{run.floorNumber}`)
+				RunDirector.announce(
+					run,
+					"A Great Relic waits",
+					"Choose one for the climb. It changes how you play.",
+					Relics.RARITY_COLOR.great
+				)
+			end
+		end
 		if run.raid and run.raid.won then
 			run.raid.won = false
 			RunDirector.payWing(run)
@@ -867,6 +944,7 @@ local function clearRoom(run, room)
 			Party.revive(climber) -- a won fight rekindles the fallen
 		end
 		Powers.onRoomCleared(run, climber)
+		Memory.fightWon(run, climber)
 	end
 end
 
@@ -877,6 +955,7 @@ function RunDirector.bossDefeated(run, foe)
 	table.insert(run.bossesBeaten, run.world.floor.id)
 	local boss = run.world.floor.boss
 	RunDirector.announce(run, `{boss.name} falls`, boss.defeated or "The way up opens.", Color3.fromHex("ffd27a"))
+	Memory.bossFell(run)
 	if run.raid then
 		run.raid.won = true -- the wing pays once its last room counts as cleared
 	end
@@ -993,6 +1072,9 @@ local function tickRekindle(run, dt: number)
 		if climber.rekindle >= 1 then
 			Party.revive(climber)
 			TreePowers.rekindled(run, climber, helpers)
+			for _, helper in helpers do
+				Memory.count(run, helper, "lifelight")
+			end
 			RunDirector.announce(run, `{climber.player.DisplayName} is rekindled`, "", Color3.fromHex("ffd27a"))
 			Spells.fx(run, { t = "ring", p = root and root.Position or Vector3.zero, r = 6, c = Color3.fromHex("ffd27a") })
 		elseif climber.rekindle ~= before then
@@ -1035,6 +1117,7 @@ local function buildFloor(run, players: { Player })
 	run.waves = {}
 	run.lobs = {}
 	run.residue = Residue.new(run, run.world, run.world.folder)
+	Memory.floorBuilt(run)
 	-- A windswept floor: one draught for the whole floor, from the seed.
 	run.wind = nil
 	if plan.twist == "windswept" then
@@ -1116,8 +1199,14 @@ end
 function RunDirector.toFloor(run, number: number)
 	runState:SetAttribute("Remaining", nil)
 	Altar.leaveFloor(run)
+	if number > run.floorNumber and not run.raid then
+		Memory.floorCleared(run)
+	end
 	run.floorNumber = number
 	Actives.clearFloor(run)
+	Gifts.clearFloor(run)
+	Rules.clearFloor(run)
+	Greats.clearFloor(run)
 	Foes.clearAll(run)
 	Spells.clearAll(run)
 	Loot.clearAll(run)
@@ -1131,6 +1220,8 @@ function RunDirector.toFloor(run, number: number)
 		if climber.downed then
 			Party.revive(climber)
 		end
+		Rules.mend(climber)
+		Memory.floorStarts(run, climber)
 		placeCharacter(run, climber)
 		sendMap(run, climber.player)
 		notify:FireClient(
@@ -1193,6 +1284,9 @@ local function watchQuests(run)
 				if data and climber.player.Parent then
 					climber.questsSeen = climber.questsSeen or {}
 					Retention.live(climber.player, data, climbNumbers(run, climber, false), climber.questsSeen)
+					if run.phase == "play" then
+						Memory.check(run, climber)
+					end
 				end
 			end
 		end
@@ -1273,6 +1367,9 @@ type Paid = {
 	unlocks: { string },
 	discoveries: { string },
 	recap: { [string]: number },
+	wake: { string }?, -- the cards to choose from, before anything else
+	grudge: { [string]: any }?, -- who felled them, and what it took
+	deeds: { string }?, -- done in this climb
 }
 
 -- Pays a climber for what the party did since they joined (in a raid, since
@@ -1349,6 +1446,7 @@ local function pay(run, climber, won: boolean, wing: { seconds: number }?, done:
 			then { difficulty = run.raid.difficulty.id, wing = run.floorNumber, seconds = wing.seconds, party = #run.climbersList }
 			else nil,
 	}
+	local deeds = Memory.tally(run, climber)
 	local firstPay = not climber.paidOnce -- a raid pays more than once, and is one climb
 	climber.paidOnce = true
 	local discovered = table.clone(climber.summary.newDiscoveries)
@@ -1365,6 +1463,7 @@ local function pay(run, climber, won: boolean, wing: { seconds: number }?, done:
 	local guildLine = if guildName then `{guildName} gained {reward.xp} guild XP` else nil
 	task.spawn(function()
 		local extraLines = {}
+		local memory = {}
 		local before, after = Profiles.grant(player, reward, function(profile)
 			profile.resume = nil -- the climb is over: nothing to pick up
 			if firstPay then
@@ -1393,6 +1492,7 @@ local function pay(run, climber, won: boolean, wing: { seconds: number }?, done:
 				profile.shelf = if page then Pages.write(page) else ""
 			end
 			extraLines = Retention.afterClimb(player, profile, climb, os.time())
+			memory = Memory.settleClimb(run, climber, profile, won, summary.floorsCleared, deeds)
 		end)
 		local unlocks = table.clone(extraLines)
 		for level = before + 1, after do
@@ -1426,6 +1526,9 @@ local function pay(run, climber, won: boolean, wing: { seconds: number }?, done:
 				downs = c.downs or 0,
 				rooms = summary.roomsCleared,
 			},
+			wake = memory.wake,
+			grudge = memory.grudge,
+			deeds = memory.deeds,
 		})
 	end)
 end
@@ -1617,6 +1720,9 @@ function RunDirector.finish(run, won: boolean)
 	if run.phase == "results" or active ~= run then
 		return
 	end
+	if won and not run.raid then
+		Memory.won(run)
+	end
 	run.phase = "results"
 	Guests.over(run)
 	runState:SetAttribute("Phase", "results")
@@ -1668,6 +1774,9 @@ function RunDirector.destroy(run)
 		run.heartbeat:Disconnect()
 	end
 	run.alive = false
+	Gifts.clearFloor(run)
+	Rules.clearFloor(run)
+	Greats.clearFloor(run)
 	Foes.clearAll(run)
 	Spells.clearAll(run)
 	Loot.clearAll(run)
@@ -1745,6 +1854,7 @@ function RunDirector.leave(run, player: Player, action: string)
 			twists = start.twists,
 			home = run.home,
 			floor = if run.raid then Profiles.raidWing(party, run.raid.difficulty.id) else nil,
+			tower = Profiles.tower(party, again),
 		}
 		if run.studio then
 			RunDirector.destroy(run)
@@ -1755,6 +1865,7 @@ function RunDirector.leave(run, player: Player, action: string)
 				gentle = opts.gentle,
 				twists = opts.twists,
 				floor = opts.floor,
+				tower = opts.tower,
 				party = #party,
 			})
 		else
@@ -1772,6 +1883,10 @@ local function flush(run)
 	if #run.endedShots > 0 then
 		shotEndEvent:FireAllClients(run.endedShots)
 		run.endedShots = {}
+	end
+	if #run.brightened > 0 then
+		spellEvent:FireAllClients({ k = "bright", ids = run.brightened })
+		run.brightened = {}
 	end
 	if #run.hitQueue > 0 then
 		hitsEvent:FireAllClients(run.hitQueue)
@@ -1832,6 +1947,7 @@ function RunDirector.start(players: { Player }, seed: number, opts)
 		lobs = {},
 		blockers = {},
 		endedShots = {},
+		brightened = {}, -- spells that have just flown through lantern light
 		hitQueue = {},
 		fxQueue = {},
 		nextShotId = 0,
@@ -1855,8 +1971,12 @@ function RunDirector.start(players: { Player }, seed: number, opts)
 		Actives = Actives,
 		Altar = Altar,
 		Raid = Raid,
+		Gifts = Gifts,
+		Greats = Greats,
+		Memory = Memory,
 	}
 	active = run
+	Memory.begin(run, opts and opts.tower)
 	if raid then
 		Raid.begin(run, raid, opts.party or #players)
 	end
@@ -1881,6 +2001,7 @@ function RunDirector.start(players: { Player }, seed: number, opts)
 			Hazards.step(run, dt)
 			Powers.step(run, dt)
 			Actives.step(run, dt)
+			Gifts.step(run, dt)
 			Altar.step(run, dt)
 			if run.residue then
 				run.residue:step(dt)
@@ -1921,11 +2042,11 @@ end
 function RunDirector.bindRemotes(onReturn: ((Player) -> ())?)
 	returnToLobby = onReturn
 	Guests.start(RunDirector.current)
-	Net.event("Cast").OnServerEvent:Connect(function(player, aim, assisted)
+	Net.event("Cast").OnServerEvent:Connect(function(player, aim, assisted, letGo)
 		local run = active
 		local climber = run and run.climbers[player]
 		if climber and typeof(aim) == "Vector3" then
-			Spells.cast(run, climber, aim, assisted == true)
+			Spells.cast(run, climber, aim, assisted == true, letGo == true)
 		end
 	end)
 	Net.event("Dash").OnServerEvent:Connect(function(player, dir)
@@ -1935,11 +2056,11 @@ function RunDirector.bindRemotes(onReturn: ((Player) -> ())?)
 			return
 		end
 		local now = os.clock()
-		if now + 0.08 < climber.dashReadyAt then
+		if not Dashes.use(climber.dashes, now, Party.dashCount(climber), Party.dashCooldown(climber), 0.08) then
 			return
 		end
-		climber.dashReadyAt = now + Party.dashCooldown(climber)
-		climber.dashUntil = now + Config.DASH_GRACE
+		Rules.toll(climber)
+		climber.dashUntil = now + Config.DASH_GRACE * (if Party.dashReach(climber) > 1 then 1.6 else 1)
 		local root = Party.root(climber)
 		if root then
 			Spells.makeNoise(run, root.Position, 0.6)
@@ -1977,7 +2098,9 @@ function RunDirector.bindRemotes(onReturn: ((Player) -> ())?)
 			end
 			return
 		end
-		if kind == "book" and type(index) == "number" and run.raid then
+		if kind == "book" and key == "second" and type(index) == "number" then
+			Greats.takeSecond(run, climber, math.floor(index))
+		elseif kind == "book" and type(index) == "number" and run.raid then
 			Raid.chooseBook(run, climber, math.floor(index))
 		elseif kind == "book" and type(index) == "number" and not climber.book then
 			local books = climber.books or Forge.starters(run.bookSeed or run.seed)
@@ -1995,6 +2118,8 @@ function RunDirector.bindRemotes(onReturn: ((Player) -> ())?)
 			end
 		elseif kind == "page" and type(key) == "string" then
 			PageStand.choose(run, climber, key, payload.what, payload.to)
+		elseif kind == "wake" and type(key) == "string" and run.phase == "results" then
+			Profiles.wake(player, key)
 		elseif kind == "shelf" and type(key) == "string" and run.phase == "results" then
 			RunDirector.shelve(climber, key)
 		elseif kind == "results" and run.phase == "results" and (key == "lobby" or key == "again") then
@@ -2099,6 +2224,7 @@ function RunDirector.serveReserved()
 				twists = ticket and ticket.twists or {},
 				resume = ticket ~= nil and ticket.resume,
 				floor = ticket and ticket.floor or 1,
+				tower = ticket and ticket.tower,
 				party = ticket and #ticket.party or 1,
 				server = ticket and ticket.server or "",
 				home = ticket and ticket.home,

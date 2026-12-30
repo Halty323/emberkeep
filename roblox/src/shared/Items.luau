@@ -29,6 +29,7 @@ export type Active = {
 	coinCost: number,
 	params: { [string]: any },
 	color: Color3,
+	wakes: string?, -- the champion that has to be woken for it (Shared/Waking)
 }
 
 export type Roll = {
@@ -188,7 +189,84 @@ Items.actives = {
 		{ duration = 10.0, every = 0.5, damage = 5.0, range = 9.0 },
 		"ff9a4a"
 	),
+	-- Gifts of the champions that wake in the tower.
+	active(
+		"hungry_chest",
+		"Hungry Chest",
+		"Swallows the nearest ordinary foe whole and spits out 3 coins. Champions and bosses only get bitten.",
+		"swallow",
+		50,
+		0,
+		{ range = 7.0, coins = 3, bite = 40.0 },
+		"e0b050"
+	),
+	active(
+		"rolling_keg",
+		"Rolling Keg",
+		"Sets a keg rolling ahead of you. It bursts on the first thing it meets.",
+		"keg",
+		30,
+		0,
+		{ speed = 9.0, range = 14.0, radius = 2.8, damage = 30.0 },
+		"c9803f"
+	),
+	active(
+		"pocket_dark",
+		"Pocket Dark",
+		"Puts out every lantern in the room. Foes lose sight of you for 5 seconds.",
+		"dark",
+		50,
+		0,
+		{ duration = 5.0 },
+		"8d7bd0"
+	),
+	active(
+		"paper_swarm",
+		"Paper Swarm",
+		"Lets out a flock of paper birds for 8 seconds. Foes chase the flock instead of you, and it nips them.",
+		"flock",
+		50,
+		0,
+		{ duration = 8.0, damage = 4.0, range = 9.0 },
+		"d9cdec"
+	),
+	active(
+		"parry_glove",
+		"Parry Glove",
+		"For a blink you can throw anything back: embers turn on their casters and foes who touch you reel.",
+		"parry",
+		8,
+		0,
+		{ window = 0.55, damage = 16.0, stun = 1.5 },
+		"e06a5a"
+	),
+	active(
+		"stopped_watch",
+		"Stopped Watch",
+		"Stops every foe and every ember in the room for 3 seconds. Bosses stop for one.",
+		"stop_time",
+		60,
+		0,
+		{ duration = 3.0, boss = 1.0 },
+		"d8c07a"
+	),
 }
+for id, champion in
+	{
+		hungry_chest = "grand_mimic",
+		rolling_keg = "kegmaster",
+		pocket_dark = "lamp_thief",
+		paper_swarm = "swarm_mother",
+		parry_glove = "duelist",
+		stopped_watch = "bellringer",
+	}
+do
+	for _, a in Items.actives do
+		if a.id == id then
+			a.wakes = champion
+		end
+	end
+end
 
 Items.activeById = {} :: { [string]: Active }
 for _, a in Items.actives do
@@ -266,8 +344,17 @@ function Items.coins(amount: number): { Drop }
 end
 
 -- Resolves a table into concrete drops. `source` must be "chest" for a
--- held item to be possible; `exclude` is the item already in hand.
-function Items.roll(tableId: string, rng: Rng.Rng, luck: number?, coinBonus: number?, exclude: string?, source: string?): { Drop }
+-- held item to be possible; `exclude` is the item already in hand. A
+-- champion's item is possible only for a climber who has woken it (`woken`).
+function Items.roll(
+	tableId: string,
+	rng: Rng.Rng,
+	luck: number?,
+	coinBonus: number?,
+	exclude: string?,
+	source: string?,
+	woken: { string }?
+): { Drop }
 	local rolls = Items.tables[tableId]
 	assert(rolls, `unknown drop table {tableId}`)
 	local out: { Drop } = {}
@@ -307,7 +394,8 @@ function Items.roll(tableId: string, rng: Rng.Rng, luck: number?, coinBonus: num
 			local value = rng:next()
 			local pool = {}
 			for _, a in Items.actives do
-				if a.id ~= exclude then
+				local awake = a.wakes == nil or (woken ~= nil and table.find(woken, a.wakes) ~= nil)
+				if a.id ~= exclude and awake then
 					table.insert(pool, a)
 				end
 			end

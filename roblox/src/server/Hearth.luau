@@ -28,6 +28,7 @@ local Lighting = game:GetService("Lighting")
 local Workspace = game:GetService("Workspace")
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local Deeds = require(Shared.Deeds)
 local Floors = require(Shared.Floors)
 local Raids = require(Shared.Raids)
 local Rng = require(Shared.Rng)
@@ -832,6 +833,38 @@ local function records(model: Model): BasePart
 	return face
 end
 
+-- West: the wall of deeds. A stone for each deed; every player's own client
+-- lights the ones they have done (client Panels/TowerTabs).
+local function deedWall(model: Model)
+	local at = Vector3.new(-54, 0, 24)
+	local look = facing(at, Vector3.zero)
+	part(model, "DeedStep", Vector3.new(19, 0.6, 7), look * CFrame.new(0, 0.3, -1), Color3.fromHex("4a4540"), Enum.Material.Slate)
+	local wall = part(model, "DeedWall", Vector3.new(17, 10, 1.6), look * CFrame.new(0, 5.4, 1), STONE, Enum.Material.Cobblestone)
+	part(model, "DeedCap", Vector3.new(18, 0.9, 2.4), look * CFrame.new(0, 10.8, 1), Color3.fromHex("b8863b"), Enum.Material.Metal)
+	local rows = { {}, {}, {} } :: { { string } }
+	for _, deed in Deeds.list do
+		table.insert(rows[if deed.opens == "great" then 1 elseif deed.opens == "calling" then 2 else 3], deed.id)
+	end
+	for r, row in rows do
+		for i, id in row do
+			local x = (i - (#row + 1) / 2) * 1.9
+			local stone = part(
+				model,
+				"DeedStone",
+				Vector3.new(1.3, 1.3, 0.3),
+				wall.CFrame * CFrame.new(x, 4.8 - r * 2.4, -0.9) * CFrame.Angles(0, 0, math.rad(45)),
+				DARK_STONE,
+				Enum.Material.Slate
+			)
+			stone.CanCollide = false
+			stone:SetAttribute("Deed", id)
+		end
+	end
+	sign(model, look * CFrame.new(0, 13, 0.6), "WALL OF DEEDS", "What you have done, and what it opens", Color3.fromHex("ffcf6a"), 10)
+	station(wall, "Read", "Wall of Deeds", "climb", 3)
+	light(wall, Color3.fromHex("ffe1b0"), 14, 0.7)
+end
+
 -- West: the Guild Halls ---------------------------------------------------------------------
 
 local HALLS = 6
@@ -915,6 +948,7 @@ function Hearth.build(): Built
 	local board = records(model)
 	local halls = guilds(model)
 	mirror(model)
+	deedWall(model)
 	local quick = quickJoin(model)
 	model.Parent = Workspace
 	return {

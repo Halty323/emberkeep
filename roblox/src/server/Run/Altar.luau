@@ -41,7 +41,7 @@ local function setDoors(run, room, closed: boolean)
 	end
 end
 
-local function offerCard(offer, climber)
+local function offerCard(run, offer, climber)
 	local curse = `{Death.curseName(offer.curse)}: {Death.curseText(offer.curse)}`
 	local trial = `{Death.trialName(offer.trial)}: {Death.trialText(offer.trial)}`
 	if offer.kind == "book" then
@@ -77,7 +77,7 @@ local function offerCard(offer, climber)
 		name = relic.name,
 		description = relic.description,
 		color = Relics.RARITY_COLOR[relic.rarity],
-		tag = relic.tag,
+		tag = run.Loot.gauge(climber, offer.id) or relic.tag,
 		rarity = relic.rarity,
 		curse = curse,
 		trial = trial,
@@ -166,7 +166,7 @@ function Altar.build(run, room)
 		climber.offers[key] = { bargain = offers, prompt = prompt, room = room }
 		local cards = {}
 		for _, offer in offers do
-			table.insert(cards, offerCard(offer, climber))
+			table.insert(cards, offerCard(run, offer, climber))
 		end
 		offerEvent:FireClient(player, { kind = "bargain", key = key, options = cards, title = "Death's bargain" })
 	end)

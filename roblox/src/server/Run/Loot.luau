@@ -6,12 +6,16 @@
 -- Drop rates come from the drop tables in Shared/Items (content/drop_tables.json).
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local Death = require(Shared.Death)
+local Gauge = require(Shared.Gauge)
 local Items = require(Shared.Items)
 local Net = require(Shared.Net)
 local Relics = require(Shared.Relics)
 local Rng = require(Shared.Rng)
 
+local Profiles = require(script.Parent.Parent.Profiles)
 local Party = require(script.Parent.Party)
+local Rules = require(script.Parent.Rules)
 
 local Loot = {}
 
@@ -55,7 +59,7 @@ end
 
 -- Rolls a table for each climber and scatters what it gives.
 function Loot.rollFor(run, climber, tableId: string, position: Vector3, rng, source: string?)
-	local drops = Items.roll(tableId, rng or run.rng, climber.stats.luck, coinBonus(run, climber), climber.active, source)
+	local drops = Items.roll(tableId, rng or run.rng, climber.stats.luck, coinBonus(run, climber), climber.active, source, climber.woken)
 	for _, d in drops do
 		if d.def then
 			Loot.place(run, climber, d.def, position, if #drops > 1 then 3 else 0.5)
@@ -115,7 +119,8 @@ function Loot.canCollect(climber, def: string): boolean
 	if kind == "coin" then
 		return true
 	elseif kind == "heal" then
-		return climber.hp < climber.stats.max_hp
+		-- With a Blood Orange a full heart is not wasted either.
+		return climber.hp < climber.stats.max_hp or ((climber.stats.squeeze or 0) > 0 and (climber.squeezed or 0) < Rules.SQUEEZE)
 	elseif kind == "ward" then
 		return climber.wards < cap
 	elseif kind == "key" then
@@ -132,6 +137,7 @@ function Loot.apply(run, climber, def: string)
 	local pickup = Items.pickups[def]
 	local cap = pickup.cap or 99
 	local kind = pickup.kind
+	Rules.onPickup(climber)
 	if kind == "coin" then
 		climber.coins += pickup.value
 		run.Powers.onCoin(run, climber)
@@ -183,8 +189,34 @@ local function markTaken(prompt: ProximityPrompt, climber)
 	prompt:SetAttribute("Taken", `{taken}{climber.player.UserId},`)
 end
 
+-- How likely a relic is to turn up. Those that cut both ways come a little
+-- oftener than their rarity says: they are the ones worth a thought.
+function Loot.weight(relic): number
+	return (Relics.RARITY_WEIGHT[relic.rarity] or 1) * (if relic.both then Relics.BOTH_WEIGHT else 1)
+end
+
+-- `list` without the relics that only add to a number, once `picks` has
+-- one: a choice holds at most one of those.
+local function varied(list, picks: { string })
+	local plain = false
+	for _, id in picks do
+		plain = plain or Relics.byId[id].simple == true
+	end
+	if not plain then
+		return list
+	end
+	local out = {}
+	for _, relic in list do
+		if not relic.simple then
+			table.insert(out, relic)
+		end
+	end
+	return if #out > 0 then out else list
+end
+
 -- A relic offer for one climber, the same every time they ask.
-function Loot.offerRelics(run, climber, key: string, count: number, boost: number): { string }
+-- `sure` are relics that must be among them, if they can still be had.
+function Loot.offerRelics(run, climber, key: string, count: number, boost: number, sure: { string }?): { string }
 	local level = climber.player:GetAttribute("Level") or 1
 	local rng = Rng.derive("relic-offer", run.seed, key, climber.player.UserId)
 	local owned = {}
@@ -194,7 +226,7 @@ function Loot.offerRelics(run, climber, key: string, count: number, boost: numbe
 	local pool = {}
 	-- A Root's relics join once the climber's tree holds one of its notables.
 	local roots = if climber.tree then climber.tree.roots else nil
-	for _, relic in Relics.poolFor(level, roots) do
+	for _, relic in Relics.poolFor(level, roots, climber.woken) do
 		if not owned[relic.id] then
 			table.insert(pool, relic)
 		end
@@ -211,9 +243,15 @@ function Loot.offerRelics(run, climber, key: string, count: number, boost: numbe
 		end
 	end
 	local picks = {}
-	for _ = 1, count do
-		local relic = rng:weighted(pool, function(r)
-			local w = Relics.RARITY_WEIGHT[r.rarity] or 1
+	for _, relic in table.clone(pool) do
+		if sure and table.find(sure, relic.id) and #picks < count then
+			table.insert(picks, relic.id)
+			table.remove(pool, table.find(pool, relic) :: number)
+		end
+	end
+	for _ = #picks + 1, count do
+		local relic = rng:weighted(varied(pool, picks), function(r)
+			local w = Loot.weight(r)
 			if r.rarity == "rare" or r.rarity == "mythic" then
 				w *= boost
 			end
@@ -231,8 +269,21 @@ function Loot.offerRelics(run, climber, key: string, count: number, boost: numbe
 	return picks
 end
 
-local function relicCard(id: string)
+-- What a relic does to the book this climber holds, for its card: words,
+-- and whether they are good news (1), bad (-1) or some of both (0).
+function Loot.gauge(climber, id: string): (string?, number?)
+	return Gauge.line(climber.book, id, {
+		relics = Party.live(climber),
+		extra = climber.tree and climber.tree.stats,
+		curses = Death.statChanges(climber.curses),
+		coins = climber.coins,
+		hp = climber.hp,
+	})
+end
+
+local function relicCard(climber, id: string)
 	local relic = Relics.byId[id]
+	local says, good = Loot.gauge(climber, id)
 	return {
 		id = id,
 		name = relic.name,
@@ -240,15 +291,26 @@ local function relicCard(id: string)
 		rarity = relic.rarity,
 		tag = relic.tag,
 		color = Relics.RARITY_COLOR[relic.rarity],
+		says = says,
+		good = good,
 	}
 end
 
 -- Lays relics out for one climber to pick from, the same ones each time
 -- the same key is asked for. Returns false if there are none left to offer.
-function Loot.offer(run, climber, key: string, count: number, boost: number, title: string, prompt: ProximityPrompt?): boolean
+function Loot.offer(
+	run,
+	climber,
+	key: string,
+	count: number,
+	boost: number,
+	title: string,
+	prompt: ProximityPrompt?,
+	sure: { string }?
+): boolean
 	-- Treasure Sense (Ember Tree): one more relic to choose from.
 	local extra = if climber.tree and climber.tree.flags.treasure_sense then 1 else 0
-	local ids = Loot.offerRelics(run, climber, key, count + extra, boost)
+	local ids = Loot.offerRelics(run, climber, key, count + extra, boost, sure)
 	if #ids == 0 then
 		return false
 	end
@@ -256,10 +318,32 @@ function Loot.offer(run, climber, key: string, count: number, boost: number, tit
 	climber.offers[key] = { ids = ids, prompt = prompt }
 	local cards = {}
 	for _, id in ids do
-		table.insert(cards, relicCard(id))
+		table.insert(cards, relicCard(climber, id))
 	end
 	offerEvent:FireClient(climber.player, { kind = "relic", key = key, options = cards, title = title })
 	return true
+end
+
+-- Three Great Relics: out of those this climber's deeds have opened, or on
+-- a seeded tower the same three of all twelve for everyone.
+function Loot.offerGreats(run, climber, key: string): { string }
+	local done = nil
+	local rng
+	if run.mode.seeded then
+		rng = Rng.derive("great", run.seed, key)
+	else
+		rng = Rng.derive("great", run.seed, key, climber.player.UserId)
+		if not run.mode.practice then
+			local data = Profiles.get(climber.player, 0)
+			done = if data then data.deeds.done else {}
+		end
+	end
+	local pool = Relics.openGreats(done)
+	local out = {}
+	while #out < 3 and #pool > 0 do
+		table.insert(out, table.remove(pool, rng:int(1, #pool)).id)
+	end
+	return out
 end
 
 local function pedestal(run, position: Vector3, color: Color3, label: string): (Part, ProximityPrompt)
@@ -300,7 +384,7 @@ local function pedestal(run, position: Vector3, color: Color3, label: string): (
 end
 
 -- A reliquary: every climber picks one of `count` relics of their own.
-function Loot.reliquary(run, position: Vector3, count: number, boost: number, key: string)
+function Loot.reliquary(run, position: Vector3, count: number, boost: number, key: string, sure: { string }?)
 	local _, prompt = pedestal(run, position, Color3.fromHex("ffd27a"), "Choose a relic")
 	prompt.ObjectText = "Reliquary"
 	prompt.Triggered:Connect(function(player)
@@ -317,7 +401,48 @@ function Loot.reliquary(run, position: Vector3, count: number, boost: number, ke
 			notify:FireClient(player, { title = "You took your relic here", line = "", color = Color3.fromHex("d8c8a8"), kind = "small" })
 			return
 		end
-		Loot.offer(run, climber, offerKey, count, boost, "Choose a relic", prompt)
+		Loot.offer(run, climber, offerKey, count, boost, "Choose a relic", prompt, sure)
+	end)
+end
+
+-- After a boss: a Great Relic for whoever carries none.
+function Loot.greatStand(run, position: Vector3, key: string)
+	local stone, prompt = pedestal(run, position, Relics.RARITY_COLOR.great, "Choose a Great Relic")
+	stone.Name = "GreatPedestal"
+	stone.Color = Color3.fromHex("6a5a3c")
+	prompt.ObjectText = "It changes how you play"
+	prompt.Triggered:Connect(function(player)
+		local climber = run.climbers[player]
+		if not climber or climber.downed then
+			return
+		end
+		local offerKey = key
+		if run.mode.practice then
+			climber.shelfUses = (climber.shelfUses or 0) + 1
+			offerKey = `{key}:{climber.shelfUses}`
+		elseif Relics.greatOf(climber.relics) then
+			notify:FireClient(player, {
+				title = "You carry a Great Relic already",
+				line = "One is all a climber can hold.",
+				color = Relics.RARITY_COLOR.great,
+				kind = "small",
+			})
+			return
+		end
+		climber.offers = climber.offers or {}
+		local ids = Loot.offerGreats(run, climber, offerKey)
+		climber.offers[offerKey] = { ids = ids, prompt = prompt }
+		local cards = {}
+		for _, id in ids do
+			table.insert(cards, relicCard(climber, id))
+		end
+		offerEvent:FireClient(player, {
+			kind = "relic",
+			key = offerKey,
+			options = cards,
+			title = "Choose a Great Relic",
+			line = "You can carry only one. It changes how you play from here on.",
+		})
 	end)
 end
 
@@ -336,8 +461,8 @@ function Loot.shop(run, room)
 	local pool = Relics.poolFor(level)
 	local wares = {}
 	for _ = 1, 2 do
-		local relic = rng:weighted(pool, function(r)
-			return if table.find(wares, r.id) then 0 else (Relics.RARITY_WEIGHT[r.rarity] or 1)
+		local relic = rng:weighted(varied(pool, wares), function(r)
+			return if table.find(wares, r.id) then 0 else Loot.weight(r)
 		end)
 		if relic then
 			table.insert(wares, relic.id)
@@ -385,6 +510,7 @@ function Loot.shop(run, room)
 			-- The Haggler (Ember Tree) pays 10% less; the Merchant's Ledger less again.
 			local scale = (if climber.tree and climber.tree.flags.haggler then 0.9 else 1)
 				* (1 - math.min(0.6, climber.stats.discount or 0))
+				* Rules.prices(climber)
 			local cost = math.max(1, math.floor(price * scale + 0.5))
 			if climber.coins < cost then
 				notify:FireClient(
@@ -394,6 +520,8 @@ function Loot.shop(run, room)
 				return
 			end
 			climber.coins -= cost
+			climber.boughtOn = climber.boughtOn or {}
+			climber.boughtOn[run.floorNumber] = true
 			climber.takenHere[key] = true
 			markTaken(prompt, climber)
 			if isHeart then
@@ -415,6 +543,12 @@ function Loot.choose(run, climber, key: string, index: number)
 	local id = offer.ids[index]
 	if not id then
 		return
+	end
+	if Relics.byId[id].rarity == "great" and Relics.greatOf(climber.relics) then
+		if not run.mode.practice then
+			return
+		end
+		run.Greats.makeRoom(run, climber)
 	end
 	climber.takenHere[key] = true
 	climber.offers[key] = nil

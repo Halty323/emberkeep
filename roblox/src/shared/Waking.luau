@@ -1,0 +1,546 @@
+--!strict
+-- The tower remembers. What each player has woken, who holds a grudge
+-- against them, which bosses have learned from being beaten, and how all of
+-- that shapes the next climb.
+--
+--   woken    things asleep in the tower: elite traits and champions. After
+--            a climb that cleared a floor the player picks one card, and
+--            that thing is part of the tower from then on. It is certain to
+--            be in the very next climb, and its gift (a relic or a held
+--            item) is offered there. Until then its gift is in no pool.
+--   grudge   whoever felled the player waits on that floor next climb. It
+--            has a name, casts the book they carried and holds a relic it
+--            took from them.
+--   learned  a boss beaten once has a new move from then on.
+--
+-- A party shares one tower: everything any member has woken. The daily
+-- tower, the Gauntlet, raids and the yard are the same for everyone, so
+-- nobody's memory touches them.
+--
+-- Waking makes the tower wider, not harder: a woken thing takes the place
+-- of another foe. Heat is what makes it harder.
+--
+-- Pure data and rules: no Instances.
+
+local FloorGen = require(script.Parent.FloorGen)
+local Floors = require(script.Parent.Floors)
+local Foes = require(script.Parent.Foes)
+local Mastery = require(script.Parent.Mastery)
+local Rng = require(script.Parent.Rng)
+
+local Waking = {}
+
+export type Gift = { kind: string, id: string } -- kind: relic or item
+export type Thing = {
+	id: string, -- an elite trait or a champion's foe kind
+	kind: string, -- elite or champion
+	name: string,
+	line: string, -- what it does, for its card
+	gift: Gift,
+	color: Color3,
+}
+export type Grudge = {
+	name: string,
+	kind: string, -- the foe kind, or a boss's
+	boss: boolean,
+	floor: number,
+	book: string, -- the book it copied
+	relics: { string }, -- what it took
+	wins: number, -- how many times it has felled this player
+}
+export type Held = { user: number, grudge: Grudge } -- a grudge in a party's tower
+export type Tower = {
+	woken: { string },
+	fresh: { string }, -- woken since the last climb: certain to be in this one
+	learned: { string }, -- the floors whose bosses know their new move
+	grudges: { Held },
+}
+export type Record = {
+	woken: { string }, -- in the order they were woken
+	fresh: { string },
+	offer: { string }, -- cards waiting for a choice
+	grudge: Grudge?,
+}
+
+local function thing(id: string, kind: string, name: string, line: string, giftKind: string, gift: string, color: string): Thing
+	return { id = id, kind = kind, name = name, line = line, gift = { kind = giftKind, id = gift }, color = Color3.fromHex(color) }
+end
+
+Waking.list = {
+	thing(
+		"mirrored",
+		"elite",
+		"Mirrored foes",
+		"Every few seconds the next spell to hit one flies straight back.",
+		"relic",
+		"return_to_sender",
+		"d5e6f2"
+	),
+	thing(
+		"tethered",
+		"elite",
+		"Tethered foes",
+		"Chained to a dead lantern. Light it, or nothing hurts them.",
+		"relic",
+		"lamp_oil",
+		"e8a94a"
+	),
+	thing("leeching", "elite", "Leeching foes", "They heal whenever they hurt you.", "relic", "shared_bread", "d9596a"),
+	thing("blinking", "elite", "Blinking foes", "Hit one and it vanishes, then steps out behind you.", "relic", "swap_charm", "7fe0c8"),
+	thing("stormbound", "elite", "Stormbound foes", "Lightning strikes where you stood a moment ago.", "relic", "elemental_dice", "a99cff"),
+	thing("haunted", "elite", "Haunted foes", "When one falls, its ghost fights on for five seconds.", "relic", "bone_candle", "dfe6cf"),
+	thing(
+		"grand_mimic",
+		"champion",
+		"The Grand Mimic",
+		"A vault with teeth that throws its own treasure at you.",
+		"item",
+		"hungry_chest",
+		"e0b050"
+	),
+	thing(
+		"kegmaster",
+		"champion",
+		"The Kegmaster",
+		"Rolls kegs down the room. Hit one and it rolls back.",
+		"item",
+		"rolling_keg",
+		"c9803f"
+	),
+	thing(
+		"lamp_thief",
+		"champion",
+		"The Lamp Thief King",
+		"Steals the lanterns and wears their light as armour.",
+		"item",
+		"pocket_dark",
+		"ffcf6a"
+	),
+	thing(
+		"swarm_mother",
+		"champion",
+		"The Swarm Mother",
+		"Her brood shields her. Thin it out, or lead it away from her.",
+		"item",
+		"paper_swarm",
+		"b7a6d8"
+	),
+	thing("duelist", "champion", "The Duelist", "One on one: dashes, parries and honest tells.", "item", "parry_glove", "e06a5a"),
+	thing("bellringer", "champion", "The Bellringer", "Every toll changes the beat of the whole room.", "item", "stopped_watch", "d8c07a"),
+} :: { Thing }
+
+Waking.byId = {} :: { [string]: Thing }
+Waking.ELITES = {} :: { string }
+Waking.CHAMPIONS = {} :: { string }
+for _, t in Waking.list do
+	Waking.byId[t.id] = t
+	table.insert(if t.kind == "elite" then Waking.ELITES else Waking.CHAMPIONS, t.id)
+end
+
+Waking.CARDS = 3 -- cards to choose from after a climb
+Waking.CHAMPION_CHANCE = 0.5 -- of a champion on a floor above the first
+Waking.GRUDGE_RELICS = 3 -- the most a grudge can hold
+
+-- What each boss does from its first defeat on (server Kinds/Lessons).
+Waking.LESSONS = {
+	cellar = "Now he throws the lantern. Follow the light.",
+	cistern = "Now she drags an island under. Watch which lantern shakes.",
+	halls = "Now it grows false hearts. They burst into spores.",
+	crypt = "Now she lights the wax from both ends.",
+	archive = "Now it freezes your spells and sends them back.",
+	kiln = "Now she throws half-fired Clinkers out of her door.",
+	belfry = "Now he stops the hands dead, then sweeps the other way.",
+	hearth = "Now it casts your own spellbook, exactly as you do.",
+} :: { [string]: string }
+
+-- What a player keeps -----------------------------------------------------------
+
+function Waking.newRecord(): Record
+	return { woken = {}, fresh = {}, offer = {}, grudge = nil }
+end
+
+-- Known ids, each once.
+local function known(list: any, among: { string }?): { string }
+	local out: { string } = {}
+	if type(list) == "table" then
+		for _, id in list do
+			if type(id) == "string" and Waking.byId[id] and not table.find(out, id) then
+				if not among or table.find(among, id) then
+					table.insert(out, id)
+				end
+			end
+		end
+	end
+	return out
+end
+
+function Waking.cleanGrudge(raw: any): Grudge?
+	if type(raw) ~= "table" or type(raw.name) ~= "string" or type(raw.kind) ~= "string" or type(raw.floor) ~= "number" then
+		return nil
+	end
+	local def = Foes[raw.kind]
+	if type(def) ~= "table" or not def.health or raw.floor ~= raw.floor then
+		return nil
+	end
+	local relics = {}
+	if type(raw.relics) == "table" then
+		for _, id in raw.relics do
+			if type(id) == "string" and #relics < Waking.GRUDGE_RELICS then
+				table.insert(relics, id)
+			end
+		end
+	end
+	return {
+		name = string.sub(raw.name, 1, 40),
+		kind = raw.kind,
+		boss = def.boss == true,
+		floor = math.clamp(math.floor(raw.floor), 1, 5),
+		book = if type(raw.book) == "string" and #raw.book < 200 then raw.book else "",
+		relics = relics,
+		wins = if type(raw.wins) == "number" and raw.wins == raw.wins then math.clamp(math.floor(raw.wins), 1, 99) else 1,
+	}
+end
+
+-- A record as it came out of the store.
+function Waking.clean(raw: any): Record
+	if type(raw) ~= "table" then
+		return Waking.newRecord()
+	end
+	local woken = known(raw.woken)
+	local offer = {}
+	for _, id in known(raw.offer) do
+		if not table.find(woken, id) and #offer < Waking.CARDS then
+			table.insert(offer, id)
+		end
+	end
+	return {
+		woken = woken,
+		fresh = known(raw.fresh, woken),
+		offer = offer,
+		grudge = Waking.cleanGrudge(raw.grudge),
+	}
+end
+
+-- Choosing what wakes -------------------------------------------------------------
+
+-- The cards after a climb, in an order of the player's own: a trait and a
+-- champion while both still sleep, and one more of either.
+function Waking.offer(record: Record, user: number): { string }
+	local rng = Rng.derive("waking", user, #record.woken)
+	local asleep = { elite = {}, champion = {} } :: { [string]: { string } }
+	for _, t in Waking.list do
+		if not table.find(record.woken, t.id) then
+			table.insert(asleep[t.kind], t.id)
+		end
+	end
+	local out: { string } = {}
+	local function take(list: { string })
+		if #list > 0 and #out < Waking.CARDS then
+			table.insert(out, table.remove(list, rng:int(1, #list)) :: string)
+		end
+	end
+	take(asleep.elite)
+	take(asleep.champion)
+	local rest = {}
+	for _, list in { asleep.elite, asleep.champion } do
+		for _, id in list do
+			table.insert(rest, id)
+		end
+	end
+	while #out < Waking.CARDS and #rest > 0 do
+		take(rest)
+	end
+	return out
+end
+
+-- Takes one of the cards on offer. False if it is not one of them.
+function Waking.wake(record: Record, id: string): boolean
+	if not table.find(record.offer, id) or table.find(record.woken, id) or not Waking.byId[id] then
+		return false
+	end
+	table.insert(record.woken, id)
+	table.insert(record.fresh, id)
+	record.offer = {}
+	return true
+end
+
+-- Whether a gift may turn up for a climber: anything that is nobody's gift,
+-- and the gifts of what they have woken.
+local GIFTS: { [string]: string } = {} -- gift id -> what it takes
+for _, t in Waking.list do
+	GIFTS[t.gift.id] = t.id
+end
+function Waking.giftOf(id: string): string?
+	return GIFTS[id]
+end
+function Waking.has(woken: { string }?, gift: string): boolean
+	local needs = GIFTS[gift]
+	return needs == nil or (woken ~= nil and table.find(woken, needs) ~= nil)
+end
+
+-- Grudges -------------------------------------------------------------------------
+
+local NAMES = {
+	"Skarn",
+	"Mirrow",
+	"Old Tamsin",
+	"Pell",
+	"Grizzock",
+	"Ottoline",
+	"Vesk",
+	"Brindle",
+	"Morrow",
+	"Hask",
+	"Little Odd",
+	"Quill",
+	"Sorrel",
+	"Dunmore",
+	"Fetch",
+	"Ibbot",
+	"Wick",
+	"Marrow",
+	"Nettle",
+	"Rook",
+}
+local BYNAMES = {
+	"the Unpaid",
+	"Who Waited",
+	"Candle-Eater",
+	"the Patient",
+	"of the Third Step",
+	"Page-Thief",
+	"the Loud",
+	"Light-Fingers",
+	"the Twice-Fed",
+	"Who Counts",
+	"the Unburnt",
+	"Heart-Collector",
+	"the Polite",
+	"Door-Holder",
+	"the Late",
+	"Soot-Tongue",
+}
+
+function Waking.nameFor(rng: Rng.Rng): string
+	return `{rng:pick(NAMES)} {rng:pick(BYNAMES)}`
+end
+
+-- A foe kind in words: "the Hearth Warden", "a charger".
+function Waking.kindName(kind: string): string
+	local t = Waking.byId[kind]
+	if t then
+		return t.name
+	end
+	for _, floor in Floors.list do
+		if floor.boss.kind == kind then
+			local words = string.gsub(string.lower(floor.boss.name), "(%a)([%w']*)", function(a, b)
+				return string.upper(a) .. b
+			end)
+			return words
+		end
+	end
+	return "a " .. string.gsub(kind, "_", " ")
+end
+
+-- Whoever felled a player remembers it. `by` is who they were to begin
+-- with: a grudge that wins again keeps its name and everything it took.
+function Waking.fell(
+	record: Record,
+	user: number,
+	kind: string,
+	floor: number,
+	book: string,
+	relics: { string },
+	seed: number,
+	again: boolean
+): Grudge?
+	local def = (Foes :: any)[kind]
+	if type(def) ~= "table" or not def.health or def.inert then
+		return nil
+	end
+	local rng = Rng.derive("grudge", user, seed, floor)
+	local old = record.grudge
+	local grudge: Grudge
+	if again and old then
+		grudge = old
+		grudge.wins += 1
+		grudge.floor = floor
+	else
+		grudge = {
+			name = Waking.nameFor(rng),
+			kind = kind,
+			boss = def.boss == true,
+			floor = floor,
+			book = "",
+			relics = {},
+			wins = 1,
+		}
+	end
+	grudge.book = book
+	local left = {}
+	for _, id in relics do
+		if not table.find(grudge.relics, id) then
+			table.insert(left, id)
+		end
+	end
+	if #left > 0 and #grudge.relics < Waking.GRUDGE_RELICS then
+		table.insert(grudge.relics, rng:pick(left))
+	end
+	record.grudge = grudge
+	return grudge
+end
+
+-- The tower a party climbs --------------------------------------------------------
+
+function Waking.emptyTower(): Tower
+	return { woken = {}, fresh = {}, learned = {}, grudges = {} }
+end
+
+-- Every floor whose boss a player has beaten.
+function Waking.learnedOf(bosses: { [string]: number }): { string }
+	local out = {}
+	for _, id in Mastery.FLOORS do
+		if Mastery.bossTier(bosses[id]) > 0 then
+			table.insert(out, id)
+		end
+	end
+	return out
+end
+
+export type Member = { user: number, record: Record, bosses: { [string]: number } }
+
+-- Everything any member has woken, everyone's fresh wakings and grudges,
+-- and the new moves of every boss any of them has beaten. (Which climbs
+-- are shaped by it: Climbs.remembers.)
+function Waking.tower(members: { Member }): Tower
+	local tower = Waking.emptyTower()
+	local function add(list: { string }, ids: { string })
+		for _, id in ids do
+			if not table.find(list, id) then
+				table.insert(list, id)
+			end
+		end
+	end
+	for _, m in members do
+		add(tower.woken, m.record.woken)
+		add(tower.fresh, m.record.fresh)
+		add(tower.learned, Waking.learnedOf(m.bosses))
+		if m.record.grudge then
+			table.insert(tower.grudges, { user = m.user, grudge = table.clone(m.record.grudge) })
+		end
+	end
+	return tower
+end
+
+-- A tower as it came out of a teleport or a saved climb.
+function Waking.cleanTower(raw: any): Tower
+	local tower = Waking.emptyTower()
+	if type(raw) ~= "table" then
+		return tower
+	end
+	tower.woken = known(raw.woken)
+	tower.fresh = known(raw.fresh, tower.woken)
+	if type(raw.learned) == "table" then
+		for _, id in raw.learned do
+			if type(id) == "string" and Floors.byId[id] and not table.find(tower.learned, id) then
+				table.insert(tower.learned, id)
+			end
+		end
+	end
+	if type(raw.grudges) == "table" then
+		for _, held in raw.grudges do
+			local grudge = if type(held) == "table" then Waking.cleanGrudge(held.grudge) else nil
+			if grudge and type(held.user) == "number" and #tower.grudges < 4 then
+				table.insert(tower.grudges, { user = held.user, grudge = grudge })
+			end
+		end
+	end
+	return tower
+end
+
+-- Where a floor's memories wait -----------------------------------------------------
+
+export type Placed = {
+	champion: { room: string, id: string, fresh: boolean }?,
+	elites: { [string]: string }, -- room id -> the fresh trait certain to be there
+	grudges: { [string]: { number } }, -- room id -> which of the tower's grudges
+	boss: { number }, -- grudges the floor's boss carries on
+}
+
+-- Decided apart from the layout, with its own dice: waking something never
+-- moves a wall.
+function Waking.place(plan: FloorGen.FloorPlan, tower: Tower): Placed
+	local out: Placed = { champion = nil, elites = {}, grudges = {}, boss = {} }
+	local rng = Rng.derive("woken", plan.seed, plan.number)
+	local rooms = {}
+	for _, id in plan.order do
+		if plan.rooms[id].type == "combat" then
+			table.insert(rooms, plan.rooms[id])
+		end
+	end
+	table.sort(rooms, function(a, b)
+		return if a.depth ~= b.depth then a.depth < b.depth else a.id < b.id
+	end)
+	if #rooms == 0 then
+		return out
+	end
+	-- Fresh wakings come first: one champion a floor, traits from the first
+	-- fight of the first floor on.
+	local freshChampions, freshElites = {}, {}
+	for _, id in tower.fresh do
+		table.insert(if Waking.byId[id].kind == "champion" then freshChampions else freshElites, id)
+	end
+	local champion = freshChampions[plan.number]
+	local fresh = champion ~= nil
+	if not champion and plan.number > 1 and rng:chance(Waking.CHAMPION_CHANCE) then
+		local awake = {}
+		for _, id in tower.woken do
+			if Waking.byId[id].kind == "champion" and not table.find(tower.fresh, id) then
+				table.insert(awake, id)
+			end
+		end
+		champion = if #awake > 0 then rng:pick(awake) else nil
+	end
+	local free = table.clone(rooms)
+	if champion then
+		-- Not the first room if there is another, nor one that already gives
+		-- a relic if that can be helped.
+		local best = nil
+		for i, room in rooms do
+			if (i > 1 or #rooms == 1) and not room.awardsRelic and #room.cells >= 1 then
+				best = best or room
+				if rng:chance(0.4) then
+					best = room
+				end
+			end
+		end
+		local room = best or rooms[#rooms]
+		out.champion = { room = room.id, id = champion, fresh = fresh }
+		if #free > 1 then
+			table.remove(free, table.find(free, room) :: number)
+		end
+	end
+	if plan.number == 1 then
+		for i, id in freshElites do
+			local room = free[(i - 1) % #free + 1]
+			if out.elites[room.id] == nil then
+				out.elites[room.id] = id
+			end
+		end
+	end
+	for i, held in tower.grudges do
+		if held.grudge.floor == plan.number then
+			if held.grudge.boss then
+				table.insert(out.boss, i)
+			else
+				-- Deeper in, where there is time to hear of it first.
+				local room = free[rng:int(math.min(2, #free), #free)]
+				out.grudges[room.id] = out.grudges[room.id] or {}
+				table.insert(out.grudges[room.id], i)
+			end
+		end
+	end
+	return out
+end
+
+return Waking

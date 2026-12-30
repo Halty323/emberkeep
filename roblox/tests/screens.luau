@@ -155,11 +155,12 @@ local function newClient(attributes: { [string]: any })
 	for key, value in attributes do
 		you:SetAttribute(key, value)
 	end
+	local character: any = nil -- not in the world yet
 	-- Folders do not have a player's fields, so the player is a thin cover.
 	local player = setmetatable({ UserId = 1, DisplayName = "Ash", Name = "Ash" }, {
 		__index = function(_, key)
 			if key == "Character" then
-				return nil -- not in the world yet
+				return character
 			end
 			local value = (you :: any)[key]
 			if type(value) == "function" then
@@ -432,6 +433,20 @@ local function newClient(attributes: { [string]: any })
 	end
 	function self.server(name: string)
 		return load(assert(server[name] or server.Run[name], name))
+	end
+	-- Puts the player's character somewhere, and lets a moment pass.
+	function self.stand(at: any)
+		if not character then
+			local root_ = { Position = at }
+			character = {
+				HumanoidRootPart = root_,
+				FindFirstChild = function(_, name)
+					return if name == "HumanoidRootPart" then root_ else nil
+				end,
+			}
+		end
+		character.HumanoidRootPart.Position = at
+		signalOf(root, "rendered").fire(0.2)
 	end
 	-- The server changes something about the climb or the player.
 	function self.set(thing: any, name: string, value: any)
@@ -1851,6 +1866,18 @@ local function reachable(client, w: number, h: number, what: string)
 	assert(seen > 0, `{what}: nothing to press`)
 end
 
+-- What a finished climb brings home, for its first page.
+local WAKES = { "mirrored", "grand_mimic", "lamp_thief" }
+local GRUDGE = {
+	name = "Grizzock of the Third Step",
+	kind = "The Hearth Warden",
+	boss = true,
+	floor = 1,
+	wins = 2,
+	took = { "Warm Wax", "Twin Flame", "Backward Glance" },
+	book = "Unquiet Stormglass Mortar",
+}
+
 test("Every choice, menu and the title fit a small phone", function()
 	local card = { name = "Backward Glance", description = string.rep("Spells go further. ", 6), rarity = "common", tag = "Power" }
 	local book = {
@@ -1861,6 +1888,13 @@ test("Every choice, menu and the title fit a small phone", function()
 		pattern = "spiral",
 		damage = 9,
 		cooldown = 0.4,
+	}
+	local gauged = {
+		name = "Comet Stride",
+		description = "Your dash goes three times as far and strikes everything in its way with your spell. You cast a third slower.",
+		rarity = "great",
+		says = "−100% on a boss, +112% in a crowd",
+		good = 0,
 	}
 	local dark = { name = "Hollow Crown", description = "Power.", tag = "Dark", curse = "Thin Wax.", trial = "Silence." }
 	-- Living books, which their cards cast.
@@ -1887,7 +1921,8 @@ test("Every choice, menu and the title fit a small phone", function()
 		local w, h = view[1], view[2]
 		for _, offer in
 			{
-				{ kind = "relic", key = "1", title = "Choose a relic", options = { card, card, card } },
+				{ kind = "relic", key = "1", title = "Choose a relic", options = { card, gauged, card } },
+				{ kind = "relic", key = "1", title = "Four relics", options = { gauged, gauged, gauged, gauged } },
 				{ kind = "relic", key = "draft:1", title = "Draft", options = { card, card, card, card, card } },
 				{ kind = "book", key = "book", title = "Choose your spellbook", options = { book, book, book, book } },
 				{ kind = "book", key = "book", title = "Four living spellbooks", options = living },
@@ -1914,6 +1949,19 @@ test("Every choice, menu and the title fit a small phone", function()
 			client.gui.EmberkeepHud.Enabled = false
 			reachable(client, w, h, offer.title)
 		end
+		for _, told in
+			{
+				{ wake = WAKES, grudge = GRUDGE, deeds = { "storm_kite", "gambler", "theatre" } },
+				{ wake = WAKES },
+				{ grudge = GRUDGE },
+			}
+		do
+			told.mode, told.won = "climb", false
+			local client = climbing(w, h)
+			client.receive("Results", results(told))
+			client.gui.EmberkeepHud.Enabled = false
+			reachable(client, w, h, "What wakes")
+		end
 		local client = climbing(w, h, { InRun = false })
 		client.module("ClimbPanel").open()
 		client.module("Panel").close()
@@ -1925,6 +1973,158 @@ test("Every choice, menu and the title fit a small phone", function()
 			.show({ { text = "Enter" }, { text = "Climb" }, { text = "Together" }, { text = "Journal" }, { text = "Settings" } })
 		reachable(client, w, h, "The title")
 	end
+end)
+
+local function named(client, name: string): any
+	for _, item in client.gui:GetDescendants() do
+		if item.Name == name then
+			return item
+		end
+	end
+	return nil
+end
+
+test("After a climb the tower changes first: a grudge, a deed and one of three wakes", function()
+	local client = open({ Level = 12, InRun = true })
+	client.module("Menus").start()
+	client.receive("Results", results({ mode = "climb", won = false, wake = WAKES, grudge = GRUDGE, deeds = { "observatory" } }))
+	has(client, "Grizzock of the Third Step")
+	has(client, "the Hearth Warden, has felled you twice")
+	has(client, "Warm Wax, Twin Flame and Backward Glance")
+	has(client, "Win a climb")
+	lacks(client, "Climb again")
+	signalOf(named(client, "Wake_grand_mimic"), "Activated").fire()
+	local sent = lastAsk("Choose")
+	assert(sent.kind == "wake" and sent.key == "grand_mimic", "the Mimic wakes")
+	has(client, "The Grand Mimic wakes")
+	signalOf(named(client, "Wake_mirrored"), "Activated").fire()
+	assert(lastAsk("Choose").key == "grand_mimic", "only one of them")
+	client.press("See what this climb paid")
+	has(client, "Climb again")
+	lacks(client, "Something in the tower stirs")
+end)
+
+test("Every sleeping thing has a card, a picture and a gift that exist", function()
+	local client = open({ Level = 12, InRun = true })
+	client.module("Menus").start()
+	local Waking, Icons = client.shared("Waking"), client.module("Icons")
+	for _, thing in Waking.list do
+		client.receive("Results", results({ mode = "climb", won = false, wake = { thing.id } }))
+		has(client, thing.name)
+		has(client, (client.module("WakeCards").gift(thing)))
+		assert(Icons.has(thing.id), `a picture of {thing.id}`)
+	end
+end)
+
+test("Felled on the first floor nothing wakes, and with nothing to tell the receipt comes at once", function()
+	local client = open({ Level = 12, InRun = true })
+	client.module("Menus").start()
+	client.receive("Results", results({ mode = "climb", won = false, grudge = GRUDGE }))
+	has(client, "Clear a floor, and you choose what wakes")
+	client.press("See what this climb paid")
+	has(client, "Climb again")
+	client.receive("Results", results({ mode = "climb", won = false }))
+	has(client, "Climb again")
+	lacks(client, "Clear a floor")
+end)
+
+local function remembering(client, waking, deeds)
+	local record = client.shared("Waking").newRecord()
+	for k, v in waking or {} do
+		record[k] = v
+	end
+	local wall = client.shared("Deeds").newRecord()
+	for k, v in deeds or {} do
+		wall[k] = v
+	end
+	return stateOf(client, { waking = record, deeds = wall, wins = 0, mastery = { b = { cellar = 2 } } })
+end
+
+test("A choice left on the table waits in the Hearth, behind the Climb stone", function()
+	local client = open({ Level = 12 })
+	local Tabs, Panels = client.module("TowerTabs"), client.module("ClimbPanel")
+	assert(not Tabs.waiting(), "nothing yet")
+	client.receive("Meta", remembering(client, { offer = WAKES }))
+	assert(Tabs.waiting(), "a flame on the stone")
+	Panels.open(2)
+	has(client, "Choose what wakes")
+	has(client, "Awake in your tower: 0 of 12")
+	has(client, client.shared("Waking").LESSONS.cellar)
+	signalOf(named(client, "Wake_lamp_thief"), "Activated").fire()
+	local sent = lastAsk("Meta")
+	assert(sent.op == "wake" and sent.id == "lamp_thief", "asked for the King")
+	client.receive("Meta", remembering(client, { woken = { "lamp_thief" }, fresh = { "lamp_thief" } }))
+	client.module("Panel").refresh()
+	assert(not Tabs.waiting())
+	has(client, "Awake in your tower: 1 of 12")
+	has(client, "Next climb: Pocket Dark")
+end)
+
+test("The wall of deeds: how far along, what is done, and three pins", function()
+	local client = open({ Level = 12 })
+	client.server("Hearth").build()
+	client.module("TowerTabs").start()
+	client.receive("Meta", remembering(client, nil, { counts = { lamplighter = 41 }, done = { dancer = true }, pins = { "bombardier" } }))
+	client.module("ClimbPanel").open(3)
+	has(client, "1 of 17 deeds done")
+	has(client, "41 / 100")
+	has(client, "Done. Kept for you.")
+	assert(named(client, "Pin_dancer") == nil, "a deed done needs no pin")
+	assert(named(client, "Pin_bombardier").Text == "Pinned")
+	signalOf(named(client, "Pin_lamplighter"), "Activated").fire()
+	local sent = lastAsk("Meta")
+	assert(sent.op == "pin" and sent.id == "lamplighter")
+	local stones, lit = 0, 0
+	for _, item in client.workspace:GetDescendants() do
+		if item.Name == "DeedStone" then
+			stones += 1
+			lit += if item.Material == roblox.Enum.Material.Neon then 1 else 0
+		end
+	end
+	assert(stones == 17 and lit == 1, `{stones} stones, {lit} lit`)
+end)
+
+test("Pinned deeds are on the screen during a climb", function()
+	local client = climbing(800, 360, { Pins = "lamplit_choir:4,dancer:0" })
+	has(client, "Relight 10 lanterns in one climb")
+	has(client, "4/10")
+	has(client, "Clear a floor without being hurt")
+	client.set(client.player, "Pins", "dancer:0")
+	lacks(client, "4/10")
+end)
+
+test("The map marks what waits, and lets the mark go when it is beaten", function()
+	local client = climbing(845, 376)
+	local function count(): number
+		local n = 0
+		for _, item in client.gui.EmberkeepMap:GetDescendants() do
+			n += if item.Name == "Mark" then 1 else 0
+		end
+		return n
+	end
+	local V = roblox.Vector3.new
+	client.receive("Map", {
+		op = "floor",
+		floor = 2,
+		origin = V(0, 0, 0),
+		cell = 40,
+		rooms = {
+			{ id = "a", t = "start", cells = { { 0, 0 } } },
+			{ id = "b", t = "combat", cells = { { 1, 0 } }, m = "champion" },
+			{ id = "c", t = "combat", cells = { { 2, 0 } }, m = "grudge" },
+		},
+		portals = {},
+	})
+	client.stand(V(20, 0, 20))
+	assert(count() == 2, `{count()} marks`)
+	client.module("MapView").toggle()
+	has(client, "champion")
+	has(client, "grudge")
+	client.receive("Map", { op = "unmark", id = "b" })
+	client.stand(V(21, 0, 20))
+	client.module("MapView").toggle()
+	client.stand(V(22, 0, 20))
+	assert(count() == 2, "one small, one on the big map")
 end)
 
 test("The title meets someone who has just opened the game, and lets go of everything", function()
@@ -2035,6 +2235,39 @@ local function landing(item, w: number, h: number): (number, number, number, num
 	local top = y + at.Y.Scale * ph + at.Y.Offset * scale - anchor.Y * high
 	return left, top, left + wide, top + high, mine
 end
+
+test("The HUD shows a gathering wick, a second book and cracked relics", function()
+	local client = climbing(800, 360, { Relics = "warm_wax,twin_flame,storm_kite" })
+	local function lights()
+		local shown, lit = 0, 0
+		for _, item in client.gui:GetDescendants() do
+			if item.Name == "Charge" and item.Visible then
+				shown += 1
+				lit += if item.BackgroundTransparency == 0 then 1 else 0
+			end
+		end
+		return shown, lit
+	end
+	local function faded()
+		local n = 0
+		for _, item in client.gui:GetDescendants() do
+			if item.Name == "Relic" and item.BackgroundTransparency > 0.5 then
+				n += 1
+			end
+		end
+		return n
+	end
+	assert(lights() == 0 and faded() == 0)
+	client.set(client.player, "Charge", 3)
+	local shown, lit = lights()
+	assert(shown == 5 and lit == 3, `{shown} lights, {lit} lit`)
+	client.set(client.player, "Charge", nil)
+	assert(lights() == 0)
+	client.set(client.player, "SecondBook", "Drowned Almanac")
+	has(client, `{client.player:GetAttribute("BookName")} & Drowned Almanac`)
+	client.set(client.player, "Cracked", "twin_flame")
+	assert(faded() == 1, `{faded()} relics faded`)
+end)
 
 test("The HUD's pieces stay on the screen and off each other, on phones too", function()
 	for _, view in { { 1280, 720 }, { 1920, 1080 }, { 1024, 768 }, { 845, 376 }, { 800, 360 }, { 740, 360 } } do

@@ -12,8 +12,10 @@
 -- come from +z. It follows server/Run/Weaving rule for rule, with the
 -- walls eleven metres off: change one and change the other.
 
+local Bends = require(script.Parent.Bends)
 local Flight = require(script.Parent.Flight)
 local Rng = require(script.Parent.Rng)
+local Stats = require(script.Parent.Stats)
 local Woven = require(script.Parent.Woven)
 
 local Proving = {}
@@ -41,6 +43,7 @@ export type Shot = {
 	life: number,
 	speed: number,
 	size: number,
+	base: number, -- its size as it left the hand
 	damage: number,
 	mirror: number,
 	pierce: number,
@@ -88,6 +91,7 @@ export type World = {
 	path: Flight.Path,
 	home: boolean,
 	boss: boolean,
+	lone: boolean?,
 	show: boolean,
 	rng: Rng.Rng,
 	s: { [string]: number },
@@ -137,20 +141,39 @@ local KEYS = {
 	"accel",
 	"backshot",
 	"side_shot",
+	-- Rules from Shared/Bends.
+	"melt",
+	"swell",
+	"backwards",
+	"orbit_heart",
 }
 local SCALES = { "damage", "rate", "size", "range", "shot_speed" }
 
--- `scene` is "boss" or "pack"; `stats` are a climber's, or nil for none.
+-- What critical strikes are worth on average. Hollow Crown: half are, and
+-- the other half do nothing.
+local function critical(stats: { [string]: number }): number
+	local harder = stats.crit_damage or 2
+	if (stats.hollow or 0) > 0 then
+		return 0.5 * harder
+	end
+	return 1 + math.clamp(stats.crit or 0, 0, 1) * (harder - 1)
+end
+
+-- `scene` is "boss", "pack" or "lone"; `stats` are a climber's, or nil for none.
 function Proving.new(book: any, scene: string, stats: { [string]: number }?, seed: number?, show: boolean?): World
 	local rng = Rng.new(seed or 5)
 	local s: { [string]: number } = {}
+	local worn = if stats then Stats.forSpell(stats, book.effects) else book.effects
 	for _, key in KEYS do
-		s[key] = ((stats and stats[key]) or 0) + (book.effects[key] or 0)
+		s[key] = worn[key] or 0
 	end
 	for _, key in SCALES do
-		s[key] = (stats and stats[key]) or 1
+		s[key] = (stats and worn[key]) or 1
 	end
-	local lines: Woven.Lines = book.lines
+	if stats then
+		s.damage *= (stats.power or 1) * critical(stats)
+	end
+	local lines: Woven.Lines = Bends.lines(book.lines, s)
 	local path = Flight.with(lines.path, s.wave > 0, s.accel > 0, s.returning > 0)
 	local world: World = {
 		book = book,
@@ -182,6 +205,9 @@ function Proving.new(book: any, scene: string, stats: { [string]: number }?, see
 	end
 	if world.boss then
 		foe(0, 7, 1.1)
+	elseif scene == "lone" then
+		foe(0, 5, 0.35)
+		world.lone = true
 	else
 		for _ = 1, 6 do
 			foe(rng:float(-4, 4), rng:float(5, 9), 0.5)
@@ -196,6 +222,14 @@ local function foeStep(w: World, dt: number)
 		f.flash = math.max(0, f.flash - dt * 5)
 		f.x = math.sin(w.t * 1.4) * 2.4
 		f.z = 7 + math.sin(w.t * 0.6) * 1.2
+		return
+	end
+	if w.lone then
+		-- One small foe, straight ahead, coming and going.
+		local f = w.foes[1]
+		f.flash = math.max(0, f.flash - dt * 5)
+		f.x = math.sin(w.t * 0.9) * 0.5
+		f.z = 5 + math.sin(w.t * 0.75) * 2.2
 		return
 	end
 	-- The pack walks in, circles, then falls back and comes again.
@@ -287,6 +321,7 @@ local function traveller(w: World, x: number, z: number, a: number, damage: numb
 		life = Woven.life(w.lines) * long * s.range / s.shot_speed,
 		speed = body.speed * s.shot_speed,
 		size = wide,
+		base = wide,
 		damage = damage,
 		mirror = mirror,
 		pierce = math.floor(s.pierce),
@@ -307,6 +342,21 @@ local function traveller(w: World, x: number, z: number, a: number, damage: numb
 	}
 end
 
+-- Backwards Ink: the spell starts where it would have ended, coming home.
+-- (Spells that close in from around a foe already come from out there.)
+local function turnRound(w: World, s: Shot)
+	if w.lines.hand.id == "surround" and w.s.melt <= 0 then
+		return
+	end
+	local far = Bends.far(w.path, w.s)
+	local sin, cos = math.sin(s.a), math.cos(s.a)
+	local x, z = math.clamp(s.x + sin * far, -WALL, WALL), math.clamp(s.z + cos * far, -WALL, WALL)
+	local gone = gap(x - s.x, z - s.z)
+	s.a = if gone > 0.1 then math.atan2(s.x - x, s.z - z) else s.a + math.pi
+	s.x, s.z = x, z
+	s.life *= math.clamp(gone / far, 0.3, 1)
+end
+
 local function move(w: World, s: Shot, dt: number)
 	if s.wait > 0 then
 		s.wait -= dt
@@ -317,6 +367,9 @@ local function move(w: World, s: Shot, dt: number)
 			if s.wait <= 0 then
 				s.a = math.atan2(w.aimX - s.x, w.aimZ - s.z)
 				table.clear(s.hit)
+				if w.s.backwards > 0 then
+					turnRound(w, s)
+				end
 			end
 		end
 		return
@@ -326,6 +379,9 @@ local function move(w: World, s: Shot, dt: number)
 		return
 	end
 	local u = math.min(1, s.t / s.life)
+	if not s.child then
+		s.size = s.base * Bends.swell(w.s, u)
+	end
 	local pace, side, turn = 1, 0, 0
 	if not s.simple then
 		pace, side, turn = Flight.at(w.path, u, s.mirror)
@@ -528,9 +584,13 @@ local function erupt(w: World, x: number, z: number, r: number, damage: number)
 end
 
 local function release(w: World, s: Shot)
+	if w.s.backwards > 0 and s.wait <= 0 then
+		turnRound(w, s)
+	end
 	if s.body == "beam" then
 		local points = trace(w, s)
 		local left = 2 + s.pierce
+		s.size = s.base * Bends.burst(w.s)
 		local struck: Foe? = nil
 		local last = #points
 		table.clear(s.hit)
@@ -571,10 +631,10 @@ local function release(w: World, s: Shot)
 				far, close = i, d
 			end
 		end
-		if close > 2.5 then
+		if close > 2.5 or w.s.backwards > 0 then
 			far = #points
 		end
-		local grow = if w.s.grow > 0 then 1.35 else 1
+		local grow = Bends.burst(w.s)
 		for i = 1, n do
 			local at = points[math.clamp(math.floor((far - 1) * i / steps + 1.5), 2, #points)]
 			local wait = 0.22 / w.s.shot_speed + (i - 1) * 0.11
@@ -644,16 +704,17 @@ end
 
 local function volley(w: World, damage: number, size: number, mirror: number)
 	local hand = w.lines.hand
-	local n = hand.n + math.floor(w.s.shots)
+	local n, id, melted, grown = Bends.count(w.lines, w.s)
+	damage *= melted
+	size *= grown
 	local a = math.atan2(w.aimX, w.aimZ)
 	local fx, fz = math.sin(a), math.cos(a)
 	local sx, sz = math.cos(a), -math.sin(a)
-	local id = hand.id
 	if id == "sky" then
 		-- Falling spells land along the path's own shape, laid over the aim.
 		-- What would carry a flying spell further makes one more fall.
 		local count = n + (if w.s.pierce > 0 then 1 else 0) + (if w.s.bounce > 0 then 1 else 0)
-		local r = Proving.fallSize(w.lines.body) * w.s.size * size
+		local r = Proving.fallSize(w.lines.body) * w.s.size * size * Bends.burst(w.s)
 		for i, at in Proving.falls(w.path, count, mirror) do
 			local x, z = w.aimX + fx * at[1] + sx * at[2], w.aimZ + fz * at[1] + sz * at[2]
 			if w.s.homing > 0 then
@@ -773,7 +834,7 @@ local function strikes(w: World, s: Shot, px: number, pz: number)
 			continue
 		end
 		s.hit[f] = true
-		hit(w, f, s.damage * (if waiting then 0.4 else 1), f.x, f.z, true)
+		hit(w, f, s.damage * (if waiting then (if w.s.orbit_heart > 0 then Bends.SEAR_HEART else Bends.SEAR) else 1), f.x, f.z, true)
 		if slow then
 			s.again[f] = w.t + 0.32
 			finishOnce(w, s, f)

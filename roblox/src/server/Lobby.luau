@@ -134,6 +134,7 @@ function Lobby.launch(players: { Player }, mode: string, heat: number, found: Ra
 			gentle = gentle,
 			twists = start.twists,
 			floor = wing,
+			tower = Profiles.tower(players, mode),
 			server = if found then found.id else nil,
 			party = if found then found.members else nil,
 		})
@@ -301,6 +302,7 @@ function resume(player: Player)
 			twists = saved.twists,
 			resume = true,
 			floor = saved.floor,
+			tower = saved.tower, -- the tower as it was when the climb began
 		})
 		else false
 	if not started then

@@ -13,6 +13,7 @@ local Mastery = require(Shared.Mastery)
 local Net = require(Shared.Net)
 local Progression = require(Shared.Progression)
 local Raids = require(Shared.Raids)
+local Relics = require(Shared.Relics)
 local Tree = require(Shared.Tree)
 
 local Growth = {}
@@ -39,7 +40,7 @@ end
 
 -- Relics, pairings and resonances found, for the journal mastery.
 function Growth.journalFound(data: Progression.Profile): number
-	return count(data.discovered) + count(data.combos)
+	return Relics.journalFound(data.discovered) + count(data.combos)
 end
 
 function Growth.masteryPoints(data: Progression.Profile): number

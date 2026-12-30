@@ -1,0 +1,282 @@
+--!nonstrict
+-- Two tabs of the Climb screen. "The tower" is what your climbs have
+-- changed: a card still waiting, who holds a grudge, what is awake and what
+-- the bosses have learned. "Deeds" is the wall: every deed, how far along
+-- it is, and the three pinned to your screen. The wall in the Hearth opens
+-- it too, and its stones light up here for the deeds you have done.
+
+local Workspace = game:GetService("Workspace")
+
+local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local Deeds = require(Shared.Deeds)
+local Floors = require(Shared.Floors)
+local Format = require(Shared.Format)
+local Relics = require(Shared.Relics)
+local Waking = require(Shared.Waking)
+
+local Icons = require(script.Parent.Parent.Icons)
+local MetaState = require(script.Parent.Parent.MetaState)
+local Ui = require(script.Parent.Parent.Ui)
+local WakeCards = require(script.Parent.Parent.WakeCards)
+local Panel = require(script.Parent.Panel)
+
+local TowerTabs = {}
+
+local C = Ui.colors
+local GRUDGE = Color3.fromHex("ff8a72")
+local LEARNED = Color3.fromHex("e0a18b")
+local ASLEEP = Color3.fromHex("8d9184")
+
+local function bosses(s): { [string]: number }
+	return if s.mastery then s.mastery.b else {}
+end
+
+-- Whether a card is waiting to be chosen: the menu bar's flame.
+function TowerTabs.waiting(): boolean
+	local s = MetaState.state
+	return s ~= nil and s.waking ~= nil and #s.waking.offer > 0
+end
+
+-- A grid of cells `columns` across, each `tall`.
+local function grid(body: Instance, columns: number, count: number, tall: number): Frame
+	local rows = math.ceil(count / columns)
+	local frame = Ui.frame(body, {
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, 0, 0, rows * tall + (rows - 1) * 8),
+		LayoutOrder = Panel.nextOrder(body),
+	})
+	local layout = Instance.new("UIGridLayout")
+	layout.CellSize = UDim2.new(1 / columns, -8 * (columns - 1) / columns, 0, tall)
+	layout.CellPadding = UDim2.fromOffset(8, 8)
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
+	layout.Parent = frame
+	return frame
+end
+
+local function cell(parent: Instance, order: number, edge: Color3?): Frame
+	local f = Ui.frame(parent, { BackgroundColor3 = C.shadow, BackgroundTransparency = 0.35, LayoutOrder = order })
+	Ui.inset(f, edge)
+	return f
+end
+
+local function says(parent: Instance, text: string, size: number, color: Color3, x: number, y: number, right: number, h: number): TextLabel
+	return Ui.text(parent, text, size, color, {
+		Position = UDim2.fromOffset(x, y),
+		Size = UDim2.new(1, -x - right, 0, h),
+		TextWrapped = h > size + 12,
+		TextYAlignment = if h > size + 12 then Enum.TextYAlignment.Top else Enum.TextYAlignment.Center,
+		Font = Ui.bodyFont,
+	})
+end
+
+function TowerTabs.tower(body: ScrollingFrame)
+	local s = MetaState.state
+	if not s or not s.waking then
+		Panel.para(body, "The tower is thinking back...")
+		return
+	end
+	local waking = s.waking
+
+	if #waking.offer > 0 then
+		local note = Panel.heading(body, "Something stirs. Choose what wakes for your next climb.")
+		local row = Panel.row(body, WakeCards.TALL + 4)
+		local wide = 1 / #waking.offer
+		local cards = {}
+		for i, id in waking.offer do
+			local place = Ui.frame(row, {
+				BackgroundTransparency = 1,
+				Position = UDim2.new(wide * (i - 1), if i > 1 then 5 else 0, 0, 2),
+				Size = UDim2.new(wide, if i == 1 or i == #waking.offer then -5 else -10, 0, WakeCards.TALL),
+			})
+			cards[id] = WakeCards.card(place, id, function()
+				WakeCards.taken(cards, id)
+				note.Text = WakeCards.woken(Waking.byId[id])
+				MetaState.ask("wake", { id = id })
+			end)
+		end
+	end
+
+	local grudge = waking.grudge
+	if grudge then
+		local card = Panel.card(body, GRUDGE)
+		Panel.heading(card, `{grudge.name} is waiting for you`).TextColor3 = GRUDGE
+		local kind = string.gsub(Waking.kindName(grudge.kind), "^The ", "the ")
+		local names = {}
+		for _, id in grudge.relics do
+			if Relics.byId[id] then
+				table.insert(names, Relics.byId[id].name)
+			end
+		end
+		local again = if grudge.wins > 1 then ` It has felled you {Format.times(grudge.wins)}.` else ""
+		Panel.para(
+			card,
+			`It was {kind}, and it waits on floor {grudge.floor} of your next climb, casting the book you carried.{again}`,
+			C.text
+		)
+		if #names > 0 then
+			Panel.para(card, `Beat it to take back {Format.list(names)}.`, C.gold)
+		end
+	end
+
+	Panel.heading(body, `Awake in your tower: {#waking.woken} of {#Waking.list}`)
+	Panel.para(
+		body,
+		"After every climb that clears a floor, you choose one thing to wake. It takes another foe's place, and what it leaves joins your climbs for good."
+	)
+	local frame = grid(body, 3, #Waking.list, 96)
+	for i, thing in Waking.list do
+		local awake = table.find(waking.woken, thing.id) ~= nil
+		local f = cell(frame, i, if awake then thing.color else nil)
+		f.Name = "Thing_" .. thing.id
+		if awake then
+			Icons.draw(thing.id, f, UDim2.fromOffset(28, 30))
+			says(f, thing.name, 17, C.text, 54, 6, 8, 24).Font = Ui.font
+			says(f, thing.line, 13, C.muted, 54, 30, 8, 36)
+			local name = WakeCards.gift(thing)
+			says(f, if table.find(waking.fresh, thing.id) then `Next climb: {name}` else name, 13, C.gold, 54, 70, 8, 18)
+		else
+			Icons.draw("asleep", f, UDim2.fromOffset(28, 30))
+			says(f, if thing.kind == "elite" then "An elite trait" else "A champion", 17, ASLEEP, 54, 6, 8, 24).Font = Ui.font
+			says(f, "Still asleep.", 13, ASLEEP, 54, 30, 8, 18)
+		end
+	end
+
+	local learned = Waking.learnedOf(bosses(s))
+	Panel.heading(body, `Bosses that learned from you: {#learned} of {#Floors.list}`)
+	if #learned == 0 then
+		Panel.para(body, "A boss you have beaten knows one more trick the next time you meet.")
+	end
+	for _, floor in Floors.list do
+		if table.find(learned, floor.id) then
+			local card = Panel.card(body, LEARNED)
+			Panel.para(card, `<b>{Waking.kindName(floor.boss.kind)}</b> · {Waking.LESSONS[floor.id]}`, C.text)
+		end
+	end
+end
+
+local HEADS = {
+	great = {
+		"Great Relics",
+		"Relics that change how you play. After each boss you may choose one of three, out of those you have opened. A climber carries only one.",
+	},
+	calling = { "Callings", "Seven ways to be a climber. They arrive in a coming update; what you open now is kept for you." },
+	floor = { "Floors", "New floors for the middle of the tower. They arrive in a coming update." },
+}
+
+function TowerTabs.deeds(body: ScrollingFrame)
+	local s = MetaState.state
+	if not s or not s.deeds then
+		Panel.para(body, "Reading the wall...")
+		return
+	end
+	local record = s.deeds
+	local facts = { wins = s.wins or 0, bosses = bosses(s) }
+	local done = 0
+	for _, deed in Deeds.list do
+		if record.done[deed.id] then
+			done += 1
+		end
+	end
+	Panel.para(
+		body,
+		`{done} of {#Deeds.list} deeds done. Pin up to {Deeds.PINS} and they follow you through a climb, at the side of your screen.`,
+		C.text
+	)
+	for _, opens in { "great", "calling", "floor" } do
+		local list = {}
+		for _, deed in Deeds.list do
+			if deed.opens == opens then
+				table.insert(list, deed)
+			end
+		end
+		local color = Deeds.COLORS[opens]
+		Panel.heading(body, HEADS[opens][1]).TextColor3 = color
+		Panel.para(body, HEADS[opens][2])
+		local frame = grid(body, 2, #list, 112)
+		for i, deed in list do
+			local finished = record.done[deed.id] == true
+			local progress = Deeds.progress(deed, record, facts)
+			local f = cell(frame, i, if finished then color else nil)
+			f.Name = "Deed_" .. deed.id
+			Ui.diamond(f, Vector2.new(24, 28), 11, if finished then color else C.ring)
+			if finished then
+				Ui.diamond(f, Vector2.new(24, 29), 4.6, Color3.fromHex("fff0c6"))
+			end
+			local words = Ui.frame(f, { BackgroundTransparency = 1, Position = UDim2.fromOffset(46, 8), Size = UDim2.new(1, -56, 0, 64) })
+			Ui.list(words, Enum.FillDirection.Vertical, 2)
+			for order, part in { { deed.text, 16, if finished then color else C.text }, { `{deed.name}: {deed.line}`, 13, C.muted } } do
+				Ui.text(words, part[1], part[2], part[3], {
+					TextWrapped = true,
+					AutomaticSize = Enum.AutomaticSize.Y,
+					Size = UDim2.new(1, 0, 0, 0),
+					LayoutOrder = order,
+					Font = if order == 1 then Ui.font else Ui.bodyFont,
+				})
+			end
+			if finished then
+				says(f, if Deeds.ARRIVED[deed.id] then "Open to you" else "Done. Kept for you.", 14, color, 46, 78, 10, 22)
+				continue
+			end
+			if deed.need > 1 then
+				Panel.bar(f, progress / deed.need, color, {
+					Position = UDim2.new(0, 46, 0, 90),
+					Size = UDim2.new(1, -236, 0, 6),
+				})
+				Ui.text(f, `{progress} / {deed.need}`, 13, C.muted, {
+					AnchorPoint = Vector2.new(1, 0),
+					Position = UDim2.new(1, -112, 0, 82),
+					Size = UDim2.fromOffset(70, 20),
+					TextXAlignment = Enum.TextXAlignment.Right,
+					Font = Ui.bodyFont,
+				})
+			end
+			local pinned = table.find(record.pins, deed.id) ~= nil
+			local b = Panel.button(f, if pinned then "Pinned" else "Pin", function()
+				MetaState.ask("pin", { id = deed.id })
+			end, {
+				Name = "Pin_" .. deed.id,
+				AnchorPoint = Vector2.new(1, 1),
+				Position = UDim2.new(1, -8, 1, -8),
+				Size = UDim2.fromOffset(94, 32),
+				TextSize = 14,
+			})
+			if pinned then
+				Ui.choose(b, color)
+			end
+		end
+	end
+end
+
+-- The wall in the Hearth: its stones shine for the deeds this player has
+-- done. Only they see it so.
+local function light(stone: Instance)
+	local s = MetaState.state
+	local id = stone:GetAttribute("Deed")
+	local deed = Deeds.byId[id or ""]
+	if not deed or not stone:IsA("BasePart") or not s or not s.deeds then
+		return
+	end
+	if s.deeds.done[id] then
+		stone.Color = Deeds.COLORS[deed.opens]
+		stone.Material = Enum.Material.Neon
+	end
+end
+
+function TowerTabs.start()
+	local function all()
+		local hearth = Workspace:FindFirstChild("Hearth")
+		for _, item in if hearth then hearth:GetDescendants() else {} do
+			if item.Name == "DeedStone" then
+				light(item)
+			end
+		end
+	end
+	MetaState.changed:Connect(function(op)
+		if op == "state" then
+			all()
+		end
+	end)
+	all()
+end
+
+return TowerTabs

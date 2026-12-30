@@ -82,6 +82,10 @@ return function(Foes, Spells, Party, WorldBuilder)
 		if foe.lanternBroken or foe.kind ~= "warden" then
 			return false
 		end
+		if foe.lanternThrow then
+			-- Thrown (Lessons): the light is wherever the lantern lies.
+			return foe.thrownAt ~= nil and dist2(p, foe.thrownAt) < Foes.THROWN_POOL
+		end
 		local to = Vector3.new(p.X - foe.position.X, 0, p.Z - foe.position.Z)
 		if to.Magnitude > CONE_REACH then
 			return false
@@ -221,12 +225,30 @@ return function(Foes, Spells, Party, WorldBuilder)
 		after = function(run, foe, dt)
 			foe.facing = foe.facing:Lerp(swingDir(foe), math.min(1, dt * 3))
 			local dir = swingDir(foe)
-			local at = foe.position + dir * 1.7 * S + Vector3.new(0, 1.4 * S, 0)
+			local thrown = foe.lanternThrow ~= nil
+			local at = if thrown then foe.lanternPosition else foe.position + dir * 1.7 * S + Vector3.new(0, 1.4 * S, 0)
 			foe.lanternPosition = at
+			if thrown ~= foe.wasThrown then
+				foe.wasThrown = thrown
+				if foe.lanternPart then
+					foe.lanternPart.SpotLight.Enabled = not thrown
+					foe.lanternPart.PointLight.Range = if thrown then Foes.THROWN_POOL + 5 else 10
+				end
+				for _, ray in foe.rays do
+					ray.part.Size = Vector3.new(0.5, 0.1, if thrown then Foes.THROWN_POOL else CONE_REACH)
+				end
+			end
 			if foe.lanternPart then
 				foe.lanternPart.CFrame = CFrame.lookAt(at, at + dir + Vector3.new(0, -0.18, 0))
 			end
-			for _, ray in foe.rays do
+			for i, ray in foe.rays do
+				if thrown then
+					-- A star of light around where it fell.
+					local d = Spells.yaw(dir, i / #foe.rays * math.pi * 2)
+					local from = Foes.groundOf(run, at) + Vector3.new(0, 0.12, 0)
+					ray.part.CFrame = CFrame.lookAt(from + d * Foes.THROWN_POOL / 2, from + d * Foes.THROWN_POOL)
+					continue
+				end
 				local d = Spells.yaw(dir, ray.angle)
 				local mid = foe.position + d * (CONE_REACH / 2) + Vector3.new(0, 0.12, 0)
 				ray.part.CFrame = CFrame.lookAt(mid, mid + d)
@@ -852,6 +874,7 @@ return function(Foes, Spells, Party, WorldBuilder)
 				foe.reverseLeft -= dt
 				speed *= -1.4
 			end
+			speed *= foe.handPace or 1 -- he stops them dead (Lessons)
 			foe.hour += 0.32 * speed * dt
 			foe.minute += 1.05 * speed * dt
 			local gap = (foe.minute - foe.hour) % (math.pi * 2)
@@ -1022,5 +1045,6 @@ return function(Foes, Spells, Party, WorldBuilder)
 		end,
 	}
 
+	require(script.Parent.Lessons)(Foes, Spells, Party, WorldBuilder, kinds)
 	return kinds
 end

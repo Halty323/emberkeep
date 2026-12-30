@@ -64,7 +64,7 @@ Config.REACTION_COOLDOWN = 1
 Config.BOSS_REACTION_COOLDOWN = 2
 
 -- Results
-Config.RESULTS_SECONDS = 60
+Config.RESULTS_SECONDS = 90 -- time to choose what wakes, a line for the shelf, and to read the rest
 
 -- Studio testing: a profile kept only in memory (API access off) starts at
 -- this level, with a win in every element, 6,000 Embers and 240 Marks, so

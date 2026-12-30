@@ -20,6 +20,7 @@ export type FoeKind = {
 	inert: boolean?,
 	ghost: boolean?, -- drifts through pillars and furniture
 	noElite: boolean?,
+	champion: boolean?, -- stands in for a whole fight (Shared/Waking)
 	height: number?, -- metres, when it is not its diameter
 }
 
@@ -94,6 +95,18 @@ local Foes = {
 	duskling = kind(110, 1.4, 0.5, "8a7ad0", { coins = 0.6, noElite = true, shape = "tall", height = 1.9 }),
 	chorister = kind(100, 1.1, 0.45, "b8b0d8", { coins = 0.5, noElite = true, shape = "tall", height = 2.1, ghost = true }),
 	courtier = kind(110, 1.35, 0.5, "d8d0c0", { coins = 0.7, noElite = true, shape = "tall", height = 2.2 }),
+	-- The champions that wake in the tower (Shared/Waking), and what they
+	-- bring to a fight. One stands in for a whole room.
+	grand_mimic = kind(180, 1.5, 0.85, "8a5f30", { coins = 5, shape = "block", height = 1.7, noElite = true, champion = true }),
+	kegmaster = kind(180, 1.1, 0.75, "a5673a", { coins = 3, shape = "block", height = 2.1, noElite = true, champion = true }),
+	lamp_thief = kind(155, 1.9, 0.6, "6a5638", { coins = 3, shape = "tall", height = 2.3, noElite = true, champion = true }),
+	swarm_mother = kind(190, 1.0, 0.8, "8f7fb8", { coins = 3, noElite = true, champion = true }),
+	duelist = kind(170, 1.9, 0.5, "b8483c", { coins = 3, shape = "tall", height = 2.3, noElite = true, champion = true, contact = false }),
+	bellringer = kind(170, 0.8, 0.65, "b59a52", { coins = 3, shape = "tall", height = 2.5, noElite = true, champion = true }),
+	keg = kind(16, 0, 0.42, "9a6a3a", { contact = false, inert = true, coins = 0, height = 0.9 }),
+	brood = kind(7, 3.1, 0.22, "b7a6d8", { coins = 0, flying = true, noElite = true }),
+	-- A Mosskeeper that remembers grows hearts that are not its own.
+	false_heart = kind(16, 0, 0.45, "d07a8a", { contact = false, inert = true, coins = 0 }),
 	-- Summoned by bosses
 	effigy = kind(34, 2.4, 0.38, "e8d8b8", { contact = false, coins = 0, shape = "tall", noElite = true }),
 	bulb = kind(70, 0, 0.55, "9bc46a", { coins = 0, noElite = true }),
@@ -124,6 +137,13 @@ Foes.ELITE_COLOR = {
 	twinned = hex("c9a4ff"),
 	volatile = hex("ff8a6a"),
 	warded = hex("a3dacf"),
+	-- These wait to be woken (Shared/Waking).
+	mirrored = hex("d5e6f2"),
+	tethered = hex("e8a94a"),
+	leeching = hex("d9596a"),
+	blinking = hex("7fe0c8"),
+	stormbound = hex("a99cff"),
+	haunted = hex("dfe6cf"),
 } :: any
 -- Combinations make players stronger; the upper floors answer.
 Foes.TOUGHNESS = { 1.0, 1.0, 1.1, 1.2, 1.3 } :: any

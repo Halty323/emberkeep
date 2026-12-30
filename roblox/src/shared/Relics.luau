@@ -17,6 +17,12 @@ export type Relic = {
 	unlockLevel: number,
 	cost: number?,
 	root: string?, -- an Ember Tree Root whose notables open it
+	wakes: string?, -- what has to be woken for it (Shared/Waking): it is that thing's gift
+	times: { [string]: number }?, -- stats it multiplies, after every relic has added its own
+	simple: boolean?, -- a plain stat relic: at most one is offered at a time
+	both: boolean?, -- cuts both ways: good for some builds, bad for others
+	later: boolean?, -- came after the journal was bound, which counts without it
+	deed: string?, -- a Great Relic that a deed opens (Shared/Deeds)
 }
 
 export type Pairing = { id: string, name: string, relics: { string }, color: Color3, description: string, hint: string }
@@ -33,6 +39,7 @@ local list: { Relic } = {
 		tag = "POWER",
 		effects = { damage = 0.35 },
 		unlockLevel = 1,
+		simple = true,
 	},
 	{
 		id = "quick_wick",
@@ -42,6 +49,7 @@ local list: { Relic } = {
 		tag = "TEMPO",
 		effects = { rate = 0.28 },
 		unlockLevel = 1,
+		simple = true,
 	},
 	{
 		id = "soft_boots",
@@ -51,6 +59,7 @@ local list: { Relic } = {
 		tag = "MOTION",
 		effects = { speed = 0.2 },
 		unlockLevel = 1,
+		simple = true,
 	},
 	{
 		id = "heartstone",
@@ -60,6 +69,7 @@ local list: { Relic } = {
 		tag = "VITALITY",
 		effects = { max_hp = 4 },
 		unlockLevel = 1,
+		simple = true,
 	},
 	{
 		id = "long_match",
@@ -69,32 +79,35 @@ local list: { Relic } = {
 		tag = "REACH",
 		effects = { range = 0.55 },
 		unlockLevel = 1,
+		simple = true,
 	},
 	{
 		id = "brass_barrel",
 		name = "Brass Lens",
-		description = "Spells fly 40% faster and strike 15% harder.",
+		description = "A spell that flies through lantern light strikes half again as hard.",
 		rarity = "common",
-		tag = "POWER",
-		effects = { shot_speed = 0.4, damage = 0.15 },
+		tag = "LIGHT",
+		effects = { lens = 1 },
 		unlockLevel = 1,
 	},
 	{
 		id = "heavy_ember",
 		name = "Heavy Ember",
-		description = "55% more damage; cast 10% slower.",
+		description = "A third of the casts, each larger and nearly three times as hard.",
 		rarity = "common",
 		tag = "POWER",
-		effects = { damage = 0.55, rate = -0.1 },
+		effects = { size = 0.25 },
 		unlockLevel = 1,
+		times = { rate = 1 / 3, power = 2.9 },
+		both = true,
 	},
 	{
 		id = "lucky_penny",
 		name = "Lucky Penny",
-		description = "12% more critical strikes and far better loot.",
+		description = "8% more critical strikes. A critical kill flips a coin: double loot, or the foe explodes.",
 		rarity = "common",
 		tag = "FORTUNE",
-		effects = { crit = 0.12, luck = 2 },
+		effects = { crit = 0.08, penny = 1 },
 		unlockLevel = 2,
 	},
 	{
@@ -105,6 +118,7 @@ local list: { Relic } = {
 		tag = "FORTUNE",
 		effects = { magnet = 4.5 },
 		unlockLevel = 1,
+		simple = true,
 	},
 	{
 		id = "pocket_change",
@@ -114,23 +128,24 @@ local list: { Relic } = {
 		tag = "FORTUNE",
 		effects = { coin_bonus = 0.6 },
 		unlockLevel = 2,
+		simple = true,
 	},
 	{
 		id = "sugar_rush",
 		name = "Sugar Rush",
-		description = "Cast 16% faster and move 15% faster.",
+		description = "Every pickup gives you four seconds of rush: cast and run a third faster.",
 		rarity = "common",
 		tag = "TEMPO",
-		effects = { rate = 0.16, speed = 0.15 },
+		effects = { rush = 1 },
 		unlockLevel = 2,
 	},
 	{
 		id = "wide_wick",
 		name = "Wide Wick",
-		description = "Spells are 70% larger.",
+		description = "Spells grow as they fly, up to twice their size.",
 		rarity = "common",
 		tag = "REACH",
-		effects = { size = 0.7 },
+		effects = { swell = 1 },
 		unlockLevel = 1,
 	},
 	{
@@ -141,6 +156,7 @@ local list: { Relic } = {
 		tag = "POWER",
 		effects = { damage = 0.25, knockback = 1.0 },
 		unlockLevel = 1,
+		simple = true,
 	},
 	{
 		id = "red_thread",
@@ -150,14 +166,15 @@ local list: { Relic } = {
 		tag = "FORTUNE",
 		effects = { crit_damage = 1.1 },
 		unlockLevel = 2,
+		simple = true,
 	},
 	{
 		id = "second_wind",
 		name = "Second Wind",
-		description = "Dash recharges 33% faster.",
+		description = "Dash recharges 15% faster. Dash through an ember and you can dash again at once.",
 		rarity = "common",
 		tag = "MOTION",
-		effects = { dash_cd = 0.33 },
+		effects = { dash_cd = 0.15, gust = 1 },
 		unlockLevel = 1,
 	},
 	{
@@ -168,6 +185,7 @@ local list: { Relic } = {
 		tag = "VITALITY",
 		effects = { room_heal = 2 },
 		unlockLevel = 1,
+		simple = true,
 	},
 	{
 		id = "warm_soup",
@@ -177,6 +195,7 @@ local list: { Relic } = {
 		tag = "VITALITY",
 		effects = { max_hp = 3, speed = 0.1 },
 		unlockLevel = 2,
+		simple = true,
 	},
 	{
 		id = "sharp_spark",
@@ -186,6 +205,7 @@ local list: { Relic } = {
 		tag = "FORTUNE",
 		effects = { crit = 0.18, shot_speed = 0.18 },
 		unlockLevel = 1,
+		simple = true,
 	},
 	{
 		id = "splinter",
@@ -330,6 +350,7 @@ local list: { Relic } = {
 		tag = "DEFENSE",
 		effects = { shield = 1, max_hp = 2 },
 		unlockLevel = 4,
+		simple = true,
 	},
 	{
 		id = "firefly_jar",
@@ -370,19 +391,19 @@ local list: { Relic } = {
 	{
 		id = "honeycomb",
 		name = "Honeycomb",
-		description = "6% of hits heal you.",
+		description = "Every tenth foe you fell leaves a drop of honey that heals whoever picks it up.",
 		rarity = "uncommon",
 		tag = "VITALITY",
-		effects = { lifesteal = 0.06 },
+		effects = { honey = 1 },
 		unlockLevel = 2,
 	},
 	{
 		id = "old_clock",
 		name = "Old Clock",
-		description = "Cast 35% faster; dash recharges 20% faster.",
+		description = "Every twelve seconds of a fight, time stops for every foe for a moment.",
 		rarity = "uncommon",
 		tag = "TEMPO",
-		effects = { rate = 0.35, dash_cd = 0.2 },
+		effects = { old_clock = 1 },
 		unlockLevel = 2,
 	},
 	{
@@ -442,10 +463,10 @@ local list: { Relic } = {
 	{
 		id = "moth_wings",
 		name = "Moth Wings",
-		description = "Move 35% faster and dash far more often.",
+		description = "You can dash twice in a row. Move 15% faster.",
 		rarity = "rare",
 		tag = "MOTION",
-		effects = { speed = 0.35, dash_cd = 0.45 },
+		effects = { speed = 0.15, wings = 1 },
 		unlockLevel = 4,
 	},
 	{
@@ -465,6 +486,7 @@ local list: { Relic } = {
 		tag = "VITALITY",
 		effects = { max_hp = 6, damage = 0.15 },
 		unlockLevel = 4,
+		simple = true,
 	},
 	{
 		id = "tiny_planets",
@@ -478,10 +500,10 @@ local list: { Relic } = {
 	{
 		id = "blood_orange",
 		name = "Blood Orange",
-		description = "12% of hits heal you; 30% more damage.",
+		description = "4% of hits heal you. Healing you cannot use makes your next five casts strike twice as hard.",
 		rarity = "rare",
 		tag = "VITALITY",
-		effects = { lifesteal = 0.12, damage = 0.3 },
+		effects = { lifesteal = 0.04, squeeze = 1 },
 		unlockLevel = 4,
 	},
 	{
@@ -505,20 +527,22 @@ local list: { Relic } = {
 	{
 		id = "velvet_mantle",
 		name = "Velvet Mantle",
-		description = "Block two hits in every room; gain a heart.",
+		description = "Blocks the first hit of every fight and throws it back at whoever dealt it.",
 		rarity = "rare",
 		tag = "DEFENSE",
-		effects = { shield = 2, max_hp = 2 },
+		effects = { shield = 1, mantle = 1 },
 		unlockLevel = 5,
 	},
 	{
 		id = "glass_sun",
 		name = "Glass Sun",
-		description = "Spells strike two and a half times as hard; lose a heart container.",
+		description = "Strike two and a half times as hard. Each hit you take cracks a relic until the next floor.",
 		rarity = "mythic",
 		tag = "POWER",
-		effects = { damage = 1.5, max_hp = -2 },
+		effects = { glass_sun = 1 },
 		unlockLevel = 6,
+		times = { damage = 2.5 },
+		both = true,
 	},
 	{
 		id = "little_supernova",
@@ -550,10 +574,10 @@ local list: { Relic } = {
 	{
 		id = "eternal_hearth",
 		name = "Eternal Hearth",
-		description = "Heal a heart after every fight and gain three hearts.",
+		description = "Gain a heart. A small hearth burns where you enter each fight: stand by it to mend.",
 		rarity = "mythic",
 		tag = "VITALITY",
-		effects = { heal_each_room = 2, max_hp = 6 },
+		effects = { max_hp = 2, hearth = 1 },
 		unlockLevel = 7,
 	},
 	{
@@ -568,22 +592,24 @@ local list: { Relic } = {
 	{
 		id = "black_wick",
 		name = "Black Wick",
-		description = "80% more damage and 20% faster casting.",
+		description = "80% more damage, but your casting slowly puts the lanterns out.",
 		rarity = "dark",
 		tag = "POWER",
-		effects = { damage = 0.8, rate = 0.2 },
+		effects = { damage = 0.8, black_wick = 1 },
 		unlockLevel = 99,
 		cost = 5,
+		both = true,
 	},
 	{
 		id = "hollow_crown",
 		name = "Hollow Crown",
-		description = "Half of all spells strike critically, and crits strike far harder.",
+		description = "Half of what your spells hit is struck critically. The other half feels nothing.",
 		rarity = "dark",
 		tag = "FORTUNE",
-		effects = { crit = 0.5, crit_damage = 0.9 },
+		effects = { crit_damage = 0.9, hollow = 1 },
 		unlockLevel = 99,
 		cost = 4,
+		both = true,
 	},
 	{
 		id = "widows_lantern",
@@ -957,6 +983,7 @@ local rootRelics: { Relic } = {
 		effects = { max_hp = 2, heal_each_room = 1 },
 		unlockLevel = 1,
 		root = "wax",
+		simple = true,
 	},
 	{
 		id = "wax_seal",
@@ -1027,6 +1054,7 @@ local rootRelics: { Relic } = {
 		tag = "FORTUNE",
 		effects = { discount = 0.25, coin_bonus = 0.3 },
 		unlockLevel = 12,
+		simple = true,
 	},
 	{
 		id = "hourglass",
@@ -1069,20 +1097,378 @@ for _, relic in rootRelics do
 	table.insert(list, relic)
 end
 
+-- Gifts of what wakes in the tower. Each joins a player's pool with the
+-- thing that brings it, whatever their level.
+local gifts: { Relic } = {
+	{
+		id = "return_to_sender",
+		name = "Return to Sender",
+		description = "Dash into an ember and it flies back at whoever cast it, striking hard.",
+		rarity = "rare",
+		tag = "MOTION",
+		effects = { return_to_sender = 1 },
+		unlockLevel = 1,
+		wakes = "mirrored",
+	},
+	{
+		id = "lamp_oil",
+		name = "Lamp Oil",
+		description = "Relighting a lantern sends out a ring of fire.",
+		rarity = "common",
+		tag = "LIGHT",
+		effects = { lamp_oil = 1 },
+		unlockLevel = 1,
+		wakes = "tethered",
+	},
+	{
+		id = "shared_bread",
+		name = "Shared Bread",
+		description = "When you heal, the nearest ally heals half as much. Alone, every second heal gives half a heart more.",
+		rarity = "common",
+		tag = "VITALITY",
+		effects = { shared_bread = 1 },
+		unlockLevel = 1,
+		wakes = "leeching",
+	},
+	{
+		id = "swap_charm",
+		name = "Swap Charm",
+		description = "Dash into a foe and you trade places. It is left stunned.",
+		rarity = "rare",
+		tag = "MOTION",
+		effects = { swap_charm = 1 },
+		unlockLevel = 1,
+		wakes = "blinking",
+	},
+	{
+		id = "elemental_dice",
+		name = "Elemental Dice",
+		description = "Every cast carries a second element, picked at random.",
+		rarity = "rare",
+		tag = "REACTION",
+		effects = { elemental_dice = 1 },
+		unlockLevel = 1,
+		wakes = "stormbound",
+	},
+	{
+		id = "bone_candle",
+		name = "Bone Candle",
+		description = "The first foe you fell in each fight gets back up and fights for you.",
+		rarity = "rare",
+		tag = "COMPANION",
+		effects = { bone_candle = 1 },
+		unlockLevel = 1,
+		wakes = "haunted",
+	},
+}
+for _, relic in gifts do
+	table.insert(list, relic)
+end
+
+-- Relics that cut both ways: a gift for one build and a burden for another.
+-- What the four older ones among them do is in the list above.
+local bargains: { Relic } = {
+	{
+		id = "burning_glass",
+		name = "Burning Glass",
+		description = "All the spells of a cast melt into one large one, a fifth weaker than all of them together.",
+		rarity = "uncommon",
+		tag = "POWER",
+		effects = { melt = 1 },
+		unlockLevel = 1,
+		both = true,
+		later = true,
+	},
+	{
+		id = "lead_ink",
+		name = "Lead Ink",
+		description = "Spells fly half as fast and strike 10% harder.",
+		rarity = "common",
+		tag = "POWER",
+		effects = {},
+		unlockLevel = 1,
+		times = { shot_speed = 0.5, power = 1.1 },
+		both = true,
+		later = true,
+	},
+	{
+		id = "short_fuse",
+		name = "Short Fuse",
+		description = "Spells reach half as far and strike 25% harder.",
+		rarity = "common",
+		tag = "REACH",
+		effects = {},
+		unlockLevel = 1,
+		times = { range = 0.5, power = 1.25 },
+		both = true,
+		later = true,
+	},
+	{
+		id = "backwards_ink",
+		name = "Backwards Ink",
+		description = "Spells start where they would end and fly home to you, 10% harder.",
+		rarity = "uncommon",
+		tag = "REACH",
+		effects = { backwards = 1 },
+		unlockLevel = 2,
+		times = { power = 1.1 },
+		both = true,
+		later = true,
+	},
+	{
+		id = "blown_ink",
+		name = "Blown Ink",
+		description = "Spells are twice as large and a fifth weaker.",
+		rarity = "uncommon",
+		tag = "REACH",
+		effects = {},
+		unlockLevel = 2,
+		times = { size = 2, power = 0.8 },
+		both = true,
+		later = true,
+	},
+	{
+		id = "blindfold",
+		name = "Blindfold",
+		description = "Your spells never seek a foe or lean toward one. Those that hit are half again as strong.",
+		rarity = "rare",
+		tag = "POWER",
+		effects = { blind = 1 },
+		unlockLevel = 3,
+		times = { power = 1.5 },
+		both = true,
+		later = true,
+	},
+	{
+		id = "cold_hearth",
+		name = "Cold Hearth",
+		description = "Your spells chill, twice as hard if they did already. You can no longer burn anything.",
+		rarity = "uncommon",
+		tag = "FROST",
+		effects = { chill = 0.5, cold = 1 },
+		unlockLevel = 3,
+		both = true,
+		later = true,
+	},
+	{
+		id = "single_flame",
+		name = "Single Flame",
+		description = "Only your book's own element counts, and it is twice as strong.",
+		rarity = "rare",
+		tag = "REACTION",
+		effects = { single = 1 },
+		unlockLevel = 4,
+		both = true,
+		later = true,
+	},
+	{
+		id = "misers_scale",
+		name = "Miser's Scale",
+		description = "1% more damage for every coin you hold. Merchants charge you double.",
+		rarity = "uncommon",
+		tag = "FORTUNE",
+		effects = { miser = 1 },
+		unlockLevel = 2,
+		both = true,
+		later = true,
+	},
+	{
+		id = "light_pack",
+		name = "Light Pack",
+		description = "60% more damage, less 6% for each relic you take after this one.",
+		rarity = "rare",
+		tag = "POWER",
+		effects = { light_pack = 1 },
+		unlockLevel = 3,
+		both = true,
+		later = true,
+	},
+	{
+		id = "weeping_candle",
+		name = "Weeping Candle",
+		description = "Each fight costs you half a heart. Every heart you are missing gives 15% more damage.",
+		rarity = "rare",
+		tag = "VITALITY",
+		effects = { weeping = 1 },
+		unlockLevel = 4,
+		both = true,
+		later = true,
+	},
+	{
+		id = "toll_shoes",
+		name = "Toll Shoes",
+		description = "Dashing needs no rest while you have coins, but each dash costs one.",
+		rarity = "uncommon",
+		tag = "MOTION",
+		effects = { toll = 1 },
+		unlockLevel = 2,
+		both = true,
+		later = true,
+	},
+}
+for _, relic in bargains do
+	table.insert(list, relic)
+end
+
+-- Great Relics: they change how a climb is played. One in three is taken
+-- after a climb's first boss, and nobody carries two. Four are open to
+-- everyone; a deed opens each of the others.
+local greats: { Relic } = {
+	{
+		id = "charged_wick",
+		name = "Charged Wick",
+		description = "Hold to gather up to five casts. Let go, and they leave as one huge spell.",
+		rarity = "great",
+		tag = "TEMPO",
+		effects = { charged_wick = 1 },
+		unlockLevel = 1,
+		later = true,
+	},
+	{
+		id = "powder_heart",
+		name = "Powder Heart",
+		description = "Every dash drops a small bomb, and no bomb of yours can hurt you.",
+		rarity = "great",
+		tag = "MOTION",
+		effects = { powder_heart = 1 },
+		unlockLevel = 1,
+		later = true,
+	},
+	{
+		id = "moth_queen",
+		name = "Moth Queen",
+		description = "Every foe you fell hatches a moth that fights for you, eight at most. Your own spells are a quarter weaker.",
+		rarity = "great",
+		tag = "COMPANION",
+		effects = { moth_queen = 1 },
+		unlockLevel = 1,
+		times = { power = 0.75 },
+		later = true,
+	},
+	{
+		id = "wild_page",
+		name = "Wild Page",
+		description = "Your book rewrites itself for every fight, 15% stronger than a book should be.",
+		rarity = "great",
+		tag = "POWER",
+		effects = { wild_page = 1 },
+		unlockLevel = 1,
+		times = { power = 1.15 },
+		later = true,
+	},
+	{
+		id = "wax_twin",
+		name = "Wax Twin",
+		description = "A wax copy of you stands where you last dashed from and casts when you cast. Foes go for it too.",
+		rarity = "great",
+		tag = "COMPANION",
+		effects = { wax_twin = 1 },
+		unlockLevel = 1,
+		later = true,
+		deed = "wax_twin",
+	},
+	{
+		id = "comet_stride",
+		name = "Comet Stride",
+		description = "Your dash goes three times as far and strikes everything in its way with your spell. You cast a third slower.",
+		rarity = "great",
+		tag = "MOTION",
+		effects = { comet_stride = 1 },
+		unlockLevel = 1,
+		times = { rate = 0.67 },
+		later = true,
+		deed = "comet_stride",
+	},
+	{
+		id = "lamplit_choir",
+		name = "Lamplit Choir",
+		description = "Each fight puts two lanterns out. Every lantern you relight casts your spell until the fight ends.",
+		rarity = "great",
+		tag = "LIGHT",
+		effects = { lamplit_choir = 1 },
+		unlockLevel = 1,
+		later = true,
+		deed = "lamplit_choir",
+	},
+	{
+		id = "blood_candle",
+		name = "Blood Candle",
+		description = "You live on a single heart. Every fight starts you with three wards.",
+		rarity = "great",
+		tag = "VITALITY",
+		effects = { blood_candle = 1, shield = 3 },
+		unlockLevel = 1,
+		later = true,
+		deed = "blood_candle",
+	},
+	{
+		id = "storm_kite",
+		name = "Storm Kite",
+		description = "Jump twice. Spells you cast in the air rain down from above.",
+		rarity = "great",
+		tag = "MOTION",
+		effects = { storm_kite = 1 },
+		unlockLevel = 1,
+		later = true,
+		deed = "storm_kite",
+	},
+	{
+		id = "cinder_chain",
+		name = "Cinder Chain",
+		description = "Foes you hit are chained together, and each shares what the others suffer.",
+		rarity = "great",
+		tag = "REACTION",
+		effects = { cinder_chain = 1 },
+		unlockLevel = 1,
+		later = true,
+		deed = "cinder_chain",
+	},
+	{
+		id = "orbit_heart",
+		name = "Orbit Heart",
+		description = "Your spells circle you first, searing what they touch, then fly where you aim.",
+		rarity = "great",
+		tag = "POWER",
+		effects = { orbit_heart = 1 },
+		unlockLevel = 1,
+		times = { power = 1.1 },
+		later = true,
+		deed = "orbit_heart",
+	},
+	{
+		id = "two_books",
+		name = "Two Books",
+		description = "Carry a second spellbook. Your casts go from one to the other, both 15% harder.",
+		rarity = "great",
+		tag = "REACTION",
+		effects = { two_books = 1 },
+		unlockLevel = 1,
+		times = { power = 1.15 },
+		later = true,
+		deed = "two_books",
+	},
+}
+for _, relic in greats do
+	table.insert(list, relic)
+end
+
 Relics.list = list
+Relics.greats = greats
 Relics.byId = {} :: { [string]: Relic }
 for _, relic in list do
 	Relics.byId[relic.id] = relic
 end
 
 -- How often each rarity turns up, by weight.
-Relics.RARITY_WEIGHT = { common = 10, uncommon = 6, rare = 2.2, mythic = 0.6, dark = 0 }
+Relics.RARITY_WEIGHT = { common = 10, uncommon = 6, rare = 2.2, mythic = 0.6, dark = 0, great = 0 }
+Relics.BOTH_WEIGHT = 1.5 -- a relic that cuts both ways is offered this much more often
 Relics.RARITY_COLOR = {
 	common = Color3.fromRGB(214, 200, 176),
 	uncommon = Color3.fromRGB(126, 205, 140),
 	rare = Color3.fromRGB(120, 170, 255),
 	mythic = Color3.fromRGB(255, 160, 90),
 	dark = Color3.fromRGB(176, 120, 220),
+	great = Color3.fromRGB(255, 207, 106),
 }
 
 -- Pairings: two relics carried together unlock something new
@@ -1438,15 +1824,20 @@ Relics.resonance = {
 	},
 } :: { [string]: Resonance }
 
--- Relics in the random pool at an account level (never dark ones). A
+-- Relics in the random pool at an account level (never dark or
+-- Great ones). A
 -- Root's relics only join for a climber whose tree opens that Root
 -- (`roots`, from Tree.effects); shared pools such as the merchant's leave
 -- them out.
-function Relics.poolFor(level: number, roots: { [string]: boolean }?): { Relic }
+-- A gift joins only for a climber who has woken what brings it (`woken`).
+function Relics.poolFor(level: number, roots: { [string]: boolean }?, woken: { string }?): { Relic }
 	local pool = {}
 	for _, relic in list do
 		local open = relic.root == nil or (roots ~= nil and roots[relic.root] == true)
-		if relic.rarity ~= "dark" and relic.unlockLevel <= level and open then
+		if relic.wakes and not (woken and table.find(woken, relic.wakes)) then
+			open = false
+		end
+		if relic.rarity ~= "dark" and relic.rarity ~= "great" and relic.unlockLevel <= level and open then
 			table.insert(pool, relic)
 		end
 	end
@@ -1462,6 +1853,28 @@ function Relics.darkPool(): { Relic }
 		end
 	end
 	return pool
+end
+
+-- The Great Relics open to someone who has done these deeds, or all of them.
+function Relics.openGreats(done: { [string]: boolean }?): { Relic }
+	local open = {}
+	for _, relic in greats do
+		if not relic.deed or not done or done[relic.deed] then
+			table.insert(open, relic)
+		end
+	end
+	return open
+end
+
+-- The Great Relic among these, if there is one.
+function Relics.greatOf(inventory: { string }): string?
+	for _, id in inventory do
+		local relic = Relics.byId[id]
+		if relic and relic.rarity == "great" then
+			return id
+		end
+	end
+	return nil
 end
 
 -- Pairings completed by an inventory: { [pairingId] = true }.
@@ -1492,6 +1905,31 @@ function Relics.resonanceOf(element: string, inventory: { string }): number
 		end
 	end
 	return count
+end
+
+-- The journal counts the relics it was bound for. Gifts of the tower and
+-- the relics that came later stay outside the count, so nobody's journal
+-- grows longer.
+function Relics.inJournal(relic: Relic): boolean
+	return relic.wakes == nil and not relic.later
+end
+
+function Relics.journalCount(): number
+	local n = 0
+	for _, relic in list do
+		n += if Relics.inJournal(relic) then 1 else 0
+	end
+	return n
+end
+
+-- How many of a player's discoveries the journal counts.
+function Relics.journalFound(discovered: { [string]: boolean }): number
+	local n = 0
+	for id in discovered do
+		local relic = Relics.byId[id]
+		n += if relic and not Relics.inJournal(relic) then 0 else 1
+	end
+	return n
 end
 
 return Relics

@@ -259,6 +259,7 @@ function handlers.rally(run, climber, def, root)
 		if r and flat(r.Position - root.Position).Magnitude <= radius then
 			if other.downed then
 				Party.revive(other)
+				run.Memory.count(run, climber, "lifelight")
 				run.Director.announce(run, `{other.player.DisplayName} is rekindled`, `{climber.player.DisplayName}'s horn`, def.color)
 			end
 			other.wards = math.min(other.wards + 1, 3)
@@ -450,7 +451,7 @@ function Actives.placeBomb(run, climber)
 	run.bombs = run.bombs or {}
 	local lit = 0
 	for _, bomb in run.bombs do
-		if bomb.owner == climber then
+		if bomb.owner == climber and not bomb.powder then
 			lit += 1
 		end
 	end
@@ -468,16 +469,40 @@ function Actives.placeBomb(run, climber)
 	Party.publish(climber)
 end
 
+-- Powder Heart: a small one, left where a dash begins.
+function Actives.dropPowder(run, climber, small: { fuse: number, radius: number, damage: number })
+	local root = Party.root(climber)
+	if not root or run.phase ~= "play" then
+		return
+	end
+	local at = Vector3.new(root.Position.X, run.world.origin.Y, root.Position.Z)
+	local part = bombModel(run, at)
+	part.Size = Vector3.one * 1.2
+	table.insert(run.bombs, {
+		owner = climber,
+		position = at,
+		fuse = small.fuse,
+		part = part,
+		powder = true,
+		radius = small.radius,
+		damage = small.damage,
+	})
+	run.Spells.fx(run, { t = "warn", p = at, r = small.radius, c = Color3.fromHex("e88a64"), d = small.fuse })
+end
+
 function Actives.detonate(run, bomb)
 	local at = bomb.position
-	local radius = Actives.BOMB_RADIUS
+	local radius = bomb.radius or Actives.BOMB_RADIUS
 	local climber = bomb.owner
 	if bomb.part then
 		bomb.part:Destroy()
 	end
-	run.Spells.fx(run, { t = "burst", p = at + Vector3.new(0, 2, 0), c = Color3.fromHex("ffb070"), n = 22, s = "blast" })
+	run.Spells.fx(
+		run,
+		{ t = "burst", p = at + Vector3.new(0, 2, 0), c = Color3.fromHex("ffb070"), n = if bomb.powder then 12 else 22, s = "blast" }
+	)
 	run.Spells.fx(run, { t = "ring", p = at, r = radius, c = Color3.fromHex("e88a64") })
-	run.Spells.fx(run, { t = "shake", m = 0.4, p = at })
+	run.Spells.fx(run, { t = "shake", m = if bomb.powder then 0.1 else 0.4, p = at })
 	run.Spells.makeNoise(run, at, 3)
 	if run.residue then
 		run.lastIgniter = climber
@@ -485,11 +510,20 @@ function Actives.detonate(run, bomb)
 	end
 	for _, foe in table.clone(run.foes) do
 		if foe.alive and foe.targetable and flat(foe.position - at).Magnitude < radius + foe.radius then
-			run.Foes.damage(run, foe, Actives.BOMB_DAMAGE, { owner = climber, cause = "blast", dir = flat(foe.position - at).Unit })
+			run.Foes.damage(
+				run,
+				foe,
+				bomb.damage or Actives.BOMB_DAMAGE,
+				{ owner = climber, cause = "blast", dir = flat(foe.position - at).Unit }
+			)
+			if not foe.alive and not foe.inert then
+				run.Memory.count(run, climber, "bombardier")
+			end
 		end
 	end
 	local root = Party.root(climber)
-	if root and not climber.downed and flat(root.Position - at).Magnitude < radius then
+	local safe = (climber.stats.powder_heart or 0) > 0
+	if root and not safe and not climber.downed and flat(root.Position - at).Magnitude < radius then
 		climber.lastHarm = "Your own bomb"
 		run.Director.hurtClimber(run, climber, Actives.BOMB_SELF_DAMAGE, "Your own bomb")
 	end

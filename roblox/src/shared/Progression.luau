@@ -8,6 +8,7 @@ local Climbs = require(script.Parent.Climbs)
 local Community = require(script.Parent.Community)
 local Cosmetics = require(script.Parent.Cosmetics)
 local Daily = require(script.Parent.Daily)
+local Deeds = require(script.Parent.Deeds)
 local Gauntlet = require(script.Parent.Gauntlet)
 local Guilds = require(script.Parent.Guilds)
 local Heat = require(script.Parent.Heat)
@@ -19,6 +20,7 @@ local Parties = require(script.Parent.Parties)
 local Raids = require(script.Parent.Raids)
 local Relics = require(script.Parent.Relics)
 local Season = require(script.Parent.Season)
+local Waking = require(script.Parent.Waking)
 local Wardrobe = require(script.Parent.Wardrobe)
 
 export type Profile = {
@@ -110,6 +112,9 @@ export type Profile = {
 	founder: boolean,
 	paintings: { [string]: boolean },
 	shelf: string, -- one line kept for the next climb (Pages.write), or ""
+	-- What the tower remembers of this player, and their deeds.
+	waking: Waking.Record,
+	deeds: Deeds.Record,
 }
 
 -- A leaderboard this player is on that has not closed yet, or has closed
@@ -139,7 +144,7 @@ export type Reward = { xp: number, embers: number, lines: { { label: string, xp:
 
 local Progression = {}
 
-Progression.PROFILE_VERSION = 10
+Progression.PROFILE_VERSION = 11
 Progression.MAX_LEVEL = 100 -- levels past this are Rekindled levels
 Progression.REKINDLED_XP = 25000
 Progression.BUILD_SLOTS = 3
@@ -215,6 +220,8 @@ function Progression.newProfile(now: number): Profile
 		founder = false,
 		paintings = {},
 		shelf = "",
+		waking = Waking.newRecord(),
+		deeds = Deeds.newRecord(),
 	}
 end
 
@@ -297,6 +304,8 @@ function Progression.migrate(data: any, now: number): Profile
 	end
 	local kept = Pages.read(data.shelf)
 	data.shelf = if kept then Pages.write({ line = kept.line, root = kept.root }) else ""
+	data.waking = Waking.clean(data.waking)
+	data.deeds = Deeds.clean(data.deeds)
 	data.version = Progression.PROFILE_VERSION
 	return data :: Profile
 end

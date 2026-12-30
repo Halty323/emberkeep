@@ -26,6 +26,7 @@
 local Gauntlet = require(script.Parent.Gauntlet)
 local Raids = require(script.Parent.Raids)
 local Twists = require(script.Parent.Twists)
+local Waking = require(script.Parent.Waking)
 
 local Climbs = {}
 
@@ -137,6 +138,20 @@ function Climbs.requiredLevel(id: string): number
 	return Climbs.mode(id).level or 1
 end
 
+-- Whether a kind of climb is shaped by what its players have woken, who
+-- holds a grudge and which bosses have learned (Shared/Waking). A tower
+-- that is the same for everyone is not.
+function Climbs.remembers(id: string): boolean
+	local m = Climbs.mode(id)
+	return not (m.seeded or m.raid or m.practice)
+end
+
+-- Whether a finished climb wakes something new.
+function Climbs.wakes(id: string, floorsCleared: number): boolean
+	local m = Climbs.mode(id)
+	return floorsCleared >= 1 and not m.raid and not m.practice
+end
+
 -- The gentle start: a player's first climbs have fewer foes per room.
 Climbs.GENTLE_CLIMBS = 3
 Climbs.GENTLE_CROWD = 0.7
@@ -187,6 +202,7 @@ export type Resume = {
 	seconds: number, -- time already climbed
 	book: number, -- which of the seed's starter books, in saves before living books
 	bookId: string?, -- the book carried, pages and all
+	secondId: string?, -- the other book, with Two Books
 	relics: { string },
 	hp: number,
 	coins: number,
@@ -202,6 +218,9 @@ export type Resume = {
 	floorIds: { string },
 	floorRooms: { [string]: number },
 	bossesBeaten: { string },
+	tower: Waking.Tower?, -- what the climb's tower remembers
+	met: { string }?, -- fresh wakings already faced
+	deeds: { [string]: number }?, -- what its deeds have counted (Shared/Deeds)
 }
 
 local NUMBER_FIELDS = {
@@ -257,6 +276,7 @@ function Climbs.clean(record: any): Resume?
 	record.twists = Twists.clean(record.twists)
 	record.active = if type(record.active) == "string" then record.active else ""
 	record.bookId = if type(record.bookId) == "string" and #record.bookId < 200 then record.bookId else nil
+	record.secondId = if type(record.secondId) == "string" and #record.secondId < 200 then record.secondId else nil
 	record.relics = strings(record.relics, 200)
 	record.discoveries = strings(record.discoveries, 200)
 	record.floorIds = strings(record.floorIds, 10)
@@ -288,6 +308,17 @@ function Climbs.clean(record: any): Resume?
 		end
 	end
 	record.floorRooms = rooms
+	record.tower = Waking.cleanTower(record.tower)
+	record.met = strings(record.met, 20)
+	local deeds = {}
+	if type(record.deeds) == "table" then
+		for k, v in record.deeds do
+			if type(k) == "string" and type(v) == "number" and v == v then
+				deeds[k] = v
+			end
+		end
+	end
+	record.deeds = deeds
 	return record :: Resume
 end
 

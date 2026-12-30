@@ -17,4 +17,17 @@ function Format.number(value: number, decimals: number?): string
 	return text
 end
 
+-- "once", "twice", "3 times".
+function Format.times(n: number): string
+	return if n == 1 then "once" elseif n == 2 then "twice" else `{n} times`
+end
+
+-- "Warm Wax", "Warm Wax and Twin Flame", "A, B and C".
+function Format.list(names: { string }): string
+	if #names < 2 then
+		return names[1] or ""
+	end
+	return `{table.concat(names, ", ", 1, #names - 1)} and {names[#names]}`
+end
+
 return Format

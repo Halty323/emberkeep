@@ -4,6 +4,7 @@
 -- quest. In the start room:
 --   the lectern   swap your spellbook for another three to choose from
 --   the shelf     three relics to try, as often as you like
+--   the pedestal  three Great Relics, one carried at a time
 --   the gate      back to the Hearth
 -- and a damage meter on the HUD (YardDps, YardTotal, YardBest on the
 -- Player), with a Reset on the lectern's other side.
@@ -108,6 +109,7 @@ function Yard.build(run, offerBooks, leave)
 	if not hall or not start then
 		return
 	end
+	run.yardRoom = hall.id
 	local c = hall.center
 	local y = world.origin.Y
 	local spots = {
@@ -162,6 +164,8 @@ function Yard.build(run, offerBooks, leave)
 	end)
 	-- The shelf: relics to try (Loot lets a practice reliquary refill).
 	run.Loot.reliquary(run, Vector3.new(base.X + 8, floorY, base.Z - 6), 3, 1, "yard-shelf")
+	-- And beside it the Great Relics: whichever is taken replaces the last.
+	run.Loot.greatStand(run, Vector3.new(base.X + 8, floorY, base.Z + 3), "yard-great")
 	-- The gate home.
 	local gate = block(folder, "YardGate", Vector3.new(6, 8, 1), CFrame.new(base.X, floorY + 4, base.Z + 10), "1a120c", Enum.Material.Wood)
 	local glow = block(folder, "YardGateGlow", Vector3.new(5, 7, 0.2), gate.CFrame * CFrame.new(0, 0, -0.6), "ffbf73", Enum.Material.Neon)
@@ -182,7 +186,7 @@ function Yard.welcome(player: Player)
 	task.delay(4, function()
 		notify:FireClient(player, {
 			title = "The Training Yard",
-			line = "Dummies never strike back. The lectern deals new books, the torn page is new each time, the shelf has relics to try, and the gate takes you home.",
+			line = "Dummies never strike back. The lectern deals new books, the torn page is new each time, the shelves have relics to try, great ones too, and the gate takes you home.",
 			color = Color3.fromHex("e0c8a0"),
 			kind = "banner",
 		})

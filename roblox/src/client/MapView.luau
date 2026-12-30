@@ -39,6 +39,15 @@ local COLORS = {
 	unexplored = Color3.fromHex("626957"),
 }
 
+-- What the tower remembers waits here, whether or not you have found the
+-- way yet: a champion, a grudge against one of you, something you woke.
+local MARKS = {
+	champion = { color = Color3.fromHex("ffcf6a"), word = "champion" },
+	grudge = { color = Color3.fromHex("ff5a4a"), word = "grudge" },
+	woken = { color = Color3.fromHex("8fe3ff"), word = "newly woken" },
+}
+local MARK_ORDER = { "champion", "grudge", "woken" }
+
 local floor = nil -- the plan the server sent
 local visited: { [string]: boolean } = {}
 local current: string? = nil
@@ -51,6 +60,7 @@ local full: Frame
 local fullContent: Frame
 local fullLine: TextLabel
 local twistLine: TextLabel
+local markLine: Frame
 
 local function ownerAt(x: number, z: number): string?
 	return floor and floor.owners[`{x},{z}`]
@@ -147,6 +157,29 @@ local function draw(content: Frame, px: number): (number, number) -> Vector2
 			BorderSizePixel = 0,
 		})
 	end
+	for _, room in floor.rooms do
+		local mark = MARKS[room.m or ""]
+		if mark then
+			local x, z = 0, 0
+			for _, c in room.cells do
+				x += c[1] / #room.cells
+				z += c[2] / #room.cells
+			end
+			if #room.cells == 3 then -- an L has its middle outside: its corner will do
+				local corner = room.cells[1]
+				for _, c in room.cells do
+					if math.abs(c[1] - x) + math.abs(c[2] - z) < math.abs(corner[1] - x) + math.abs(corner[2] - z) then
+						corner = c
+					end
+				end
+				x, z = corner[1], corner[2]
+			end
+			local p = at(x, z) + Vector2.new(px / 2, px / 2)
+			local r = math.max(5, px * 0.2)
+			Ui.diamond(content, p, r + 1.5, Color3.fromHex("14110d"), { ZIndex = 2 })
+			Ui.diamond(content, p, r, mark.color, { Name = "Mark", ZIndex = 2 })
+		end
+	end
 	return at
 end
 
@@ -238,6 +271,23 @@ function MapView.drawFull()
 			ZIndex = 3,
 		})
 	end
+	markLine:ClearAllChildren()
+	local layout = Ui.list(markLine, Enum.FillDirection.Horizontal, 5)
+	layout.VerticalAlignment = Enum.VerticalAlignment.Center
+	for i, id in MARK_ORDER do
+		for _, room in floor.rooms do
+			if room.m == id then
+				local spot = Ui.frame(markLine, { BackgroundTransparency = 1, Size = UDim2.fromOffset(16, 20), LayoutOrder = i * 2 })
+				Ui.diamond(spot, Vector2.new(8, 10), 6, MARKS[id].color)
+				Ui.text(markLine, MARKS[id].word .. "  ", 14, MARKS[id].color, {
+					Size = UDim2.fromOffset(0, 20),
+					AutomaticSize = Enum.AutomaticSize.X,
+					LayoutOrder = i * 2 + 1,
+				})
+				break
+			end
+		end
+	end
 	local main, seen = 0, 0
 	for _, room in floor.rooms do
 		if room.t ~= "secret" then
@@ -323,6 +373,12 @@ local function build()
 		Size = UDim2.new(1, -140, 0, 32),
 		Font = Ui.headFont,
 	})
+	markLine = Ui.frame(full, {
+		Name = "Marks",
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(212, 20),
+		Size = UDim2.fromOffset(330, 22),
+	})
 	twistLine = Ui.text(full, "", 14, Twists.COLOR, {
 		Position = UDim2.fromOffset(20, 48),
 		Size = UDim2.new(1, -40, 0, 34), -- the Gauntlet's three take two lines
@@ -383,6 +439,13 @@ function MapView.start()
 			for _, portal in floor.portals do
 				if portal.id == message.id then
 					portal.hidden = false
+					changed = true
+				end
+			end
+		elseif message.op == "unmark" and floor then
+			for _, room in floor.rooms do
+				if room.id == message.id then
+					room.m = nil
 					changed = true
 				end
 			end

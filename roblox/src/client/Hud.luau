@@ -17,6 +17,7 @@ local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Deeds = require(Shared.Deeds)
 local Net = require(Shared.Net)
 local Items = require(Shared.Items)
 local Relics = require(Shared.Relics)
@@ -55,8 +56,10 @@ local itemName: TextLabel
 local itemWait: TextLabel
 local relicRow: Frame
 local cursesLabel: TextLabel
+local pinRows: Frame
 local trialLabel: TextLabel
 local crosshair: Frame
+local chargeLights: { Frame } = {}
 type Plate = { frame: Frame, name: TextLabel, fill: Frame, trail: Frame }
 local bossPlates: { Plate } = {} -- two, for a raid's pair of wardens
 local banner: CanvasGroup
@@ -179,6 +182,7 @@ local function refreshRelics()
 	for _, child in relicRow:GetChildren() do
 		child:Destroy()
 	end
+	local cracked = `,{player:GetAttribute("Cracked") or ""},`
 	local list = {}
 	for _, id in string.split(player:GetAttribute("Relics") or "", ",") do
 		if Relics.byId[id] then
@@ -190,7 +194,14 @@ local function refreshRelics()
 			label(relicRow, `+{#list - RELICS_SHOWN}`, 14, C.gold, Vector2.new(4 + RELICS_SHOWN * 17, 8))
 			break
 		end
-		Ui.diamond(relicRow, Vector2.new(12 + (i - 1) * 17, 8), 6, Relics.RARITY_COLOR[relic.rarity])
+		local broken = string.find(cracked, `,{relic.id},`, 1, true) ~= nil
+		Ui.diamond(
+			relicRow,
+			Vector2.new(12 + (i - 1) * 17, 8),
+			if relic.rarity == "great" then 7.5 else 6,
+			Relics.RARITY_COLOR[relic.rarity],
+			{ Name = "Relic", BackgroundTransparency = if broken then 0.75 else 0 }
+		)
 	end
 end
 
@@ -212,6 +223,55 @@ local function refreshItem()
 	local key = if UserInputService.TouchEnabled then "" elseif UserInputService.GamepadEnabled then " · RB" else " · F"
 	itemWait.Text = if wait > 0 then `{wait}s` else `ready{key}`
 	itemWait.TextColor3 = if wait > 0 then C.muted else C.gold
+end
+
+-- "id:progress" for each deed this player pinned (server Run/Memory).
+local shownPins = nil
+local function refreshPins()
+	local pins = player:GetAttribute("Pins") or ""
+	pinRows.Position = UDim2.fromOffset(6, if cursesLabel.Visible then 166 else 148)
+	if pins == shownPins then
+		return
+	end
+	shownPins = pins
+	for _, child in pinRows:GetChildren() do
+		if child:IsA("GuiObject") then
+			child:Destroy()
+		end
+	end
+	local order = 0
+	for id, n in string.gmatch(pins, "([%w_]+):(%d+)") do
+		local deed = Deeds.byId[id]
+		if deed then
+			order += 1
+			local row = Ui.frame(pinRows, { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 18), LayoutOrder = order })
+			Ui.diamond(row, Vector2.new(6, 9), 4.5, Deeds.COLORS[deed.opens])
+			local counts = deed.need > 1
+			Ui.text(row, deed.text, 11, C.text, {
+				Position = UDim2.fromOffset(17, 0),
+				Size = UDim2.new(1, if counts then -72 else -17, 1, 0),
+				TextTruncate = Enum.TextTruncate.AtEnd,
+				Font = Ui.bodyFont,
+			})
+			if counts then
+				Ui.text(row, `{n}/{deed.need}`, 11, C.gold, {
+					AnchorPoint = Vector2.new(1, 0),
+					Position = UDim2.fromScale(1, 0),
+					Size = UDim2.new(0, 52, 1, 0),
+					TextXAlignment = Enum.TextXAlignment.Right,
+				})
+			end
+		end
+	end
+end
+
+-- Five lights under the crosshair while a Charged Wick gathers.
+local function refreshCharge()
+	local n = player:GetAttribute("Charge")
+	for i, light in chargeLights do
+		light.Visible = n ~= nil
+		light.BackgroundTransparency = if n and i <= n then 0 else 0.7
+	end
 end
 
 local function refreshRun()
@@ -247,13 +307,16 @@ local function refreshRun()
 	guardLabel.Visible = shield > 0
 	guardLabel.Text = `{shield} guard`
 	local book = player:GetAttribute("BookName") or ""
-	bookLabel.Text = if book == "" then "Choose a spellbook" else book
+	local second = player:GetAttribute("SecondBook")
+	bookLabel.Text = if book == "" then "Choose a spellbook" elseif second then `{book} & {second}` else book
 	bookLabel.TextColor3 = if book == "" then C.muted else (player:GetAttribute("BookColor") or C.text)
+	refreshCharge()
 	refreshRelics()
 	refreshItem()
 	local curses = player:GetAttribute("Curses") or ""
 	cursesLabel.Text = if curses == "" then "" else "CURSED · " .. string.upper(curses)
 	cursesLabel.Visible = curses ~= ""
+	refreshPins()
 	local trial = player:GetAttribute("TrialLine") or ""
 	trialLabel.Text = trial
 	trialLabel.Visible = trial ~= ""
@@ -451,7 +514,8 @@ local function refreshTouch()
 	local dashLeft = Controls.dashLeft()
 	local dash = rings.dash
 	setRing(dash, dashLeft <= 0)
-	dash.text.Text = if dashLeft > 0 then string.format("%.1f", dashLeft) else "DASH"
+	local ready, of = Controls.dashesReady()
+	dash.text.Text = if dashLeft > 0 then string.format("%.1f", dashLeft) elseif of > 1 then `DASH {ready}` else "DASH"
 	dash.text.TextColor3 = if dashLeft > 0 then C.muted else C.gold
 	local item = rings.item
 	local held = Items.activeById[player:GetAttribute("Active") or ""]
@@ -557,6 +621,15 @@ local function buildLeft()
 		TextXAlignment = Enum.TextXAlignment.Right,
 	})
 	relicRow = Ui.frame(leftGroup, { BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 127), Size = UDim2.fromOffset(292, 16) })
+	-- The deeds pinned at the wall, under everything else.
+	pinRows = Ui.frame(leftGroup, {
+		Name = "Pins",
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(6, 166),
+		Size = UDim2.fromOffset(292, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+	})
+	Ui.list(pinRows, Enum.FillDirection.Vertical, 2)
 	cursesLabel = label(leftGroup, "", 12, C.curse, Vector2.new(6, 155), {
 		Size = UDim2.fromOffset(292, 16),
 		TextWrapped = true,
@@ -657,6 +730,9 @@ local function buildMiddle()
 		Size = UDim2.fromOffset(26, 6),
 		BackgroundTransparency = 1,
 	})
+	for i = 1, 5 do
+		chargeLights[i] = Ui.diamond(crosshair, Vector2.new(13 + (i - 3) * 12, 40), 4.5, C.gold, { Name = "Charge", Visible = false })
+	end
 	local dot = Ui.circle(crosshair, Vector2.new(13, 3), 2, C.text)
 	Ui.stroke(dot, Color3.fromHex("0c0f0d"), 1)
 	for _, side in { -1, 1 } do
@@ -856,6 +932,10 @@ function Hud.start()
 			"ActiveWait",
 			"Curses",
 			"TrialLine",
+			"Pins",
+			"Cracked",
+			"SecondBook",
+			"Charge",
 		}
 	do
 		player:GetAttributeChangedSignal(name):Connect(refreshRun)

@@ -51,6 +51,7 @@ elseif RunService:IsStudio() then
 			twists = opts.twists,
 			resume = opts.resume,
 			floor = opts.floor,
+			tower = opts.tower,
 			party = #players,
 		})
 		return true

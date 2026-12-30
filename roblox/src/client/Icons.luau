@@ -197,6 +197,137 @@ function draw.raid(p)
 	p.gem(18, 26, 3, Color3.fromHex("f2e4ff"))
 end
 
+-- What sleeps in the tower (shared Waking), one picture each.
+
+local GLASS = Color3.fromHex("d5e6f2")
+local STEEL = Color3.fromHex("cdd3cf")
+local BLOOD = Color3.fromHex("d9596a")
+
+-- Not woken yet: a lantern that is out.
+function draw.asleep(p)
+	local iron = Color3.fromHex("6a6f64")
+	p.ring(18, 6.5, 4, iron, 1.8)
+	p.bar(18, 11.5, 14, 3, iron, 0, 1)
+	p.bar(18, 21, 17, 17, Color3.fromHex("353a33"), 0, 3)
+	p.bar(18, 31, 20, 3, iron, 0, 1)
+	p.gem(18, 21.5, 5, Color3.fromHex("4d5349"))
+end
+
+function draw.mirrored(p)
+	p.gem(18, 18, 16, BRASS)
+	p.gem(18, 18, 12.5, Color3.fromHex("7f98ab"))
+	p.bar(15, 15, 3, 13, GLASS, 45, 1)
+	p.bar(20.5, 20.5, 2, 9, GLASS, 45, 1)
+end
+
+function draw.tethered(p)
+	p.gem(9, 10, 6, Color3.fromHex("5d6258"))
+	p.ring(9, 10, 7.5, STEEL, 1.6)
+	for i = 0, 2 do
+		p.ring(15.5 + i * 4.6, 16.5 + i * 4.2, 3, STEEL, 1.8)
+	end
+	p.bar(28, 29, 9, 9, Color3.fromHex("8a5830"), 0, 2)
+	p.gem(28, 29, 3.4, EMBER)
+end
+
+function draw.leeching(p)
+	p.disc(18, 22, 10, BLOOD)
+	p.gem(18, 14, 9.4, BLOOD)
+	p.bar(18, 7.5, 3.4, 6, BLOOD, 0, 1)
+	p.disc(14.5, 23, 2.6, Color3.fromHex("ffc2c8"))
+end
+
+function draw.blinking(p)
+	p.gem(11, 23, 9, Color3.fromHex("2f6a5c"))
+	p.gem(15, 20, 9, Color3.fromHex("4f9e8a"))
+	p.gem(22, 14, 10.5, Color3.fromHex("7fe0c8"))
+	p.gem(22, 14, 4, Color3.fromHex("eafff8"))
+end
+
+function draw.stormbound(p)
+	local violet = Color3.fromHex("a99cff")
+	p.disc(12, 11, 6, SHADE)
+	p.disc(20, 9, 7.5, PARCHMENT)
+	p.disc(26, 12, 5, SHADE)
+	p.bar(19, 14, 20, 4, PARCHMENT, 0, 2)
+	p.bar(20, 20, 3.4, 10, violet, 25, 1)
+	p.bar(17.5, 23.6, 9, 2.8, violet, 0, 1)
+	p.bar(16, 29, 3, 10, violet, 25, 1)
+end
+
+function draw.haunted(p)
+	local pale = Color3.fromHex("dfe6cf")
+	p.disc(18, 14, 10, pale)
+	p.bar(18, 21, 20, 14, pale)
+	for i = -1, 1 do
+		p.gem(18 + i * 7, 28, 4.6, pale)
+	end
+	p.disc(14.4, 14, 2.4, DARK)
+	p.disc(21.6, 14, 2.4, DARK)
+end
+
+function draw.grand_mimic(p)
+	p.bar(18, 11, 29, 11, LEATHER, 0, 4)
+	p.bar(18, 27, 29, 12, LEATHER, 0, 3)
+	p.bar(18, 18.5, 27, 7, DARK)
+	for i = -2, 2 do
+		p.gem(18 + i * 5.4, 16, 2.9, PARCHMENT)
+	end
+	for i = -1, 2 do
+		p.gem(15.3 + i * 5.4, 21.4, 2.9, PARCHMENT)
+	end
+	p.bar(18, 27, 5, 6, BRASS, 0, 1)
+	p.bar(18, 8, 29, 2, BRASS)
+end
+
+function draw.kegmaster(p)
+	p.bar(18, 18, 24, 28, LEATHER, 0, 7)
+	p.bar(18, 18, 28, 14, LEATHER, 0, 6)
+	p.bar(18, 9.5, 26, 3, STEEL, 0, 1)
+	p.bar(18, 26.5, 26, 3, STEEL, 0, 1)
+	p.disc(18, 18, 4.4, DARK)
+	p.disc(18, 18, 2.2, EMBER)
+end
+
+function draw.lamp_thief(p)
+	for i = -1, 1 do
+		p.gem(18 + i * 10, if i == 0 then 9 else 12, 5.6, BRASS)
+	end
+	p.bar(18, 20, 28, 11, BRASS, 0, 2)
+	p.bar(18, 25, 30, 4, Color3.fromHex("a5813f"), 0, 1)
+	p.gem(18, 19, 4, EMBER)
+	p.gem(18, 19, 1.8, Color3.fromHex("fff0c6"))
+	p.gem(8.5, 19.6, 2.4, Color3.fromHex("fff0c6"))
+	p.gem(27.5, 19.6, 2.4, Color3.fromHex("fff0c6"))
+end
+
+function draw.swarm_mother(p)
+	local wing = Color3.fromHex("b7a6d8")
+	p.bar(10, 16, 12, 9, wing, 25, 4)
+	p.bar(26, 16, 12, 9, wing, -25, 4)
+	p.bar(18, 19, 7, 18, Color3.fromHex("6f5f92"), 0, 3.5)
+	for i, at in { { 5, 6 }, { 31, 6 }, { 4, 28 }, { 32, 28 }, { 11, 32 }, { 25, 32 } } do
+		p.gem(at[1], at[2], if i % 2 == 0 then 3 else 2.4, wing)
+	end
+end
+
+function draw.duelist(p)
+	for _, side in { -1, 1 } do
+		p.bar(18, 16, 3, 28, STEEL, side * 40, 1)
+		p.bar(18 - side * 7.4, 25, 10, 2.6, BRASS, side * 40, 1)
+		p.bar(18 - side * 10, 28, 3.4, 7, BLOOD, side * 40, 1)
+	end
+end
+
+function draw.bellringer(p)
+	p.ring(18, 6, 3.4, BRASS, 2)
+	p.disc(18, 16, 8.6, BRASS)
+	p.bar(18, 21, 17.2, 10, BRASS)
+	p.bar(18, 26.6, 26, 4, Color3.fromHex("a5813f"), 0, 2)
+	p.disc(18, 30.4, 3.4, PARCHMENT)
+	p.bar(14, 18, 2.4, 11, Color3.fromHex("f4dca4"), 0, 1)
+end
+
 -- Draws one. `scale` makes it larger than its 36 x 36.
 function Icons.draw(name: string, parent: Instance, at: UDim2, scale: number?, props: { [string]: any }?): Frame
 	local box = Ui.frame(parent, {
@@ -238,8 +369,8 @@ end
 
 -- What a card is about, as the original shows it: a gem in the card's own
 -- colour, in a dark well with a broken ring turning round it. A spellbook
--- lies open in the well instead.
-function Icons.medallion(parent: Instance, at: UDim2, color: Color3, isBook: boolean?): Frame
+-- lies open in the well instead, and `icon` puts one of these pictures there.
+function Icons.medallion(parent: Instance, at: UDim2, color: Color3, isBook: boolean?, icon: string?): Frame
 	local well = Ui.circle(parent, Vector2.zero, 34, Color3.fromHex("12170f"), { Position = at, BackgroundTransparency = 0.4 })
 	well.Name = "Medallion"
 	local arc = Ui.circle(well, Vector2.new(34, 34), 40, color, { BackgroundTransparency = 1 })
@@ -260,6 +391,10 @@ function Icons.medallion(parent: Instance, at: UDim2, color: Color3, isBook: boo
 	Motion.turn(gap, 16)
 	if isBook then
 		Icons.book(well, UDim2.fromOffset(34, 35), color, 1.25)
+		return well
+	end
+	if icon then
+		Icons.draw(icon, well, UDim2.fromOffset(34, 34), 1.35)
 		return well
 	end
 	Ui.diamond(well, Vector2.new(34, 36), 26, Color3.fromHex("1c221c"))
