@@ -241,7 +241,7 @@ return function(Foes, Spells, Party, WorldBuilder)
 			local to = foe.position + foe.roll * speed * dt
 			foe.rolled = (foe.rolled or 0) + speed * dt
 			foe.facing = foe.roll:Cross(Vector3.yAxis)
-			local wall = Spells.wallHit(run, Foes.center(foe), Foes.center(foe) + foe.roll * (speed * dt + foe.radius))
+			local wall = Spells.wallHit(run, Foes.center(foe), Foes.center(foe) + foe.roll * (speed * dt + foe.radius), true)
 			if wall or foe.rolled > 34 * S or not WorldBuilder.inside(run.world, foe.room, to, 1) then
 				burstKeg(run, foe)
 				return Vector3.zero

@@ -328,6 +328,190 @@ function draw.bellringer(p)
 	p.bar(14, 18, 2.4, 11, Color3.fromHex("f4dca4"), 0, 1)
 end
 
+function draw.doorkeeper(p)
+	p.bar(18, 18, 22, 30, LEATHER, 0, 2)
+	p.bar(18, 10, 24, 3, STEEL, 0, 1)
+	p.bar(18, 26, 24, 3, STEEL, 0, 1)
+	for i = -1, 1 do
+		p.bar(18 + i * 5.6, 18, 1.2, 28, Color3.fromHex("5c3d22"))
+	end
+	p.ring(24, 18, 2.6, BRASS, 1.8)
+end
+
+function draw.pilferer(p)
+	local moss = Color3.fromHex("6f7f4c")
+	p.disc(22, 22, 10.5, Color3.fromHex("b08d57"))
+	p.bar(24, 11, 7, 5, Color3.fromHex("b08d57"), 20, 1)
+	p.bar(24, 13.4, 8, 2, BLOOD, 20, 1)
+	p.disc(11, 17, 7.4, moss)
+	p.gem(11, 9.4, 4.4, moss)
+	p.disc(9, 18, 1.8, Color3.fromHex("fff0c6"))
+	p.disc(13.4, 18, 1.8, Color3.fromHex("fff0c6"))
+	p.gem(24, 23, 4, BRASS)
+end
+
+function draw.mender(p)
+	local thread = Color3.fromHex("ff9fb0")
+	p.bar(18, 18, 2.8, 32, STEEL, 40, 1.4)
+	p.ring(27.4, 7, 3, STEEL, 1.6)
+	p.disc(11, 11, 6.4, thread)
+	p.bar(11, 5.6, 13, 2.4, LEATHER, 0, 1)
+	p.bar(11, 16.4, 13, 2.4, LEATHER, 0, 1)
+	p.bar(20, 14, 14, 1.4, thread, 20)
+	p.bar(26, 28, 9, 1.4, thread, -30)
+end
+
+function draw.kegling(p)
+	p.bar(18, 22, 18, 19, LEATHER, 0, 6)
+	p.bar(18, 17, 19, 2.6, STEEL, 0, 1)
+	p.bar(18, 27, 19, 2.6, STEEL, 0, 1)
+	p.bar(13, 33, 5, 3, DARK, 0, 1)
+	p.bar(23, 33, 5, 3, DARK, 0, 1)
+	p.bar(20, 9.4, 2, 7, PARCHMENT, 25)
+	p.gem(22, 5.4, 4, EMBER)
+	p.disc(14.6, 22, 1.8, DARK)
+	p.disc(21.4, 22, 1.8, DARK)
+end
+
+function draw.sighter(p)
+	p.bar(15, 15, 22, 9, LEATHER, -20, 2)
+	p.disc(27, 11, 6.4, BRASS)
+	p.disc(27, 11, 4, BLOOD)
+	p.disc(27, 11, 1.6, Color3.fromHex("ffd9c0"))
+	p.bar(11, 27, 2.4, 15, STEEL, 20, 1)
+	p.bar(18, 27, 2.4, 15, STEEL, -20, 1)
+end
+
+function draw.mimic(p)
+	p.bar(18, 12, 26, 10, LEATHER, -8, 3)
+	p.bar(18, 27, 26, 13, LEATHER, 0, 3)
+	p.bar(18, 19.4, 24, 5, DARK)
+	for i = -1, 2 do
+		p.gem(15.6 + i * 5, 21.6, 2.6, PARCHMENT)
+	end
+	p.bar(24, 25, 6, 9, BLOOD, 0, 3)
+	p.disc(12, 12, 2.6, Color3.fromHex("fff0c6"))
+	p.disc(12, 12, 1.2, DARK)
+end
+
+function draw.angler(p)
+	local water, deep = Color3.fromHex("6fc0c4"), Color3.fromHex("2f5a62")
+	p.disc(17, 23, 10.4, deep)
+	p.gem(31, 23, 5, deep)
+	p.bar(13, 25.6, 12, 2.6, DARK, 0, 1)
+	for i = 0, 2 do
+		p.gem(9 + i * 4, 24.6, 1.8, PARCHMENT)
+	end
+	p.disc(13, 19, 2, Color3.fromHex("fff0c6"))
+	p.bar(12.4, 9.4, 2, 9, deep, -30)
+	p.disc(7.6, 6.6, 3.6, EMBER)
+	p.disc(7.6, 6.6, 1.6, Color3.fromHex("fff0c6"))
+	p.bar(18, 33.4, 28, 2, water, 0, 1)
+end
+
+function draw.tocker(p)
+	p.bar(18, 31, 24, 5, LEATHER, 0, 1)
+	p.bar(18, 24, 18, 10, LEATHER, 0, 1)
+	p.bar(18, 15, 13, 10, LEATHER, 0, 1)
+	p.bar(18, 7.4, 8, 6, LEATHER, 0, 1)
+	p.bar(20.6, 15.6, 2.2, 23, PARCHMENT, 18, 1)
+	p.gem(23, 9, 4, BRASS)
+	p.disc(18, 27, 2, BRASS)
+end
+
+function draw.shade(p)
+	local night, dusk = Color3.fromHex("3a3360"), Color3.fromHex("9a90e0")
+	p.bar(18, 25, 18, 18, night, 0, 6)
+	p.disc(18, 17, 6.4, dusk)
+	p.bar(18, 12.6, 25, 3.4, night, 0, 1.6)
+	p.gem(18, 8, 6, night)
+	p.bar(15.6, 17.4, 3, 1.8, Color3.fromHex("fff0c6"), 0, 0.8)
+	p.bar(20.6, 17.4, 3, 1.8, Color3.fromHex("fff0c6"), 0, 0.8)
+	p.bar(14, 28, 8, 6, PARCHMENT, 10, 1)
+	p.bar(22, 28, 8, 6, PARCHMENT, -10, 1)
+end
+
+function draw.sunspot(p)
+	for i = 0, 3 do
+		p.bar(18, 18, 3.6, 33, if i % 2 == 0 then EMBER else BRASS, i * 45, 1.6)
+	end
+	p.disc(18, 18, 9.6, EMBER)
+	p.disc(18, 18, 6, Color3.fromHex("fff0c6"))
+end
+
+-- The Callings (Shared/Callings).
+function draw.calling_spark(p)
+	p.gem(18, 13, 11, EMBER)
+	p.gem(18, 15, 5.4, Color3.fromHex("fff0c6"))
+	p.bar(18, 30, 18, 3, BRASS, 0, 1)
+	p.bar(9, 26, 2, 10, BRASS, 0, 1)
+	p.bar(27, 26, 2, 10, BRASS, 0, 1)
+end
+
+function draw.calling_bombardier(p)
+	p.disc(16, 21, 11, DARK)
+	p.disc(12, 17, 3, STEEL)
+	p.bar(24, 11, 5, 5, STEEL, 40, 1)
+	p.bar(28, 7, 2, 7, PARCHMENT, 45, 1)
+	p.gem(31, 4.4, 5, EMBER)
+end
+
+function draw.calling_lamplighter(p)
+	p.disc(18, 19, 14, Color3.fromHex("5a4a2c"))
+	p.bar(18, 19, 13, 16, BRASS, 0, 3)
+	p.bar(18, 19, 9, 12, Color3.fromHex("fff0c6"), 0, 2)
+	p.gem(18, 19, 5, EMBER)
+	p.bar(18, 9, 16, 3, LEATHER, 0, 1)
+	p.bar(18, 29, 16, 3, LEATHER, 0, 1)
+	p.bar(18, 5, 5, 4, BRASS, 0, 1)
+end
+
+function draw.calling_dancer(p)
+	local rose = Color3.fromHex("f3a6c0")
+	p.disc(24, 8, 4.4, rose)
+	p.bar(20, 18, 6, 14, rose, 30, 3)
+	p.bar(12, 27, 4, 12, rose, 60, 2)
+	p.bar(24, 27, 4, 12, rose, -20, 2)
+	p.bar(7, 11, 9, 2, PARCHMENT, 0, 1)
+	p.bar(6, 17, 7, 2, PARCHMENT, 0, 1)
+end
+
+function draw.calling_waxwright(p)
+	local wax, dim = Color3.fromHex("f0dcb0"), Color3.fromHex("c8a870")
+	p.bar(18, 22, 16, 16, wax, 0, 4)
+	p.disc(18, 11.4, 5, wax)
+	p.bar(7.6, 22, 5, 13, dim, 0, 2)
+	p.bar(28.4, 22, 5, 13, dim, 0, 2)
+	p.gem(18, 4, 5, EMBER)
+	p.disc(16.2, 11.4, 0.9, DARK)
+	p.disc(19.8, 11.4, 0.9, DARK)
+	p.bar(18, 32.6, 13, 4, dim, 0, 1)
+end
+
+function draw.calling_gambler(p)
+	local back = Color3.fromHex("6a58a8")
+	p.bar(12, 19, 14, 22, PARCHMENT, -14, 2)
+	p.bar(23, 19, 14, 22, back, 12, 2)
+	p.gem(23, 19, 7, Color3.fromHex("d8c8ff"))
+	p.gem(11.4, 18.6, 6, BLOOD)
+end
+
+function draw.calling_warden(p)
+	local steel = Color3.fromHex("9fc4e8")
+	p.bar(18, 13, 24, 16, steel, 0, 3)
+	p.gem(18, 21, 11.6, steel)
+	p.bar(18, 16, 4, 20, Color3.fromHex("5a7a9c"), 0, 1)
+	p.bar(18, 13, 18, 4, Color3.fromHex("5a7a9c"), 0, 1)
+end
+
+function draw.calling_lifelight(p)
+	local leaf = Color3.fromHex("a8e0b0")
+	p.disc(18, 18, 13, Color3.fromHex("3c5a44"))
+	p.bar(18, 18, 6, 17, leaf, 0, 2)
+	p.bar(18, 18, 17, 6, leaf, 0, 2)
+	p.gem(30, 7, 5, Color3.fromHex("fff0c6"))
+end
+
 -- Draws one. `scale` makes it larger than its 36 x 36.
 function Icons.draw(name: string, parent: Instance, at: UDim2, scale: number?, props: { [string]: any }?): Frame
 	local box = Ui.frame(parent, {

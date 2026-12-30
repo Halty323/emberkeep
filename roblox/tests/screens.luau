@@ -101,6 +101,11 @@ roblox.implementMethod("Model", "GetPivot", function()
 end)
 
 -- The ground is flat, at nought.
+roblox.implementMethod("Workspace", "BulkMoveTo", function(_, parts, places)
+	for i, part in parts do
+		part.CFrame = places[i]
+	end
+end)
 roblox.implementMethod("Workspace", "Raycast", function(_, from, delta)
 	if from.Y >= 0 and from.Y + delta.Y <= 0 then
 		return { Position = roblox.Vector3.new(from.X, 0, from.Z), Normal = roblox.Vector3.new(0, 1, 0) }
@@ -2062,6 +2067,89 @@ test("Every sleeping thing has a card, a picture and a gift that exist", functio
 	end
 end)
 
+test("Every foe has an outline of its own, of at most six parts", function()
+	local client = open({ Level = 12, InRun = true })
+	local Looks, FoeKinds = client.shared("FoeLooks"), client.shared("Foes")
+	local seen = {}
+	for kind, def in FoeKinds do
+		if type(def) ~= "table" or not def.health or def.boss or def.champion then
+			continue
+		end
+		local raid = kind == "dawnling" or kind == "duskling" or kind == "chorister" or kind == "courtier"
+		if
+			raid
+			or string.find(kind, "^dummy")
+			or kind == "brood"
+			or kind == "effigy"
+			or kind == "bulb"
+			or (def.inert and kind ~= "lure")
+		then
+			continue -- a raid's, the yard's and a boss's own things
+		end
+		assert(Looks.byKind[kind], `{kind} has a look`)
+		local parts = Looks.parts(kind, 2, 4)
+		assert(#parts >= 1 and #parts <= Looks.MOST, `{kind}: {#parts} parts`)
+		local shape = {}
+		for _, p in parts do
+			table.insert(shape, `{p.shape} {p.size} {p.at.Position}`)
+			local cf = Looks.joint(p, 1.2, 3, 1, 1)
+			assert(cf.Position == cf.Position, `{kind}: a limb goes nowhere`)
+		end
+		local key = table.concat(shape, "|")
+		assert(not seen[key], `{kind} looks like {seen[key]}`)
+		seen[key] = kind
+		for _, striking in { true, false } do
+			local up, lean = Looks.posture(kind, 1.7, 1, 2, striking)
+			assert(up and up >= 0 and up < 4 and lean, `{kind} keeps to the floor`)
+		end
+	end
+end)
+
+test("Foes wear their outlines on this screen, and take them off with the body", function()
+	local client = open({ Level = 12, InRun = true })
+	local Bodies = client.module("FoeBodies")
+	local Instance, CFrame, Vector3 = roblox.Instance, roblox.CFrame, roblox.Vector3
+	local run = Instance.new("Folder")
+	run.Name = "Run"
+	local folder = Instance.new("Folder")
+	folder.Name = "Foes"
+	folder.Parent = run
+	run.Parent = client.workspace
+	local Looks, Kinds = client.shared("FoeLooks"), client.shared("Foes")
+	local models = {}
+	for kind in Looks.byKind do
+		local model = Instance.new("Model")
+		model.Name = kind
+		model:SetAttribute("R", 2)
+		model:SetAttribute("H", 4)
+		local body = Instance.new("Part")
+		body.Name = "Body"
+		body.Size = Vector3.new(4, 4, 4)
+		body.Color = Kinds[kind].color
+		body.Transparency = 0.35
+		body.CFrame = CFrame.new(#models * 6, 3, 0)
+		body.Parent = model
+		model.PrimaryPart = body
+		model.Parent = folder
+		table.insert(models, model)
+	end
+	Bodies.step(0.02)
+	for _, model in models do
+		local want = #Looks.parts(model.Name, 2, 4)
+		assert(#model:GetChildren() == want + 1, model.Name)
+	end
+	-- One under water fades with its body.
+	local first = models[1]
+	first.PrimaryPart.Transparency = 1
+	Bodies.step(0.02)
+	for _, p in first:GetChildren() do
+		assert(p.Transparency > 0.95, `{p.Name} can still be seen`)
+	end
+	first:Destroy()
+	Bodies.step(0.02)
+	assert(Bodies.worn[first] == nil, "forgotten")
+end)
+
 test("Felled on the first floor nothing wakes, and with nothing to tell the receipt comes at once", function()
 	local client = open({ Level = 12, InRun = true })
 	client.module("Menus").start()
@@ -2094,7 +2182,7 @@ test("A choice left on the table waits in the Hearth, behind the Climb stone", f
 	assert(Tabs.waiting(), "a flame on the stone")
 	Panels.open(2)
 	has(client, "Choose what wakes")
-	has(client, "Awake in your tower: 0 of 12")
+	has(client, "Awake in your tower: 0 of 22")
 	has(client, client.shared("Waking").LESSONS.cellar)
 	signalOf(named(client, "Wake_lamp_thief"), "Activated").fire()
 	local sent = lastAsk("Meta")
@@ -2102,7 +2190,7 @@ test("A choice left on the table waits in the Hearth, behind the Climb stone", f
 	client.receive("Meta", remembering(client, { woken = { "lamp_thief" }, fresh = { "lamp_thief" } }))
 	client.module("Panel").refresh()
 	assert(not Tabs.waiting())
-	has(client, "Awake in your tower: 1 of 12")
+	has(client, "Awake in your tower: 1 of 22")
 	has(client, "Next climb: Pocket Dark")
 end)
 
@@ -2114,7 +2202,7 @@ test("The wall of deeds: how far along, what is done, and three pins", function(
 	client.module("ClimbPanel").open(3)
 	has(client, "1 of 17 deeds done")
 	has(client, "41 / 100")
-	has(client, "Done. Kept for you.")
+	has(client, "Open to you")
 	assert(named(client, "Pin_dancer") == nil, "a deed done needs no pin")
 	assert(named(client, "Pin_bombardier").Text == "Pinned")
 	signalOf(named(client, "Pin_lamplighter"), "Activated").fire()
@@ -2128,6 +2216,28 @@ test("The wall of deeds: how far along, what is done, and three pins", function(
 		end
 	end
 	assert(stones == 17 and lit == 1, `{stones} stones, {lit} lit`)
+end)
+
+test("The Calling tab: what is open can be chosen, the rest says how to open it", function()
+	local client = open({ Level = 12 })
+	local state = remembering(client, nil, { counts = { bombardier = 13 }, done = { dancer = true } })
+	state.calling = "dancer"
+	client.receive("Meta", state)
+	client.module("ClimbPanel").open(1)
+	has(client, "You climb as: <b>Dancer</b>")
+	client.module("Panel").close()
+	client.module("ClimbPanel").open(4)
+	for _, calling in client.shared("Callings").list do
+		has(client, calling.name)
+		has(client, calling.gives)
+		assert(client.module("Icons").has("calling_" .. calling.id), `{calling.id} has a picture`)
+	end
+	has(client, "Fell 20 foes with bombs (13 of 20)")
+	has(client, "CHOSEN")
+	assert(not named(client, "Calling_bombardier"):IsA("TextButton"), "a closed one is no button")
+	signalOf(named(client, "Calling_spark"), "Activated").fire()
+	local sent = lastAsk("Meta")
+	assert(sent.op == "calling" and sent.id == "spark")
 end)
 
 test("Pinned deeds are on the screen during a climb", function()

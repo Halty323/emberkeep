@@ -109,9 +109,9 @@ local function home(rig, w, h)
 		wins = 1,
 		mastery = { b = { cellar = 3, cistern = 1, crypt = 1 } },
 		waking = {
-			woken = { "tethered", "grand_mimic", "haunted" },
+			woken = { "tethered", "grand_mimic", "haunted", "mimic", "angler", "sunspot" },
 			fresh = { "haunted" },
-			offer = { "mirrored", "duelist", "lamp_thief" },
+			offer = { "mirrored", "duelist", "doorkeeper" },
 			grudge = {
 				name = "Old Tamsin Who Waited",
 				kind = "charger",
@@ -124,9 +124,10 @@ local function home(rig, w, h)
 		},
 		deeds = {
 			counts = { lamplighter = 41, bombardier = 13, lamplit_choir = 6 },
-			done = { wax_twin = true, observatory = true, dancer = true },
+			done = { wax_twin = true, observatory = true, dancer = true, waxwright = true, warden = true },
 			pins = { "lamplighter", "lamplit_choir" },
 		},
+		calling = "dancer",
 		daily = daily,
 		weekly = weekly,
 		heatUnlocked = 6,
@@ -173,6 +174,27 @@ function Scenes.greats(rig, w, h)
 		line = "You can carry only one. It changes how you play from here on.",
 		options = { relicCard(client, "moth_queen", book), relicCard(client, "comet_stride", book), relicCard(client, "orbit_heart", book) },
 	})
+	return client
+end
+
+-- The most a choice can hold: a boss's three, one for Treasure Sense and a
+-- Gambler's, face down.
+function Scenes.gamble(rig, w, h)
+	local client = run(rig, w, h)
+	local book = client.shared("Forge").starters(21)[2]
+	local options = {}
+	for _, id in { "short_fuse", "warm_wax", "backwards_ink", "shattered_star" } do
+		table.insert(options, relicCard(client, id, book))
+	end
+	table.insert(options, {
+		name = "Face down",
+		description = "It could be anything. Rare ones like to hide.",
+		rarity = "unknown",
+		tag = "THE GAMBLE",
+		color = client.shared("Callings").byId.gambler.color,
+		take = "Turn it over",
+	})
+	client.receive("Offer", { kind = "relic", key = "boss:1", title = "Choose a relic", options = options })
 	return client
 end
 
@@ -389,7 +411,7 @@ end
 
 -- The first page after a climb: a grudge, a deed and three cards.
 local CHANGED = {
-	wake = { "mirrored", "grand_mimic", "lamp_thief" },
+	wake = { "mirrored", "grand_mimic", "pilferer" },
 	grudge = {
 		name = "Grizzock of the Third Step",
 		kind = "a clinker",
@@ -511,6 +533,7 @@ end
 Scenes.climb = panel("ClimbPanel")
 Scenes.tower = panel("ClimbPanel", 2)
 Scenes.deeds = panel("ClimbPanel", 3)
+Scenes.callings = panel("ClimbPanel", 4)
 Scenes.quests = panel("QuestsPanel", 1)
 Scenes.calendar = panel("QuestsPanel", 3)
 Scenes.events = panel("EventsPanel", 1)

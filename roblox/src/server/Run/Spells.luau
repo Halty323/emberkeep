@@ -52,12 +52,63 @@ local function geometryParams(run): RaycastParams
 	return run.rayParams
 end
 
-function Spells.wallHit(run, from: Vector3, to: Vector3): RaycastResult?
+-- Where a Doorkeeper's door stops the way from one point to another. Only
+-- its face does: from behind, the door is no use to anyone.
+local function doorHit(foe, from: Vector3, delta: Vector3)
+	local door = foe.bigDoor
+	local face = foe.facing
+	local plane = foe.position + face * door.ahead
+	local was = (from - plane):Dot(face)
+	local toward = -delta:Dot(face)
+	if was <= 0 or toward < was then
+		return nil
+	end
+	local at = from + delta * (was / toward)
+	local across = (at - plane):Dot(face:Cross(Vector3.yAxis))
+	if math.abs(across) > door.w / 2 or at.Y > plane.Y + door.h + 0.4 or at.Y < plane.Y - 1 then
+		return nil
+	end
+	return { Position = at + face * 0.35, Normal = face, Distance = (at - from).Magnitude, door = foe }
+end
+
+-- Whether a foe's own door keeps a spell off it on the way from a to b: a
+-- wide one would reach round the wood otherwise.
+function Spells.doored(foe, a: Vector3, b: Vector3): boolean
+	local door = foe.bigDoor
+	if not door or door.downUntil then
+		return false
+	end
+	local plane = foe.position + foe.facing * door.ahead
+	if (a - plane):Dot(foe.facing) <= 0 or a.Y > plane.Y + door.h + 1 then
+		return false
+	end
+	return (b - plane):Dot(foe.facing) >= 0 or doorHit(foe, a, b - a) ~= nil
+end
+
+-- The first wall between two points, or the first raised door: those stop
+-- what climbers cast. `open` is for what goes through doors: a foe's own
+-- shots, and its eyes.
+function Spells.wallHit(run, from: Vector3, to: Vector3, open: boolean?): any
 	local delta = to - from
 	if delta.Magnitude < 1e-4 then
 		return nil
 	end
-	return Workspace:Raycast(from, delta, geometryParams(run))
+	local wall: any = Workspace:Raycast(from, delta, geometryParams(run))
+	if open or not run.shields then
+		return wall
+	end
+	for i = #run.shields, 1, -1 do
+		local foe = run.shields[i]
+		if not foe.alive then
+			table.remove(run.shields, i)
+		elseif not foe.bigDoor.downUntil then
+			local hit = doorHit(foe, from, delta)
+			if hit and (not wall or hit.Distance < wall.Distance) then
+				wall = hit
+			end
+		end
+	end
+	return wall
 end
 
 -- Where along a segment a sphere at `center` (radius r, a standing body of
@@ -425,6 +476,8 @@ function Spells.cast(run, climber, aim: Vector3, assisted: boolean, letGo: boole
 	if assisted and (climber.stats.blind or 0) <= 0 then
 		dir = assist(run, origin, dir)
 	end
+	-- A Waxwright casts from the golem's hands.
+	origin, dir = run.Called.castFrom(run, climber, origin, dir)
 	Spells.makeNoise(run, origin, 1)
 	releaseSparks(run, climber, origin, dir)
 	local opts = run.Powers.castOptions(run, climber, gathered)
@@ -440,8 +493,8 @@ function Spells.cast(run, climber, aim: Vector3, assisted: boolean, letGo: boole
 			task.delay(book.burstGap * (b - 1), function()
 				local r = Party.root(climber)
 				if r and not climber.downed and run.phase == "play" then
-					local o = r.Position + Vector3.new(0, 1.4, 0) + flat(dir) * 2
-					Spells.fireProjectiles(run, climber, o, dir, opts)
+					local o, way = run.Called.again(run, climber, r.Position + Vector3.new(0, 1.4, 0), dir)
+					Spells.fireProjectiles(run, climber, o, way, opts)
 				end
 			end)
 		end
@@ -635,7 +688,7 @@ function Spells.ray(run, climber, origin: Vector3, dir: Vector3, damage: number,
 		local stop = if wall then wall.Position else target
 		local hits = {}
 		for _, foe in run.foes do
-			if foe.alive and foe.targetable and not hitIds[foe.id] then
+			if foe.alive and foe.targetable and not hitIds[foe.id] and not Spells.doored(foe, p, stop) then
 				local t = touch(p, stop, run.Foes.center(foe), foe.radius + 0.9 * stats.size, Spells.low(foe), Spells.top(foe))
 				if t then
 					table.insert(hits, { t = t, foe = foe })
@@ -754,6 +807,9 @@ local function shardStats(climber, element: string?, homing: number)
 		stats[k] = 0
 	end
 	stats.homing = homing
+	-- What a shard sets off throws no more shards: two that each throw two
+	-- would never end (Kaleidoscope, Splinters).
+	stats.shard = 1
 	return stats
 end
 
@@ -921,8 +977,9 @@ end
 
 -- A shove on a climber's character. Characters move on their own client,
 -- so the client applies it.
-function Spells.push(run, climber, velocity: Vector3)
-	Spells.fx(run, { t = "push", u = climber.player.UserId, v = velocity })
+-- `up`, when given, is how fast it goes up, whatever it did before.
+function Spells.push(run, climber, velocity: Vector3, up: number?)
+	Spells.fx(run, { t = "push", u = climber.player.UserId, v = velocity, y = up })
 end
 
 -- One spell hit on a foe, with everything that answers a hit.
@@ -1315,7 +1372,7 @@ local function stepFriendly(run, shot, dt: number)
 	local stop = if wall then wall.Position else to
 	local hits = {}
 	for _, foe in run.foes do
-		if foe.alive and foe.targetable and not shot.hit[foe.id] then
+		if foe.alive and foe.targetable and not shot.hit[foe.id] and not Spells.doored(foe, from, stop) then
 			local t = touch(from, stop, run.Foes.center(foe), foe.radius + shot.radius, Spells.low(foe), Spells.top(foe))
 			if t then
 				table.insert(hits, { t = t, foe = foe })
@@ -1441,7 +1498,7 @@ local function stepHostile(run, shot, dt: number)
 	if run.wind then
 		to += run.wind * dt
 	end
-	local wall = Spells.wallHit(run, from, to)
+	local wall = Spells.wallHit(run, from, to, true)
 	local stop = if wall then wall.Position else to
 	for _, climber in run.climbersList do
 		if not climber.downed then
@@ -1483,6 +1540,12 @@ local function stepHostile(run, shot, dt: number)
 	local twin = run.Greats.twinHit(run, from, stop, shot.radius)
 	if twin then
 		run.Greats.strikeTwin(run, twin)
+		endShot(run, shot)
+		return
+	end
+	local molded = run.Called.golemHit(run, from, stop, shot.radius)
+	if molded then
+		run.Called.strikeGolem(run, molded)
 		endShot(run, shot)
 		return
 	end

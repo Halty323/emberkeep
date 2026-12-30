@@ -3,7 +3,7 @@
 -- against them, which bosses have learned from being beaten, and how all of
 -- that shapes the next climb.
 --
---   woken    things asleep in the tower: elite traits and champions. After
+--   woken    things asleep in the tower: elite traits, champions and foes. After
 --            a climb that cleared a floor the player picks one card, and
 --            that thing is part of the tower from then on. It is certain to
 --            be in the very next climb, and its gift (a relic or a held
@@ -33,12 +33,13 @@ local Waking = {}
 
 export type Gift = { kind: string, id: string } -- kind: relic or item
 export type Thing = {
-	id: string, -- an elite trait or a champion's foe kind
-	kind: string, -- elite or champion
+	id: string, -- an elite trait or a foe kind
+	kind: string, -- elite, champion or foe
 	name: string,
 	line: string, -- what it does, for its card
 	gift: Gift,
 	color: Color3,
+	home: string?, -- the floor a foe keeps to; none: it turns up on any
 }
 export type Grudge = {
 	name: string,
@@ -70,8 +71,25 @@ export type Record = {
 	grudge: Grudge?,
 }
 
-local function thing(id: string, kind: string, name: string, line: string, giftKind: string, gift: string, color: string): Thing
-	return { id = id, kind = kind, name = name, line = line, gift = { kind = giftKind, id = gift }, color = Color3.fromHex(color) }
+local function thing(
+	id: string,
+	kind: string,
+	name: string,
+	line: string,
+	giftKind: string,
+	gift: string,
+	color: string,
+	home: string?
+): Thing
+	return {
+		id = id,
+		kind = kind,
+		name = name,
+		line = line,
+		gift = { kind = giftKind, id = gift },
+		color = Color3.fromHex(color),
+		home = home,
+	}
 end
 
 Waking.list = {
@@ -135,19 +153,58 @@ Waking.list = {
 	),
 	thing("duelist", "champion", "The Duelist", "One on one: dashes, parries and honest tells.", "item", "parry_glove", "e06a5a"),
 	thing("bellringer", "champion", "The Bellringer", "Every toll changes the beat of the whole room.", "item", "stopped_watch", "d8c07a"),
+	thing(
+		"doorkeeper",
+		"foe",
+		"The Doorkeeper",
+		"Its door stops every spell. Go round it, or dash right through.",
+		"relic",
+		"spring_heels",
+		"b08a5a"
+	),
+	thing("pilferer", "foe", "The Pilferer", "Steals coins and runs. Catch it for twice what it took.", "relic", "coin_shot", "a9b86a"),
+	thing("mender", "foe", "The Mender", "Heals its friends along a thread. Walk through it.", "relic", "tug_rope", "f0a8b8"),
+	thing("kegling", "foe", "The Kegling", "A keg on legs with a lit fuse. Pop it among its friends.", "relic", "powder_trail", "ff9a5a"),
+	thing(
+		"sighter",
+		"foe",
+		"The Sighter",
+		"Draws a line of light, then fires along it. Get behind a pillar.",
+		"relic",
+		"shadow_cloak",
+		"e06a5a"
+	),
+	thing("mimic", "foe", "The Mimic", "Not every chest is one. Watch for the blink, and strike first.", "relic", "trophy_hook", "e0b050"),
+	thing("angler", "foe", "The Angler", "That light over the water is its lure. Shoot it.", "relic", "leaky_boots", "6fc0c4", "cistern"),
+	thing("tocker", "foe", "The Tocker", "It moves only while you do. Stand still and aim.", "relic", "porcelain_doll", "d8c890", "belfry"),
+	thing(
+		"shade",
+		"foe",
+		"The Keeper's Shade",
+		"Dashes and casts as you do. Strike while it is winded.",
+		"relic",
+		"keepers_mirror",
+		"9a90e0",
+		"hearth"
+	),
+	thing("sunspot", "foe", "The Sunspot", "Burning floor that spreads. Strike it early.", "relic", "second_sun", "ffb04a", "hearth"),
 } :: { Thing }
 
 Waking.byId = {} :: { [string]: Thing }
 Waking.ELITES = {} :: { string }
 Waking.CHAMPIONS = {} :: { string }
+Waking.FOES = {} :: { string }
 for _, t in Waking.list do
 	Waking.byId[t.id] = t
-	table.insert(if t.kind == "elite" then Waking.ELITES else Waking.CHAMPIONS, t.id)
+	table.insert(if t.kind == "elite" then Waking.ELITES elseif t.kind == "champion" then Waking.CHAMPIONS else Waking.FOES, t.id)
 end
 
 Waking.CARDS = 3 -- cards to choose from after a climb
 Waking.CHAMPION_CHANCE = 0.5 -- of a champion on a floor above the first
 Waking.GRUDGE_RELICS = 3 -- the most a grudge can hold
+Waking.GUESTS = 3 -- how many kinds of woken foes a floor has, besides those at home there
+Waking.GUEST_WEIGHT = 1 -- in a floor's crowd (its own foes add up to about ten)
+Waking.FAR_HOME = 3 -- a fresh foe that lives higher than this comes down to meet you
 
 -- What each boss does from its first defeat on (server Kinds/Lessons).
 Waking.LESSONS = {
@@ -231,11 +288,11 @@ end
 
 -- Choosing what wakes -------------------------------------------------------------
 
--- The cards after a climb, in an order of the player's own: a trait and a
--- champion while both still sleep, and one more of either.
+-- The cards after a climb, in an order of the player's own: a trait, a
+-- champion and a foe while all three still sleep, or else more of the rest.
 function Waking.offer(record: Record, user: number): { string }
 	local rng = Rng.derive("waking", user, #record.woken)
-	local asleep = { elite = {}, champion = {} } :: { [string]: { string } }
+	local asleep = { elite = {}, champion = {}, foe = {} } :: { [string]: { string } }
 	for _, t in Waking.list do
 		if not table.find(record.woken, t.id) then
 			table.insert(asleep[t.kind], t.id)
@@ -249,8 +306,9 @@ function Waking.offer(record: Record, user: number): { string }
 	end
 	take(asleep.elite)
 	take(asleep.champion)
+	take(asleep.foe)
 	local rest = {}
-	for _, list in { asleep.elite, asleep.champion } do
+	for _, list in { asleep.elite, asleep.champion, asleep.foe } do
 		for _, id in list do
 			table.insert(rest, id)
 		end
@@ -337,7 +395,7 @@ end
 function Waking.kindName(kind: string): string
 	local t = Waking.byId[kind]
 	if t then
-		return t.name
+		return if t.kind == "foe" then "a " .. string.gsub(t.name, "^The ", "") else t.name
 	end
 	for _, floor in Floors.list do
 		if floor.boss.kind == kind then
@@ -507,14 +565,52 @@ end
 export type Placed = {
 	champion: { room: string, id: string, fresh: boolean }?,
 	elites: { [string]: string }, -- room id -> the fresh trait certain to be there
+	foes: { [string]: string }, -- room id -> the fresh foe certain to be there
 	grudges: { [string]: { number } }, -- room id -> which of the tower's grudges
 	boss: { number }, -- grudges the floor's boss carries on
 }
 
+-- The floor of a climb a fresh foe is met on: its own, or the first; one
+-- that lives far up, or on a floor this climb does not pass, comes down to
+-- the second.
+function Waking.meets(id: string, seed: number): number
+	local home = Waking.byId[id].home
+	if not home then
+		return 1
+	end
+	local at = table.find(Floors.climb(seed).themes, home)
+	return if at and at <= Waking.FAR_HOME then at else 2
+end
+
+export type Guest = { kind: string, weight: number, cap: number, guest: boolean }
+
+-- The woken foes in a floor's crowd: those that live there, and a few of
+-- the others, a different few on every floor.
+function Waking.guests(tower: Tower, seed: number, number: number, floorId: string): { Guest }
+	local out: { Guest } = {}
+	local free = {}
+	for _, id in tower.woken do
+		local t = Waking.byId[id]
+		if t.kind == "foe" then
+			if t.home == floorId then
+				table.insert(out, { kind = id, weight = Waking.GUEST_WEIGHT * 1.5, cap = 1, guest = true })
+			elseif not t.home then
+				table.insert(free, id)
+			end
+		end
+	end
+	local rng = Rng.derive("guests", seed, number)
+	for _ = 1, math.min(Waking.GUESTS, #free) do
+		local id = table.remove(free, rng:int(1, #free)) :: string
+		table.insert(out, { kind = id, weight = Waking.GUEST_WEIGHT, cap = if id == "kegling" then 2 else 1, guest = true })
+	end
+	return out
+end
+
 -- Decided apart from the layout, with its own dice: waking something never
 -- moves a wall.
 function Waking.place(plan: FloorGen.FloorPlan, tower: Tower): Placed
-	local out: Placed = { champion = nil, elites = {}, grudges = {}, boss = {} }
+	local out: Placed = { champion = nil, elites = {}, foes = {}, grudges = {}, boss = {} }
 	local rng = Rng.derive("woken", plan.seed, plan.number)
 	local rooms = {}
 	for _, id in plan.order do
@@ -530,9 +626,16 @@ function Waking.place(plan: FloorGen.FloorPlan, tower: Tower): Placed
 	end
 	-- Fresh wakings come first: one champion a floor, traits from the first
 	-- fight of the first floor on.
-	local freshChampions, freshElites = {}, {}
+	local freshChampions, freshElites, freshFoes = {}, {}, {}
 	for _, id in tower.fresh do
-		table.insert(if Waking.byId[id].kind == "champion" then freshChampions else freshElites, id)
+		local kind = Waking.byId[id].kind
+		if kind == "champion" then
+			table.insert(freshChampions, id)
+		elseif kind == "elite" then
+			table.insert(freshElites, id)
+		elseif Waking.meets(id, plan.seed) == plan.number then
+			table.insert(freshFoes, id)
+		end
 	end
 	local champion = freshChampions[plan.number]
 	local fresh = champion ~= nil
@@ -570,6 +673,18 @@ function Waking.place(plan: FloorGen.FloorPlan, tower: Tower): Placed
 			if out.elites[room.id] == nil then
 				out.elites[room.id] = id
 			end
+		end
+	end
+	-- A foe takes a room nothing else woke in, while there is one.
+	for _, id in freshFoes do
+		local best = nil
+		for _, room in free do
+			if out.foes[room.id] == nil and (best == nil or (out.elites[best.id] ~= nil and out.elites[room.id] == nil)) then
+				best = room
+			end
+		end
+		if best then
+			out.foes[best.id] = id
 		end
 	end
 	for i, held in tower.grudges do

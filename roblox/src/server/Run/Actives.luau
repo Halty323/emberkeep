@@ -410,6 +410,7 @@ function Actives.use(run, climber)
 	if reason then
 		return refuse(climber, reason)
 	end
+	run.Tricks.used(run, climber, def, handlers[def.handler])
 	climber.coins -= def.coinCost
 	climber.activeWait = def.cooldown
 	climber.summary.itemsUsed = (climber.summary.itemsUsed or 0) + 1
@@ -469,15 +470,17 @@ function Actives.placeBomb(run, climber)
 	Party.publish(climber)
 end
 
--- Powder Heart: a small one, left where a dash begins.
-function Actives.dropPowder(run, climber, small: { fuse: number, radius: number, damage: number })
+-- Powder Heart: a small one, left where a dash begins. Powder Trail: one
+-- where a foe fell.
+function Actives.dropPowder(run, climber, small: { fuse: number, radius: number, damage: number }, where: Vector3?)
 	local root = Party.root(climber)
 	if not root or run.phase ~= "play" then
 		return
 	end
-	local at = run.Foes.groundOf(run, root.Position)
+	local at = run.Foes.groundOf(run, where or root.Position)
 	local part = bombModel(run, at)
 	part.Size = Vector3.one * 1.2
+	run.bombs = run.bombs or {}
 	table.insert(run.bombs, {
 		owner = climber,
 		position = at,
@@ -513,16 +516,17 @@ function Actives.detonate(run, bomb)
 			run.Foes.damage(
 				run,
 				foe,
-				bomb.damage or Actives.BOMB_DAMAGE,
+				bomb.damage or run.Called.bombDamage(run, climber, Actives.BOMB_DAMAGE),
 				{ owner = climber, cause = "blast", dir = flat(foe.position - at).Unit }
 			)
 			if not foe.alive and not foe.inert then
 				run.Memory.count(run, climber, "bombardier")
+				run.Tricks.bombed(run, climber, foe)
 			end
 		end
 	end
 	local root = Party.root(climber)
-	local safe = (climber.stats.powder_heart or 0) > 0
+	local safe = (climber.stats.powder_heart or 0) > 0 or run.Called.is(climber, "bombardier")
 	if root and not safe and not climber.downed and flat(root.Position - at).Magnitude < radius then
 		climber.lastHarm = "Your own bomb"
 		run.Director.hurtClimber(run, climber, Actives.BOMB_SELF_DAMAGE, "Your own bomb")

@@ -2,7 +2,8 @@
 -- The tower's memory inside a climb (rules: Shared/Waking and Shared/Deeds).
 --
 --   * Puts what is woken into the floors: a champion in a room of its own, a
---     fresh trait on a certain elite, and the gift each one brings.
+--     fresh trait on a certain elite, a fresh foe in a certain fight, and
+--     the gift each one brings.
 --   * Lets a grudge wait on its floor: it has a name, more life than its
 --     kind, casts the climber's old book and gives back what it took.
 --   * Knows which bosses have learned from being beaten.
@@ -75,7 +76,7 @@ function Memory.markOf(run, roomId: string): string?
 			return "grudge"
 		end
 	end
-	return if placed.elites[roomId] then "woken" else nil
+	return if placed.elites[roomId] or placed.foes[roomId] then "woken" else nil
 end
 
 -- The climber a grudge is against, while they are here.
@@ -137,10 +138,34 @@ function Memory.reshape(run, room, plan, compose)
 			table.insert(plan, { kind = "charger", elite = trait })
 		end
 	end
+	-- A foe on its first evening takes someone's place.
+	local newcomer = placed.foes[room.id]
+	if newcomer then
+		local here = false
+		for _, entry in plan do
+			here = here or entry.kind == newcomer
+		end
+		for i = #plan, 1, -1 do
+			local entry = plan[i]
+			if not here and entry.elite == "" and not entry.partner and not FoeKinds[entry.kind].champion then
+				entry.kind = newcomer
+				here = true
+			end
+		end
+		if not here then
+			table.insert(plan, { kind = newcomer, elite = "" })
+		end
+	end
 	-- A grudge takes someone's place.
 	for _, index in placed.grudges[room.id] or {} do
 		local last = plan[#plan]
-		if Memory.owner(run, run.tower.grudges[index]) and #plan > 2 and last.elite == "" and not last.partner then
+		if
+			Memory.owner(run, run.tower.grudges[index])
+			and #plan > 2
+			and last.elite == ""
+			and not last.partner
+			and last.kind ~= newcomer
+		then
 			table.remove(plan)
 		end
 	end
@@ -212,6 +237,8 @@ local function comeBack(run, room, held, climber, rng)
 	foe.radius *= 1.2
 	foe.baseSize *= 1.2
 	foe.lift += foe.height * 0.1
+	run.Foes.sized(foe)
+	foe.model:SetAttribute("H", foe.height * 1.2)
 	carry(foe, held)
 	plate(foe, grudge.name, `beat {climber.player.DisplayName}{if grudge.wins > 1 then ` {grudge.wins} times` else ""}`, GRUDGE_COLOR)
 	return foe
@@ -265,9 +292,8 @@ function Memory.fightBegan(run, room)
 			end
 		end
 	end
-	local trait = placed.elites[room.id]
-	if trait then
-		local t = Waking.byId[trait]
+	for _, id in { placed.elites[room.id] or placed.foes[room.id] } do
+		local t = Waking.byId[id]
 		run.Director.announce(run, `Awake: {t.name}`, t.line, t.color)
 	end
 	for _, index in placed.grudges[room.id] or {} do
@@ -408,6 +434,15 @@ function Memory.roomCleared(run, room)
 		Loot.reliquary(run, at, 3, 1.2, `woken:{run.floorNumber}:{room.id}`, { Waking.byId[trait].gift.id })
 		run.Director.announce(run, "The tower gives something back", "What you woke brought a relic with it.", Waking.byId[trait].color)
 		met(run, trait)
+	end
+	local newcomer = placed.foes[room.id]
+	if newcomer then
+		placed.foes[room.id] = nil
+		-- Two at once stand apart.
+		local place = if trait then room.center - Vector3.new(9, 0, 0) else at
+		Loot.reliquary(run, place, 3, 1.2, `met:{run.floorNumber}:{room.id}`, { Waking.byId[newcomer].gift.id })
+		run.Director.announce(run, "The tower gives something back", "What you woke brought a relic with it.", Waking.byId[newcomer].color)
+		met(run, newcomer)
 	end
 	if placed.champion and placed.champion.room == room.id then
 		if not room.plan.awardsRelic and not trait then

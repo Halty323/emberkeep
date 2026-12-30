@@ -140,12 +140,17 @@ local function aimedAt(ctx, origin: Vector3, dir: Vector3): Vector3
 	local floor = run.world.origin.Y
 	local ahead = flat(dir)
 	local best, bestScore = nil, math.cos(math.rad(14))
-	-- With a Blindfold on, it is the floor you aim at and nothing else.
-	for _, foe in if (ctx.stats.blind or 0) > 0 then {} else run.foes do
+	-- With a Blindfold on, only a foe that stands in the line of the aim
+	-- counts, not one beside it.
+	local blind = (ctx.stats.blind or 0) > 0
+	for _, foe in run.foes do
 		if foe.alive and foe.targetable and not foe.inert then
 			local to = Vector3.new(foe.position.X - origin.X, 0, foe.position.Z - origin.Z)
 			if to.Magnitude > 0.5 and to.Magnitude < reach + 2 * S then
 				local score = to.Unit:Dot(ahead)
+				if blind and (to - ahead * to:Dot(ahead)).Magnitude > foe.radius then
+					continue
+				end
 				if score > bestScore and not Spells.wallHit(run, origin, run.Foes.center(foe)) then
 					best, bestScore = foe, score
 				end
@@ -486,7 +491,7 @@ local function beam(ctx, spell)
 		end
 		local found = {}
 		for _, foe in run.foes do
-			if foe.alive and foe.targetable and not spell.hit[foe.id] then
+			if foe.alive and foe.targetable and not spell.hit[foe.id] and not Spells.doored(foe, a, b) then
 				local low, top = Spells.low(foe), Spells.top(foe)
 				local t = Spells.touch(a, b, run.Foes.center(foe), foe.radius + spell.radius, low, top)
 				if t then
@@ -817,7 +822,8 @@ function Weaving.cast(run, climber, origin: Vector3, dir: Vector3, opts, now: nu
 			task.delay(rhythm.gap * (i - 1), function()
 				local at = handOf(climber)
 				if at and not climber.downed and going(run) and (climber.book == book or climber.second == book) then
-					Weaving.release(run, climber, at + flat(dir) * 2, dir, opts)
+					local from, way = run.Called.again(run, climber, at, dir)
+					Weaving.release(run, climber, from, way, opts)
 				end
 			end)
 		end
@@ -882,7 +888,7 @@ function Weaving.hostile(run, foe, book, target: Vector3, name: string?)
 	local function go(at: Vector3, d: Vector3, mirror: number, wait: number)
 		if body.id == "beam" then
 			local far = at + d * lines.path.reach * S
-			local wall = Spells.wallHit(run, at, far)
+			local wall = Spells.wallHit(run, at, far, true)
 			local stop = if wall then wall.Position else far
 			local a, b = run.Foes.groundOf(run, at), run.Foes.groundOf(run, stop)
 			Spells.fx(run, { t = "line", a = a, b = b, w = 0.9 * S, d = 0.8 + wait, c = FOE_COLOR })
@@ -895,7 +901,7 @@ function Weaving.hostile(run, foe, book, target: Vector3, name: string?)
 				burstAt(run.Foes.groundOf(run, at + d * step * 2.6 * S), 0.6 + wait + step * 0.22)
 			end
 		elseif #flying < Weaving.FOE_SHOTS then
-			local wall = Spells.wallHit(run, centre, at)
+			local wall = Spells.wallHit(run, centre, at, true)
 			if wall then
 				at = wall.Position - (at - centre).Unit * 0.5
 			end
@@ -1061,7 +1067,7 @@ function Weaving.step(run, shot, dt: number)
 			else
 				free = not shot.hit[foe.id]
 			end
-			local t = free and near(run, shot, from, stop, foe)
+			local t = free and not Spells.doored(foe, from, stop) and near(run, shot, from, stop, foe)
 			if t then
 				table.insert(found, { t = t, foe = foe })
 			end

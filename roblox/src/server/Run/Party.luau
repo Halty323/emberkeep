@@ -6,6 +6,7 @@
 -- The HUD reads these numbers from attributes on the Player.
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local Callings = require(Shared.Callings)
 local Config = require(Shared.Config)
 local Dashes = require(Shared.Dashes)
 local Death = require(Shared.Death)
@@ -220,9 +221,9 @@ function Party.dashCooldown(climber: Climber): number
 	return Config.DASH_COOLDOWN / (1 + climber.stats.dash_cd)
 end
 
--- Moth Wings: a second dash before the first is back.
+-- Moth Wings: a second dash before the first is back. A Dancer has one more.
 function Party.dashCount(climber: Climber): number
-	return if (climber.stats.wings or 0) > 0 then 2 else 1
+	return (if (climber.stats.wings or 0) > 0 then 2 else 1) + (if (climber :: any).calling == "dancer" then 1 else 0)
 end
 
 -- How many times as far as usual a dash goes (Comet Stride).
@@ -259,8 +260,20 @@ function Party.rebuild(climber: Climber)
 	for k, v in effects.stats do
 		extra[k] = (extra[k] or 0) + v
 	end
+	-- Trophy Hook: the trait of the last elite felled.
+	for k, v in c0.trophyStats or {} do
+		extra[k] = (extra[k] or 0) + v
+	end
+	-- What their Calling gives and takes.
+	local calling = Callings.byId[c0.calling or ""]
+	for k, v in if calling then calling.effects else {} do
+		extra[k] = (extra[k] or 0) + v
+	end
 	c0.extra = extra
 	climber.stats = Stats.fromRelics(relics, Death.statChanges(c0.curses), extra)
+	for k, v in if calling then calling.times else {} do
+		climber.stats[k] = (climber.stats[k] or 1) * v
+	end
 	if climber.stats.max_hp > oldMax then
 		climber.hp = math.min(climber.stats.max_hp, climber.hp + climber.stats.max_hp - oldMax)
 	end
@@ -438,7 +451,7 @@ function Party.tick(climber: Climber, dt: number)
 	-- A downed climber is a faint wisp.
 	local character = climber.player.Character
 	if character then
-		local want = if climber.downed then 0.65 else 0
+		local want = if climber.downed then 0.65 elseif c.cloaked then 0.5 else 0
 		for _, d in character:GetDescendants() do
 			if d:IsA("BasePart") and d.Name ~= "HumanoidRootPart" and d.Transparency ~= want and d.Transparency < 0.95 then
 				d.Transparency = want
@@ -481,6 +494,7 @@ function Party.clear(player: Player)
 			"DashCharges",
 			"DashReach",
 			"Jumps",
+			"Calling",
 		}
 	do
 		player:SetAttribute(name, nil)

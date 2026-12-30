@@ -391,7 +391,9 @@ end
 Greats.COMET_WIDTH = 1.3 * S
 Greats.COMET_SHARE = 2.2 -- what it strikes for, in bolts of the book
 
-local function comet(run, climber, root: BasePart, dir: Vector3)
+-- A dash that strikes all it passes, `width` studs to each side, for `share`
+-- bolts of the book. The Dancer's dash uses it too (Called).
+function Greats.sweep(run, climber, root: BasePart, dir: Vector3, width: number, share: number)
 	local book = climber.book
 	if not book then
 		return
@@ -405,14 +407,14 @@ local function comet(run, climber, root: BasePart, dir: Vector3)
 	run.Spells.fx(run, { t = "beam", a = from, b = to, c = book.color })
 	run.Spells.fx(run, { t = "ring", p = to - Vector3.new(0, 2.5, 0), r = 1.6 * S, c = book.color })
 	local stats = Stats.forSpell(climber.stats, book.effects)
-	local damage = run.Spells.baseDamage(climber) * Greats.COMET_SHARE
+	local damage = run.Spells.baseDamage(climber) * share
 	for _, foe in table.clone(run.foes) do
 		if not foe.alive or not foe.targetable or long < 0.5 then
 			continue
 		end
 		local along = math.clamp(flat(foe.position - from):Dot(flat(line).Unit), 0, long)
 		local at = from + line.Unit * along
-		if flat(foe.position - at).Magnitude < Greats.COMET_WIDTH + foe.radius then
+		if flat(foe.position - at).Magnitude < width + foe.radius then
 			-- Struck as the dash passes, not before.
 			task.delay(Config.DASH_TIME * 1.7 * along / long, function()
 				if going(run) and foe.alive then
@@ -517,7 +519,7 @@ function Greats.onDash(run, climber, dir: Vector3)
 		standTwin(run, climber, root)
 	end
 	if has(climber, "comet_stride") then
-		comet(run, climber, root, flat(dir).Unit)
+		Greats.sweep(run, climber, root, flat(dir).Unit, Greats.COMET_WIDTH, Greats.COMET_SHARE)
 	end
 	if has(climber, "powder_heart") then
 		run.Actives.dropPowder(run, climber, {

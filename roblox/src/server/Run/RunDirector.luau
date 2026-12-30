@@ -48,12 +48,14 @@ local Actives = require(script.Parent.Actives)
 local Traits = require(script.Parent.Traits)
 local TreePowers = require(script.Parent.TreePowers)
 local Altar = require(script.Parent.Altar)
+local Called = require(script.Parent.Called)
 local Foes = require(script.Parent.Foes)
 local Fights = require(script.Parent.Fights)
 local Folk = require(script.Parent.Folk)
 local Footing = require(script.Parent.Footing)
 local Gallery = require(script.Parent.Gallery)
 local Gifts = require(script.Parent.Gifts)
+local Tricks = require(script.Parent.Tricks)
 local Greats = require(script.Parent.Greats)
 local Guests = require(script.Parent.Guests)
 local Hazards = require(script.Parent.Hazards)
@@ -170,6 +172,9 @@ function RunDirector.hurtClimber(run, climber, amount: number, source: string)
 		Memory.count(run, climber, "warden")
 		return
 	end
+	if Tricks.passes(run, climber, now) then
+		return
+	end
 	local shieldBefore, wardsBefore = climber.shieldLeft, climber.wards
 	local landed = Party.hurt(climber, amount, os.clock(), function(c)
 		RunDirector.announce(
@@ -240,6 +245,7 @@ function RunDirector.giveRelic(run, climber, id: string)
 	if relic and relic.rarity == "great" then
 		Greats.taken(run, climber, id)
 	end
+	Tricks.taken(climber, id)
 	discover(climber, id)
 end
 
@@ -497,6 +503,7 @@ function RunDirector.saveClimb(run)
 		curses = curses,
 		tuned = tuned,
 		told = (climber :: any).told,
+		calling = (climber :: any).calling,
 		summary = summary,
 		discoveries = table.clone(climber.summary.newDiscoveries),
 		roomsCleared = run.roomsCleared,
@@ -586,6 +593,8 @@ local function loadTree(run, climber)
 			return
 		end
 		climber.treeSet = Growth.forClimb(data)
+		-- A climb picked up goes on as it was, whatever is chosen by now.
+		Called.take(run, climber, if run.resume and data.resume then data.resume.calling else data.calling)
 		-- The gifts that can turn up are those of what they woke themselves.
 		climber.woken = if run.remembers or run.mode.practice then table.clone(data.waking.woken) else {}
 		climber.last = data.folk.last
@@ -826,6 +835,7 @@ function RunDirector.removeClimber(run, player: Player)
 		end
 	end
 	Greats.clear(climber)
+	Called.clear(climber)
 	Party.clear(player)
 	refreshPartySize(run)
 	if run.phase ~= "results" then
@@ -1235,6 +1245,9 @@ local function buildFloor(run, players: { Player })
 			for id in placed.elites do
 				keep[id] = true
 			end
+			for id in placed.foes do
+				keep[id] = true
+			end
 			if placed.champion then
 				keep[placed.champion.room] = true
 			end
@@ -1350,6 +1363,9 @@ function RunDirector.toFloor(run, number: number)
 	Gifts.clearFloor(run)
 	Rules.clearFloor(run)
 	Greats.clearFloor(run)
+	for _, climber in run.climbersList do
+		Called.clear(climber)
+	end
 	Footing.clearFloor(run)
 	Fights.clearFloor(run)
 	Folk.clearFloor(run)
@@ -1368,6 +1384,7 @@ function RunDirector.toFloor(run, number: number)
 			Party.revive(climber)
 		end
 		Rules.mend(climber)
+		Tricks.newFloor(climber)
 		Memory.floorStarts(run, climber)
 		placeCharacter(run, climber)
 		sendMap(run, climber.player)
@@ -1932,6 +1949,9 @@ function RunDirector.destroy(run)
 	Gifts.clearFloor(run)
 	Rules.clearFloor(run)
 	Greats.clearFloor(run)
+	for _, climber in run.climbersList do
+		Called.clear(climber)
+	end
 	Fights.clearFloor(run)
 	Folk.clearFloor(run)
 	Life.clearFloor(run)
@@ -2130,7 +2150,9 @@ function RunDirector.start(players: { Player }, seed: number, opts)
 		Altar = Altar,
 		Raid = Raid,
 		Gifts = Gifts,
+		Tricks = Tricks,
 		Greats = Greats,
+		Called = Called,
 		Life = Life,
 		Fights = Fights,
 		Memory = Memory,

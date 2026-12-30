@@ -15,6 +15,7 @@ local RunService = game:GetService("RunService")
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Calendar = require(Shared.Calendar)
+local Callings = require(Shared.Callings)
 local Climbs = require(Shared.Climbs)
 local Config = require(Shared.Config)
 local Daily = require(Shared.Daily)
@@ -461,6 +462,12 @@ local function onMeta(player: Player, message: any)
 		metaEvent:FireClient(player, Retention.state(data, now))
 	elseif message.op == "pin" and type(message.id) == "string" then
 		if Deeds.pin(data.deeds, message.id) then
+			entry.dirty = true
+			publish(player, data)
+		end
+	elseif message.op == "calling" and type(message.id) == "string" and player:GetAttribute("InRun") ~= true then
+		if Callings.open(message.id, data.deeds) and data.calling ~= message.id then
+			data.calling = message.id
 			entry.dirty = true
 			publish(player, data)
 		end

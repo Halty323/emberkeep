@@ -317,7 +317,7 @@ end)
 
 test("Every foe a floor names exists, and has server behaviour", function()
 	local specs = ""
-	for _, name in { "Classic", "Theme", "Bosses", "Yard", "Raid", "Champions" } do
+	for _, name in { "Classic", "Theme", "Bosses", "Yard", "Raid", "Champions", "Woken" } do
 		specs ..= fs.readFile(`src/server/Run/Kinds/{name}.luau`)
 	end
 	for _, floor in Floors.byId do
@@ -562,13 +562,16 @@ test("Relics: unique ids, pools grow with level", function()
 	check(#Relics.poolFor(1) >= 12, "a new player has a real pool")
 	check(#Relics.poolFor(1) < #Relics.poolFor(10), "levels unlock more relics")
 	equal(Relics.journalCount(), 110, "every relic of the Godot game, and thirty new")
-	equal(#Relics.list, 140, "and the six gifts of the tower's elites, twelve that cut both ways and twelve great ones")
+	equal(#Relics.list, 150, "and the sixteen gifts of what wakes, twelve that cut both ways and twelve great ones")
 	equal(#Relics.greats, 12, "twelve Great Relics")
 	local everyRoot = {}
 	for element in Relics.resonance do
 		everyRoot[element] = true
 	end
-	local awake = load("Waking").ELITES
+	local awake = {}
+	for _, thing in load("Waking").list do
+		table.insert(awake, thing.id)
+	end
 	equal(
 		#Relics.poolFor(100, everyRoot, awake) + #Relics.darkPool() + #Relics.greats,
 		#Relics.list,
@@ -3331,11 +3334,16 @@ local Deeds = load("Deeds")
 test("Waking: every thing has a real gift, and every gift a thing", function()
 	equal(#Waking.ELITES, 6)
 	equal(#Waking.CHAMPIONS, 6)
+	equal(#Waking.FOES, 10)
 	local FoeKinds = load("Foes")
 	for _, t in Waking.list do
 		if t.kind == "elite" then
 			check(FoeKinds.ELITE_COLOR[t.id], `{t.id} has a colour in the fight`)
 			equal(Relics.byId[t.gift.id].wakes, t.id, "its relic waits for it")
+		elseif t.kind == "foe" then
+			check(FoeKinds[t.id] and FoeKinds[t.id].health and not FoeKinds[t.id].champion, `{t.id} is an ordinary foe`)
+			equal(Relics.byId[t.gift.id].wakes, t.id, "its relic waits for it")
+			check(t.home == nil or load("Floors").byId[t.home], "and its home is a floor")
 		else
 			check(FoeKinds[t.id] and FoeKinds[t.id].health, `{t.id} is a foe`)
 			equal(Items.activeById[t.gift.id].wakes, t.id, "its held item waits for it")
@@ -3360,23 +3368,23 @@ test("Waking: cards after a climb, until all are awake", function()
 		orders += 1
 	end
 	check(orders > 20, `players meet the tower in different orders: {orders}`)
-	for climb = 1, 12 do
+	for climb = 1, 22 do
 		record.offer = Waking.offer(record, 7)
-		equal(#record.offer, math.min(3, 13 - climb), `cards after climb {climb}`)
+		equal(#record.offer, math.min(3, 23 - climb), `cards after climb {climb}`)
 		local kinds = {}
 		for _, id in record.offer do
 			check(not table.find(record.woken, id), "only what still sleeps")
 			kinds[Waking.byId[id].kind] = true
 		end
 		if climb <= 4 then
-			check(kinds.elite and kinds.champion, "a trait and a champion to choose between")
+			check(kinds.elite and kinds.champion and kinds.foe, "a trait, a champion and a foe to choose between")
 		end
 		check(not Waking.wake(record, "nothing"), "not a card")
 		check(Waking.wake(record, record.offer[1]))
 		equal(#record.offer, 0, "one choice")
 	end
 	equal(#Waking.offer(record, 7), 0, "everything is awake")
-	equal(#record.woken, 12)
+	equal(#record.woken, 22)
 end)
 
 test("Waking: fresh things are certain, champions one a floor, and walls never move", function()
@@ -3404,6 +3412,54 @@ test("Waking: fresh things are certain, champions one a floor, and walls never m
 	check(combat > 40 and combat < 80, `a champion on about half the floors above: {combat} of 120`)
 	local none = Waking.place(FloorGen.generate(5, 3), Waking.emptyTower())
 	check(none.champion == nil and next(none.elites) == nil and next(none.grudges) == nil, "nothing woken, nothing changes")
+end)
+
+test("Waking: a foe that is fresh is met low in the tower, and then joins the crowd", function()
+	local themes = {}
+	for seed = 1, 150 do
+		local climb = Floors.climb(seed)
+		for _, id in Waking.FOES do
+			local home = Waking.byId[id].home
+			local on = Waking.meets(id, seed)
+			check(on >= 1 and on <= Waking.FAR_HOME, `{id} on floor {on}`)
+			if home and climb.themes[on] == home then
+				themes[id] = true
+			elseif not home then
+				equal(on, 1)
+			end
+			local tower = Waking.cleanTower({ woken = { id }, fresh = { id } })
+			local found = 0
+			for floor = 1, 3 do
+				for room, kind in Waking.place(FloorGen.generate(seed, floor), tower).foes do
+					found += 1
+					equal(kind, id)
+					equal(floor, on)
+					check(room ~= nil)
+				end
+			end
+			equal(found, 1, "once")
+		end
+	end
+	check(themes.angler and not themes.shade, "an Angler is met at home when the climb passes there, a Shade never waits for the top")
+	-- Everything awake: three visitors a floor, and whoever lives there.
+	local tower = Waking.cleanTower({ woken = table.clone(Waking.FOES) })
+	local few = {}
+	for seed = 1, 60 do
+		for number, floor in { "cellar", "cistern", "kiln", "belfry", "hearth" } do
+			local list = Waking.guests(tower, seed, number, floor)
+			local at = { cistern = 1, belfry = 1, hearth = 2 }
+			equal(#list, Waking.GUESTS + (at[floor] or 0), floor)
+			for _, guest in list do
+				local home = Waking.byId[guest.kind].home
+				check(home == nil or home == floor, `{guest.kind} in the {floor}`)
+				few[guest.kind] = true
+			end
+		end
+	end
+	for _, id in Waking.FOES do
+		check(few[id], `{id} turns up`)
+	end
+	equal(#Waking.guests(Waking.emptyTower(), 3, 2, "cistern"), 0, "nothing woken, nobody comes")
 end)
 
 test("Grudges: a name, the book, a relic, and more each time it wins", function()
@@ -3730,6 +3786,39 @@ test("Gauge: a card says what a relic does to the book you hold", function()
 		end
 		check(up >= 3 and down >= 3, `{id}: better for {up} and worse for {down} of 24 books`)
 	end
+end)
+
+test("Callings: eight, seven behind deeds, and none on a tower for everyone", function()
+	local Callings = load("Callings")
+	local Deeds = load("Deeds")
+	local Stats = load("Stats")
+	equal(#Callings.list, 8)
+	local record = Deeds.newRecord()
+	local base = Stats.base()
+	for _, calling in Callings.list do
+		check(#calling.gives > 10, calling.id)
+		equal(Callings.open(calling.id, record), calling.id == "spark", calling.id)
+		equal(Callings.clean(calling.id, record), "spark")
+		for k in calling.effects do
+			check(base[k] ~= nil, `{calling.id}: {k} is a stat`)
+		end
+		for k in calling.times do
+			check(base[k] ~= nil, `{calling.id}: {k} is a stat`)
+		end
+		if calling.id ~= "spark" then
+			check(#calling.takes > 5, `{calling.id} takes something`)
+			local deed = Deeds.byId[calling.id]
+			equal(deed.opens, "calling")
+			equal(deed.name, calling.name)
+			check(Deeds.ARRIVED[calling.id], "arrived")
+			record.done[calling.id] = true
+			equal(Callings.clean(calling.id, record), calling.id)
+		end
+	end
+	equal(Callings.clean(nil, record), "spark")
+	equal(Callings.clean(7, record), "spark")
+	check(Callings.allowed("climb") and Callings.allowed("quick") and Callings.allowed("raid") and Callings.allowed("yard"))
+	check(not Callings.allowed("daily") and not Callings.allowed("gauntlet"))
 end)
 
 test("Great Relics: four for everyone, eight behind deeds, one at a time", function()

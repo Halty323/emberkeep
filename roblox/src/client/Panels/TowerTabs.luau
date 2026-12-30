@@ -1,5 +1,5 @@
 --!nonstrict
--- Two tabs of the Climb screen. "The tower" is what your climbs have
+-- Three tabs of the Climb screen. "Calling" is how you climb. "The tower" is what your climbs have
 -- changed: a card still waiting, who holds a grudge, what is awake and what
 -- the bosses have learned. "Deeds" is the wall: every deed, how far along
 -- it is, and the three pinned to your screen. The wall in the Hearth opens
@@ -8,6 +8,7 @@
 local Workspace = game:GetService("Workspace")
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local Callings = require(Shared.Callings)
 local Deeds = require(Shared.Deeds)
 local Floors = require(Shared.Floors)
 local Format = require(Shared.Format)
@@ -46,7 +47,8 @@ local function grid(body: Instance, columns: number, count: number, tall: number
 		LayoutOrder = Panel.nextOrder(body),
 	})
 	local layout = Instance.new("UIGridLayout")
-	layout.CellSize = UDim2.new(1 / columns, -8 * (columns - 1) / columns, 0, tall)
+	-- Whole units, and never a hair too wide: the last column would drop.
+	layout.CellSize = UDim2.new(1 / columns, math.floor(-8 * (columns - 1) / columns), 0, tall)
 	layout.CellPadding = UDim2.fromOffset(8, 8)
 	layout.SortOrder = Enum.SortOrder.LayoutOrder
 	layout.Parent = frame
@@ -58,6 +60,8 @@ local function cell(parent: Instance, order: number, edge: Color3?): Frame
 	Ui.inset(f, edge)
 	return f
 end
+
+local ASLEEP_AS = { elite = "An elite trait", champion = "A champion", foe = "A foe" }
 
 local function says(parent: Instance, text: string, size: number, color: Color3, x: number, y: number, right: number, h: number): TextLabel
 	return Ui.text(parent, text, size, color, {
@@ -123,10 +127,13 @@ function TowerTabs.tower(body: ScrollingFrame)
 		body,
 		"After every climb that clears a floor, you choose one thing to wake. It takes another foe's place, and what it leaves joins your climbs for good."
 	)
-	local frame = grid(body, 3, #Waking.list, 96)
+	-- What is awake first; what sleeps only says what it is.
+	local up = #waking.woken
+	local frame = if up > 0 then grid(body, 3, up, 96) else nil
+	local bed = if up < #Waking.list then grid(body, 4, #Waking.list - up, 44) else nil
 	for i, thing in Waking.list do
 		local awake = table.find(waking.woken, thing.id) ~= nil
-		local f = cell(frame, i, if awake then thing.color else nil)
+		local f = cell(if awake then frame :: Frame else bed :: Frame, i, if awake then thing.color else nil)
 		f.Name = "Thing_" .. thing.id
 		if awake then
 			Icons.draw(thing.id, f, UDim2.fromOffset(28, 30))
@@ -135,9 +142,8 @@ function TowerTabs.tower(body: ScrollingFrame)
 			local name = WakeCards.gift(thing)
 			says(f, if table.find(waking.fresh, thing.id) then `Next climb: {name}` else name, 13, C.gold, 54, 70, 8, 18)
 		else
-			Icons.draw("asleep", f, UDim2.fromOffset(28, 30))
-			says(f, if thing.kind == "elite" then "An elite trait" else "A champion", 17, ASLEEP, 54, 6, 8, 24).Font = Ui.font
-			says(f, "Still asleep.", 13, ASLEEP, 54, 30, 8, 18)
+			Icons.draw("asleep", f, UDim2.fromOffset(24, 22), 0.8)
+			says(f, ASLEEP_AS[thing.kind], 15, ASLEEP, 46, 11, 6, 22)
 		end
 	end
 
@@ -154,12 +160,69 @@ function TowerTabs.tower(body: ScrollingFrame)
 	end
 end
 
+-- Callings: how you climb. One is chosen, and stays until another is.
+local CALLING_TALL = 122
+
+local function callingCell(frame: Instance, order: number, calling, s, chosen: boolean)
+	local open = Callings.open(calling.id, s.deeds)
+	local place, f
+	if open then
+		place, f = Ui.tile(frame, { Name = "Calling_" .. calling.id, LayoutOrder = order }, calling.color:Lerp(C.panelEdge, 0.4), 4)
+		if chosen then
+			Ui.choose(place, calling.color)
+		end
+		place.Activated:Connect(function()
+			if not chosen then
+				MetaState.ask("calling", { id = calling.id })
+			end
+		end)
+	else
+		f = cell(frame, order)
+		f.Name = "Calling_" .. calling.id
+	end
+	Icons.draw("calling_" .. calling.id, f, UDim2.fromOffset(30, 32), if open then 1 else 0.85)
+	says(f, calling.name, 18, if open then C.text else ASLEEP, 58, 7, if chosen then 84 else 8, 24).Font = Ui.headFont
+	if chosen then
+		local mark = says(f, "CHOSEN", 12, Color3.fromHex("ffe3aa"), 58, 9, 12, 20)
+		mark.TextXAlignment = Enum.TextXAlignment.Right
+		mark.Font = Ui.font
+	end
+	says(f, calling.gives, 13, if open then C.text else ASLEEP, 58, 31, 10, 50)
+	if open then
+		if calling.takes ~= "" then
+			says(f, calling.takes, 13, if chosen then Color3.fromHex("ffd8cc") else GRUDGE, 58, 83, 10, 34)
+		end
+		return
+	end
+	local deed = Deeds.byId[calling.id]
+	local progress = Deeds.progress(deed, s.deeds, { wins = s.wins or 0, bosses = bosses(s) })
+	says(f, `{deed.text}{if deed.need > 1 then ` ({progress} of {deed.need})` else ""}`, 13, Deeds.COLORS.calling, 58, 83, 10, 34)
+end
+
+function TowerTabs.callings(body: ScrollingFrame)
+	local s = MetaState.state
+	if not s or not s.deeds then
+		Panel.para(body, "Listening for your calling...")
+		return
+	end
+	Panel.para(
+		body,
+		"What kind of climber are you? Each gives something and takes something. In a party, everyone has their own. The daily climb and the Gauntlet are the same for everyone, so there you climb as a Captive Spark.",
+		C.text
+	)
+	local now = Callings.clean(s.calling, s.deeds)
+	local frame = grid(body, 2, #Callings.list, CALLING_TALL)
+	for i, calling in Callings.list do
+		callingCell(frame, i, calling, s, calling.id == now)
+	end
+end
+
 local HEADS = {
 	great = {
 		"Great Relics",
 		"Relics that change how you play. After each boss you may choose one of three, out of those you have opened. A climber carries only one.",
 	},
-	calling = { "Callings", "Seven ways to be a climber. They arrive in a coming update; what you open now is kept for you." },
+	calling = { "Callings", "Seven more ways to be a climber. Choose yours under Calling before a climb." },
 	floor = { "Floors", "New floors for the middle of the tower. They arrive in a coming update." },
 }
 

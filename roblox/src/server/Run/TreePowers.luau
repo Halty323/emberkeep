@@ -68,7 +68,7 @@ function TreePowers.beforeHit(_run, climber, foe): (number, boolean, number)
 end
 
 -- After a spell strikes.
-function TreePowers.afterHit(run, climber, foe, damage: number, crit: boolean)
+function TreePowers.afterHit(run, climber, foe, damage: number, crit: boolean, byShard: boolean?)
 	if not climber.tree then
 		return
 	end
@@ -95,7 +95,7 @@ function TreePowers.afterHit(run, climber, foe, damage: number, crit: boolean)
 		end
 	end
 	-- Splinters: a critical hit splits into two glass shards.
-	if has(climber, "splinters") and foe.alive then
+	if has(climber, "splinters") and foe.alive and not byShard then
 		Spells.shards(run, foe, climber, 2, "glass", damage * 0.35, math.pi, 0, Color3.fromHex("e0f8ff"))
 	end
 end

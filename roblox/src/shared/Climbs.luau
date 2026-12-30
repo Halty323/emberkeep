@@ -224,6 +224,7 @@ export type Resume = {
 	deeds: { [string]: number }?, -- what its deeds have counted (Shared/Deeds)
 	tuned: { string }?, -- relics the Tinker has worked on
 	told: { id: string, from: number }?, -- the Fortune Teller's feat under way
+	calling: string?, -- how the climber climbs (Shared/Callings)
 }
 
 local NUMBER_FIELDS = {
@@ -311,6 +312,7 @@ function Climbs.clean(record: any): Resume?
 		end
 	end
 	record.floorRooms = rooms
+	record.calling = if type(record.calling) == "string" then record.calling else nil
 	record.tower = Waking.cleanTower(record.tower)
 	record.met = strings(record.met, 20)
 	record.tuned = strings(record.tuned, 20)

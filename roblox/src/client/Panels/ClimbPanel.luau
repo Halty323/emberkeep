@@ -6,6 +6,7 @@ local Players = game:GetService("Players")
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Calendar = require(Shared.Calendar)
+local Callings = require(Shared.Callings)
 local Climbs = require(Shared.Climbs)
 local Daily = require(Shared.Daily)
 local Heat = require(Shared.Heat)
@@ -93,9 +94,16 @@ local function buildClimb(body: ScrollingFrame)
 			Panel.para(climb, `<b>{twist.name}:</b> {twist.line}`, Twists.COLOR)
 		end
 	end
-	Panel.button(climb, "Go to a climb pad", function()
+	local calling = Callings.byId[s.calling or ""] or Callings.byId[Callings.DEFAULT]
+	Panel.para(climb, `You climb as: <b>{calling.name}</b>`, calling.color)
+	local start = Panel.row(climb, 40)
+	Ui.list(start, Enum.FillDirection.Horizontal, 10)
+	Panel.button(start, "Go to a climb pad", function()
 		goTo("climb")
-	end, { Size = UDim2.fromOffset(220, 38), LayoutOrder = Panel.nextOrder(climb) })
+	end, { Size = UDim2.fromOffset(220, 38), LayoutOrder = 1 })
+	Panel.button(start, "Change your Calling", function()
+		Panel.showTab(4)
+	end, { Size = UDim2.fromOffset(220, 38), LayoutOrder = 2 })
 
 	local quickMode = Climbs.MODES.quick
 	local quick = Panel.card(body, quickMode.color)
@@ -228,6 +236,7 @@ function ClimbPanel.open(tab: number?)
 			{ name = "Climb", build = buildClimb },
 			{ name = "The tower", build = TowerTabs.tower },
 			{ name = "Deeds", build = TowerTabs.deeds },
+			{ name = "Calling", build = TowerTabs.callings },
 		},
 	})
 end
