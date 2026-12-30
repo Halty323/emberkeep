@@ -459,14 +459,16 @@ end)
 
 test("Living books: junk ids are refused", function()
 	local id = Forge.starters(7)[1].id
-	for _, junk in {
-		"forged:3",
-		"forged:3:0:0:0",
-		id .. ".5",
-		string.gsub(id, "^forged:3", "forged:4"),
-		string.gsub(id, "%.%d+$", ""),
-		string.gsub(id, "%.%d+$", ".99999999999999"),
-	} do
+	for _, junk in
+		{
+			"forged:3",
+			"forged:3:0:0:0",
+			id .. ".5",
+			string.gsub(id, "^forged:3", "forged:4"),
+			string.gsub(id, "%.%d+$", ""),
+			string.gsub(id, "%.%d+$", ".99999999999999"),
+		}
+	do
 		equal(Forge.lookup(junk), nil, `{junk} is no book`)
 	end
 end)

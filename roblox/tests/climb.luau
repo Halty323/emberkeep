@@ -141,6 +141,7 @@ for _, entry in
 		{ "Instance", "ChildAdded" },
 		{ "Instance", "Destroying" },
 		{ "RemoteEvent", "OnServerEvent" },
+		{ "RemoteEvent", "OnClientEvent" },
 		{ "Player", "CharacterAdded" },
 		{ "Humanoid", "Died" },
 	}
@@ -176,7 +177,9 @@ roblox.implementMethod("RemoteEvent", "FireAllClients", function(event, message)
 			table.insert(box, { event = event.Name, message = message, at = now })
 		end
 	end
+	signalOf(event, "OnClientEvent").fire(message)
 end)
+roblox.implementMethod("ParticleEmitter", "Emit", function() end)
 
 -- A part's Position does not follow its CFrame here, so both are set.
 local function moveTo(part: any, cframe: any)
@@ -198,6 +201,13 @@ roblox.implementMethod("TeleportOptions", "SetTeleportData", function() end)
 
 roblox.implementMethod("Workspace", "GetServerTimeNow", function()
 	return EPOCH + now
+end)
+
+roblox.implementMethod("Workspace", "BulkMoveTo", function(_, parts, places)
+	assert(#parts == #places, "a place for every part")
+	for i, part in parts do
+		moveTo(part, places[i])
+	end
 end)
 
 -- Rays against upright boxes: walls, pillars, doors and crates. Parts are
@@ -561,7 +571,7 @@ local function newServer(studio: boolean?)
 						PrivateServerId = if studio == false then "reserved" else "",
 						PrivateServerOwnerId = 0,
 						GetService = function(_, name)
-							return assert(services[name], `no stand-in for {name}`)
+							return assert((m.services or services)[name], `no stand-in for {name}`)
 						end,
 						BindToClose = function() end,
 					},
@@ -702,6 +712,35 @@ local function newServer(studio: boolean?)
 			end
 		end
 		return false
+	end
+	-- What one player's screen draws of the spells: the client's own modules,
+	-- which hear everything the server tells everyone from here on.
+	function self.screen(player: any): any
+		local client = scripts("src/client")
+		local rendered = newSignal()
+		local theirs = {
+			Players = setmetatable({ LocalPlayer = player }, { __index = services.Players }),
+			RunService = { RenderStepped = rendered },
+			UserInputService = { TouchEnabled = false },
+			SoundService = game:GetService("SoundService"),
+		}
+		local sounds: { [string]: boolean } = {}
+		loaded[client.Sounds] = {
+			play = function(name)
+				sounds[name] = true
+			end,
+			at = function(name)
+				sounds[name] = true
+			end,
+		}
+		loaded[client.CameraController] = quiet
+		for _, name in { "Settings", "SpellFx", "WovenFx" } do
+			client[name].services = setmetatable(theirs, { __index = services })
+		end
+		load(client.SpellFx).start()
+		local woven = load(client.WovenFx)
+		woven.start()
+		return { woven = woven, folder = workspace:FindFirstChild("SpellFx"), rendered = rendered, sounds = sounds }
 	end
 	function self.trigger(prompt: any, player: any)
 		signalOf(prompt, "Triggered").fire(player)
@@ -1044,6 +1083,60 @@ test("A daily tower tears the same page for everyone", function()
 	equal(one.after.id, two.after.id, "the same page")
 end)
 
+test("Every book is drawn where the server flies it", function()
+	local server, run = climbWith({ "Ann", "Bo" }, "climb")
+	local ann, bo = server.players[1], server.players[2]
+	local climber = run.climbers[ann]
+	local screen = server.screen(bo)
+	local Forge = server.shared("Forge")
+	local Party, Spells = server.run("Party"), server.run("Spells")
+	local start = run.world.rooms[run.world.plan.order[1]]
+	Bots.put(ann, start.center + Vector3.new(0, 3, 0))
+	Bots.put(bo, start.center + Vector3.new(6, 3, 0))
+	local drawn, worst, bodies = 0, 0, {}
+	for seed = 1, 24 do
+		for _, book in Forge.starters(seed) do
+			Party.setBook(climber, book)
+			bodies[book.lines.body.id] = true
+			for turn = 1, 2 do
+				Spells.cast(run, climber, Vector3.new(math.sin(seed + turn), -0.05, math.cos(seed + turn)), now)
+				for _ = 1, 60 do
+					server.pass(1 / 30, 30)
+					screen.rendered.fire(1 / 30)
+					for _, shot in run.shots do
+						local seen = screen.woven.shots[shot.id]
+						if
+							shot.alive
+							and shot.woven
+							and seen
+							and not shot.wait
+							and not seen.wait
+							and not seen.over
+							and not seen.hanging
+						then
+							drawn += 1
+							-- (The screen is a step behind or ahead, as with real lag.)
+							local off = (seen.pos - shot.pos).Magnitude - 1.5 * shot.speed * 2 / 30
+							worst = math.max(worst, off)
+						end
+					end
+				end
+			end
+		end
+	end
+	check(drawn > 3000, `spells were on screen: {drawn}`)
+	check(worst < 3, `never far from where they are: {worst}`)
+	for _, id in { "spark", "blade", "orb", "beam", "strike" } do
+		check(bodies[id], `{id} was drawn`)
+	end
+	for _ = 1, 150 do
+		server.pass(1 / 10)
+		screen.rendered.fire(1 / 10)
+	end
+	equal(next(screen.woven.shots), nil, "nothing is left flying")
+	equal(#screen.folder:GetChildren(), 0, "and nothing lies about")
+end)
+
 test("The shelf: a kept line comes back in the next climb", function()
 	local kept
 	local server, run = climbWith({ "Ann" }, "quick", function(server)
@@ -1076,6 +1169,75 @@ test("The shelf: a kept line comes back in the next climb", function()
 	equal(profileOf(server, ann).shelf, `hand:{string.format("%d", climber.book.roots.hand)}`, "the hand is kept instead")
 	server.fire(ann, "Choose", { kind = "shelf", key = "look" })
 	check(string.find(profileOf(server, ann).shelf, "^hand:"), "a look is no page")
+end)
+
+test("Death's dark page: stronger, for a heart", function()
+	local server, run = climbWith({ "Ann" }, "climb")
+	local ann = server.players[1]
+	local climber = run.climbers[ann]
+	local Death, Altar = server.shared("Death"), server.run("Altar")
+	local real = run.world.rooms[run.world.plan.order[2]]
+	-- An altar where Death has a page for Ann.
+	for i = 1, 200 do
+		local room = table.clone(real)
+		room.id = `{i},99`
+		local at
+		for j, offer in Death.offers(run.seed, run.floorNumber, room.id, ann.UserId, climber.relics, 25, climber.book) do
+			if offer.kind == "page" then
+				at = j
+			end
+		end
+		if at then
+			Altar.build(run, room)
+			local prompt
+			for _, item in run.world.interact:GetDescendants() do
+				if item:IsA("ProximityPrompt") and item.ObjectText == "Dark altar" then
+					prompt = item
+				end
+			end
+			server.trigger(prompt, ann)
+			local bargains = server.got(ann, "Offer", "bargain")
+			local bargain = bargains[#bargains]
+			local card = bargain.options[at]
+			check(string.find(card.curse, "one heart fewer"), card.curse)
+			local hearts = climber.stats.max_hp
+			server.fire(ann, "Choose", { kind = "bargain", key = bargain.key, index = at, price = "curse" })
+			equal(climber.book.id, card.book, "the book the card cast")
+			equal(climber.book.boost, 15, "it hits harder")
+			equal(climber.stats.max_hp, hearts - 2, "for one heart")
+			local last = climber.book.id
+			server.fire(ann, "Choose", { kind = "bargain", key = bargain.key, index = at, price = "curse" })
+			equal(climber.book.id, last, "once")
+			return
+		end
+	end
+	error("Death never had a page")
+end)
+
+test("The Training Yard tears a new page every time", function()
+	local server, run = climbWith({ "Ann" }, "yard")
+	local ann = server.players[1]
+	local prompt
+	for _, item in run.world.interact:GetDescendants() do
+		if item:IsA("ProximityPrompt") and item.ObjectText == "Torn page" then
+			prompt = item
+		end
+	end
+	local seen, count = {}, 0
+	for i = 1, 6 do
+		server.trigger(prompt, ann)
+		local offers = pagesOffered(server, ann)
+		equal(#offers, i, "a page each time")
+		local offer = offers[i]
+		if not seen[offer.says] then
+			seen[offer.says] = true
+			count += 1
+		end
+		server.fire(ann, "Choose", { kind = "page", key = offer.key, what = "lay" })
+		equal(run.climbers[ann].book.id, offer.after.id, "laid")
+	end
+	check(count >= 4, "different ones")
+	equal(profileOf(server, ann).shelf, "", "practice fills no shelf")
 end)
 
 test("A saved climb brings back the very book, old or new", function()

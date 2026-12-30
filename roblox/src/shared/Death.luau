@@ -93,9 +93,7 @@ function Death.offers(
 	if rng:next() < 0.55 then
 		local bookSeed = Rng.hash(`dark:{seed}:{roomId}`)
 		local slot = rng:int(0, 99)
-		local page = if book and rng:chance(Death.PAGE_CHANCE)
-			then Pages.find(`dark:{seed}:{floor}:{roomId}:{userId}`, book, true)
-			else nil
+		local page = if book and rng:chance(Death.PAGE_CHANCE) then Pages.find(`dark:{seed}:{floor}:{roomId}:{userId}`, book, true) else nil
 		if page then
 			local offer = Death.terms("page", Pages.write(page), 4, rng)
 			offer.curse = table.clone(Death.PAGE_CURSE)

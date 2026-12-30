@@ -200,8 +200,7 @@ local function sparks(ctx, at: Vector3, dir: Vector3, count: number, around: boo
 		end
 		local d = yaw(ahead, if around then i / count * TAU else (i - (count - 1) / 2) * 0.65)
 		local r = 0.2 * S * stats.size
-		local shot =
-			Spells.newShot(run, ctx.climber, true, at, d, 13 * S, 0.34, r, damage, stats, ctx.climber.elements, ctx.color)
+		local shot = Spells.newShot(run, ctx.climber, true, at, d, 13 * S, 0.34, r, damage, stats, ctx.climber.elements, ctx.color)
 		shot.child = true
 		if struck then
 			shot.hit[struck.id] = true
@@ -213,7 +212,7 @@ end
 
 local ENDINGS = {}
 
-function ENDINGS.burst(ctx, spell, at, struck, damage)
+function ENDINGS.burst(ctx, _spell, at, struck, damage)
 	Spells.blast(ctx.run, ctx.climber, at, ctx.lines.ending.size * S * ctx.stats.size, damage * 0.5, struck)
 end
 
@@ -961,7 +960,19 @@ function Weaving.stepGround(run, dt: number)
 				Spells.fx(run, { t = "burst", p = g.at + Vector3.new(0, 1.5, 0), c = ctx.color, n = 8 })
 				for _, foe in within(g.radius) do
 					local at = run.Foes.center(foe)
-					Spells.strike(run, ctx.climber, foe, g.damage, ctx.hit, ctx.climber.elements, flat(at - g.at), at, "ground", ctx.color, true)
+					Spells.strike(
+						run,
+						ctx.climber,
+						foe,
+						g.damage,
+						ctx.hit,
+						ctx.climber.elements,
+						flat(at - g.at),
+						at,
+						"ground",
+						ctx.color,
+						true
+					)
 				end
 				done = true
 			end

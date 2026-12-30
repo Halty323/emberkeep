@@ -14,8 +14,10 @@ local Badges = require(Shared.Badges)
 local Cosmetics = require(Shared.Cosmetics)
 local Mastery = require(Shared.Mastery)
 local Net = require(Shared.Net)
+local Pages = require(Shared.Pages)
 local Paintings = require(Shared.Paintings)
 local Wardrobe = require(Shared.Wardrobe)
+local Woven = require(Shared.Woven)
 
 local MetaState = require(script.Parent.Parent.MetaState)
 local Ui = require(script.Parent.Parent.Ui)
@@ -299,6 +301,15 @@ local function buildKeepsakes(body: ScrollingFrame)
 	for _, key in s.badges or {} do
 		earned[key] = true
 	end
+	local kept = Pages.read(s.shelf)
+	local shelfCard = Panel.card(body, Pages.COLOR)
+	Panel.heading(shelfCard, "Your shelf").TextColor3 = Pages.COLOR
+	Panel.para(
+		shelfCard,
+		if kept
+			then `<b>{Woven.LINE_NAMES[kept.line]}:</b> {Pages.say(kept)}. One of the four books your next climb deals is written with it.`
+			else "Nothing yet. When a climb ends, one line of the book you carried stays here, and one of the next four books is written with it."
+	)
 	local card = Panel.card(body)
 	local count = 0
 	for _, b in Badges.list do

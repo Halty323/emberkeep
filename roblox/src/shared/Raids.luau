@@ -146,8 +146,40 @@ function Raids.inks(seed: number): { string }
 	return { order[1], order[2], order[3] }
 end
 
+-- (Kept, because every raider and every look at the Raids screen asks for
+-- the same week's three.)
+local forged: { seed: number, books: { Forge.Book } }? = nil
 function Raids.books(seed: number): { Forge.Book }
-	return Forge.spread(seed, Raids.inks(seed))
+	local kept = forged
+	if not kept or kept.seed ~= seed then
+		kept = { seed = seed, books = Forge.spread(seed, Raids.inks(seed)) }
+		forged = kept
+	end
+	return table.clone((kept :: any).books)
+end
+
+-- The week's books as text and back: the server tells everyone, so that a
+-- phone need not forge them again. Text for another week is ignored.
+function Raids.writeBooks(seed: number): string
+	local ids = {}
+	for _, book in Raids.books(seed) do
+		table.insert(ids, book.id)
+	end
+	return `{seed}|{table.concat(ids, "|")}`
+end
+
+function Raids.booksFrom(text: any, seed: number): { Forge.Book }
+	local parts = if type(text) == "string" then string.split(text, "|") else {}
+	if parts[1] == tostring(seed) and not (forged and forged.seed == seed) then
+		local books = {}
+		for i = 2, #parts do
+			table.insert(books, Forge.lookup(parts[i]) :: any)
+		end
+		if #books == Raids.BOOKS then
+			forged = { seed = seed, books = books }
+		end
+	end
+	return Raids.books(seed)
 end
 
 local function harmony(seed: number): boolean

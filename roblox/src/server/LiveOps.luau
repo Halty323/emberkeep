@@ -22,6 +22,7 @@ local TextService = game:GetService("TextService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Calendar = require(Shared.Calendar)
+local Raids = require(Shared.Raids)
 local Config = require(Shared.Config)
 local Net = require(Shared.Net)
 
@@ -163,6 +164,8 @@ function LiveOps.start()
 	task.spawn(function()
 		while true do
 			LiveOps.read()
+			-- The week's raid books, for the Raids screen.
+			ReplicatedStorage:SetAttribute("RaidBooks", Raids.writeBooks(Calendar.raid(os.time()).seed))
 			-- Sooner while the store has not answered yet.
 			task.wait(if known then LiveOps.READ_SECONDS else 10)
 		end

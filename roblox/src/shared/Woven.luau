@@ -569,9 +569,7 @@ function Woven.describe(lines: Lines): string
 	if #verbs == 0 then
 		first = opening
 	else
-		local list = if #verbs == 1
-			then verbs[1]
-			else `{table.concat(verbs, ", ", 1, #verbs - 1)} and {verbs[#verbs]}`
+		local list = if #verbs == 1 then verbs[1] else `{table.concat(verbs, ", ", 1, #verbs - 1)} and {verbs[#verbs]}`
 		if hand.id == "halo" or hand.id == "surround" or falling then
 			first = `{opening}. They {list}`
 		else

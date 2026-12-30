@@ -1269,6 +1269,96 @@ test("Two wardens have two plates, and one boss has the middle", function()
 	assert(plates() == 2, "two plates")
 end)
 
+test("A torn page is laid, burnt, given away or left", function()
+	local client = open({ Level = 12, InRun = true })
+	client.module("Menus").start()
+	local books = client.shared("Forge").starters(9)
+	local function side(b)
+		return { id = b.id, name = b.name, color = b.color, say = "Bursts" }
+	end
+	local function offer(changes: { [string]: any }?)
+		local message: any = {
+			kind = "page",
+			key = "page:2",
+			title = "A torn page",
+			line = "ending",
+			lineName = "Ending",
+			says = "Bursts",
+			before = side(books[1]),
+			after = side(books[2]),
+			boost = 4,
+			coins = 10,
+			friends = { { userId = 5, name = "Bo" } },
+			options = {},
+		}
+		for key, value in changes or {} do
+			message[key] = value or nil
+		end
+		client.receive("Offer", message)
+	end
+	offer({ fault = "weak in a crowd" })
+	has(client, books[1].name)
+	has(client, books[2].name)
+	has(client, "Hits 4% harder · but weak in a crowd")
+	-- Both books cast in their windows, and stop when the screen closes.
+	local seen = {}
+	for _ = 1, 90 do
+		signalOf(client.root, "rendered").fire(1 / 30)
+		for _, item in client.gui:GetDescendants() do
+			if item.Name == "Arena" then
+				local count = 0
+				for _, frame in item:GetChildren() do
+					count += if frame.Visible then 1 else 0
+				end
+				seen[item] = math.max(seen[item] or 0, count)
+			end
+		end
+	end
+	local windows = 0
+	for _, most in seen do
+		windows += 1
+		assert(most > 12 and most < 170, `something flies in every window: {most}`)
+	end
+	assert(windows == 2, "two windows")
+	client.press("Lay it in your book")
+	assert(lastAsk("Choose").what == "lay", "laid")
+	assert(not client.module("Menus").isOpen(), "and closed")
+	signalOf(client.root, "rendered").fire(1 / 30)
+	offer()
+	client.press("Give it to Bo")
+	assert(lastAsk("Choose").to == 5, "given to Bo")
+	offer({ after = false, friends = {} })
+	assert(not string.find(client.text(), "Lay it in your book", 1, true), "nothing to lay")
+	client.press("Burn it for 10 coins")
+	assert(lastAsk("Choose").what == "burn", "burnt")
+end)
+
+test("One line of the book is kept on the shelf", function()
+	local client = open({ Level = 12, InRun = true })
+	client.module("Menus").start()
+	local Pages, Woven = client.shared("Pages"), client.shared("Woven")
+	local book, lines = client.shared("Forge").starters(9)[1], {}
+	for i, line in Woven.PAGES do
+		local page = Pages.of(book, line)
+		lines[i] = { line = line, name = Woven.LINE_NAMES[line], says = Pages.say(page), page = Pages.write(page) }
+	end
+	client.receive("Results", results({ mode = "climb", shelf = { lines = lines, kept = "path:5", keptSays = "Loops the loop" } }))
+	has(client, "Kept from before: Loops the loop")
+	for _, line in lines do
+		has(client, line.says)
+	end
+	local tile
+	for _, item in client.gui:GetDescendants() do
+		if item.Name == "KeepRhythm" then
+			tile = item
+		end
+	end
+	signalOf(tile, "Activated").fire()
+	local sent = lastAsk("Choose")
+	assert(sent.kind == "shelf" and sent.key == "rhythm", "the rhythm is kept")
+	has(client, "Kept. One of your next four books")
+end)
+
 test("A raid's results: the wings, and a way home that waits for you", function()
 	local client = open({ Level = 45, InRun = true })
 	client.module("Menus").start()
@@ -1773,6 +1863,26 @@ test("Every choice, menu and the title fit a small phone", function()
 		cooldown = 0.4,
 	}
 	local dark = { name = "Hollow Crown", description = "Power.", tag = "Dark", curse = "Thin Wax.", trial = "Silence." }
+	-- Living books, which their cards cast.
+	local forge = newClient({}).shared("Forge")
+	local living = {}
+	for i, b in forge.starters(21) do
+		living[i] = {
+			id = b.id,
+			name = b.name,
+			description = b.description,
+			element = b.element,
+			color = b.color,
+			kind = b.kind,
+			pattern = b.pattern,
+			damage = b.damage,
+			cooldown = b.cooldown,
+			suits = b.suits,
+		}
+	end
+	local darkBook = table.clone(dark)
+	darkBook.book = living[1].id
+	darkBook.description = living[1].description
 	for _, view in { { 800, 360 }, { 845, 376 }, { 1024, 768 }, { 1280, 720 }, { 1920, 1080 } } do
 		local w, h = view[1], view[2]
 		for _, offer in
@@ -1780,7 +1890,23 @@ test("Every choice, menu and the title fit a small phone", function()
 				{ kind = "relic", key = "1", title = "Choose a relic", options = { card, card, card } },
 				{ kind = "relic", key = "draft:1", title = "Draft", options = { card, card, card, card, card } },
 				{ kind = "book", key = "book", title = "Choose your spellbook", options = { book, book, book, book } },
+				{ kind = "book", key = "book", title = "Four living spellbooks", options = living },
 				{ kind = "bargain", key = "1", title = "Death's bargain", options = { dark, dark, dark } },
+				{ kind = "bargain", key = "1", title = "Death's book", options = { dark, darkBook, dark } },
+				{
+					kind = "page",
+					key = "page:1",
+					title = "A torn page",
+					line = "path",
+					lineName = "Path",
+					says = "Loops the loop",
+					before = { id = living[1].id, name = living[1].name, color = living[1].color, say = "Straight ahead" },
+					after = { id = living[2].id, name = living[2].name, color = living[2].color, say = "Loops the loop" },
+					boost = 4,
+					coins = 10,
+					friends = { { userId = 2, name = "Bo" }, { userId = 3, name = "Cy" }, { userId = 4, name = "ALongPlayerNameHere" } },
+					options = {},
+				},
 			}
 		do
 			local client = climbing(w, h)

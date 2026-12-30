@@ -160,7 +160,8 @@ function Altar.build(run, room)
 			tell(climber, "Death has dealt with you", "", "small")
 			return
 		end
-		local offers = Death.offers(run.seed, run.floorNumber, room.id, player.UserId, climber.relics, player:GetAttribute("Level") or 1, climber.book)
+		local offers =
+			Death.offers(run.seed, run.floorNumber, room.id, player.UserId, climber.relics, player:GetAttribute("Level") or 1, climber.book)
 		climber.offers = climber.offers or {}
 		climber.offers[key] = { bargain = offers, prompt = prompt, room = room }
 		local cards = {}
@@ -207,6 +208,10 @@ function Altar.seal(run, climber, key: string, index: number, price: string)
 			return tell(climber, "Death is busy", `Wait until {other.player.DisplayName}'s trial is done.`, "small")
 		end
 	end
+	local page = if offer.kind == "page" then Pages.read(offer.id) else nil
+	if page and not PageStand.lay(run, climber, page) then
+		return -- nothing taken, nothing owed
+	end
 	climber.takenHere[key] = true
 	climber.offers[key] = nil
 	local taken
@@ -214,9 +219,7 @@ function Altar.seal(run, climber, key: string, index: number, price: string)
 		local book = Forge.lookup(offer.id)
 		Party.setBook(climber, book)
 		taken = book.name
-	elseif offer.kind == "page" then
-		local page = Pages.read(offer.id)
-		PageStand.lay(run, climber, page)
+	elseif page then
 		taken = `Dark page: {string.lower(Woven.LINE_NAMES[page.line])}`
 	else
 		run.Director.giveRelic(run, climber, offer.id)

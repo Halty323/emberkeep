@@ -515,7 +515,7 @@ function Spells.rise(run, climber, at: Vector3, radius: number, damage: number, 
 		return
 	end
 	local book = climber.book
-	Spells.fx(run, { t = kind, p = at, r = radius, c = color, e = book and book.element })
+	Spells.fx(run, { t = kind, p = at, r = radius, c = color, e = book and book.element, u = climber.player.UserId })
 	Spells.makeNoise(run, at, 1.5)
 	for _, foe in table.clone(run.foes) do
 		if foe.alive and foe.targetable then

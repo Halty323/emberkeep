@@ -15,7 +15,8 @@ What is in so far:
 - **All twelve reactions,** including the ones the floor sets up (a foe in water is soaked, in wax waxed, on ice chilled).
 - **Rooms.** Each floor has fights, a boss, a rest room with a fire that mends a heart, and usually a reliquary and a shop. Most floors hide a secret room behind a cracked wall that a bomb opens (a cache or a gallery), and from floor 2 Death sometimes keeps an altar.
 - **All 80 relics,** with the 33 pairings, the 8 element resonances and every relic power (orbiting motes, echoes, meteors, thunder, the phoenix and the rest), plus the 9 dark relics only Death offers.
-- **Spellbooks with all 8 elements** and every form: the 9 flying patterns, rays, chain lightning and eruptions, with 14 traits.
+- **Living spellbooks.** No two books are alike. Each is six rolled lines: the hand (how a cast leaves you), the body (sparks, blades, orbs, beams, eruptions), the path it flies, its ending, its rhythm and its ink (one of 8 elements), with its own shape, trail and impact. The forge test-casts every book before anyone gets it, so none is weak, and every relic power works with all of them. The cards show each book really casting.
+- **Torn pages.** One lies on every floor. Lay it in your book to rewrite one line, hand it to a friend, or burn it for coins. Death sells dark pages for a heart. After a climb one line stays on your shelf, and one of your next four books is written with it.
 - **Pickups and chests.** Copper and silver coins, hearts, wards, keys, bombs and batteries from the game's drop tables. Locked chests take a key.
 - **The 8 held items,** found in chests: Pocket Hearth, Gale Bell, Ember Flask, Winter Globe, Copper Kettle, Moth Jar, Miner's Lantern and Bell Jar.
 - **Death's bargain.** Take a dark relic, a dark-forged spellbook or a precious relic, and pay with a curse or face one of five trials.
@@ -86,6 +87,9 @@ downed teammate by standing near them for 3 seconds.
 ### What to look for
 
 - **Different seeds.** Each seed should give a different layout, books and relic offers.
+- **Living spellbooks.** The four cards at the start should each cast their book in a small window, and the book should do the same in your hands. Try many in the Training Yard: the lectern deals four new ones, and the page beside the gate is a new one every time you read it.
+- **Torn pages.** Each floor has one, on a flat stone in a room you have to clear first. The screen shows your book before and after. With two players, give one away: it lies at your friend's feet until they decide.
+- **The shelf.** The results screen lets you keep one line (scroll down). The next climb marks the card it is in "From your shelf". The daily tower, the Gauntlet and raids deal everyone the same books, so they leave the shelf out.
 - **Fun of casting and dashing.** Try catching embers while you dash, and check that Kindle builds and fades, and that reactions pop.
 - **Lanterns.** Foes standing in lit pools should take more damage. Snuffers should put lanterns out, and your spells should relight them.
 - **The bosses.** The Warden has a lantern cone; in phase 2 shoot its lantern. The Sluice Mother hides under her flood; keep to the lantern islands and use ice to pin her. Burn the Mosskeeper's moss, then wilt all three bulbs together. Get off the Chandler's wax before the wick catches. Burn the Archivist. Strike the Kilnmother while her door is open. Jump the Hour Keeper's hands. Relight lanterns to dim the Last Light.
@@ -508,7 +512,10 @@ roblox/
     Rng                  seeded FNV-1a + mulberry32 (same hash as the Godot game)
     Config               every tunable number
     Floors, FloorGen     floor data and the seeded room-graph generator
-    Forge                spellbooks: 9 flying patterns, rays, lightning, eruptions, 8 elements, 14 traits
+    Forge                writes spellbooks, proves them and rebuilds any from its id (older kinds too)
+    Woven, Flight        a living book's six lines and its look; how each path flies
+    Proving              a flat arena that casts a book: sets its damage, and fills the cards' windows
+    Pages                torn pages, dark pages and the shelf
     Relics, Stats        110 relics (24 opened by the tree's Roots), 33 pairings, 8 resonances, stat totals
     Items                pickups, the 12 held items and the drop tables
     Death                Death's offers, curses and trials
@@ -561,6 +568,7 @@ roblox/
                          Residue (what lies on the floor), Hazards (pools, vents, blades),
                          Powers (relic powers), RelicPowers (the newer relics' powers),
                          TreePowers (the tree's named powers),
+                         Weaving (casts living spellbooks), PageStand (torn pages),
                          Actives (held items, bombs), Altar (Death), Yard (the Training Yard),
                          Guests (friends joining a climb in progress),
                          Raid (the gate, second chances, the way home),
@@ -569,6 +577,7 @@ roblox/
   src/client/            StarterPlayerScripts.Client
     CameraController     over-the-shoulder camera, first-person toggle
     Controls, Hud, Menus, SpellFx, Pickups, Ui
+    WovenFx, BookPreview draw living spellbooks in the room, and casting on their cards
     Lamplight            lights the interface's stone from the lanterns on the screen
     Motion, Icons        what moves in the interface (flames, embers, menus); its drawn pictures
     Title, Prompts       the title screen by the fire; the plate that says what E does here

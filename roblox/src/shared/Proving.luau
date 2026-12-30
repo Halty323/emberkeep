@@ -599,10 +599,7 @@ end
 -- How wide a falling spell lands, by what falls.
 Proving.FALL = { spark = 0.55, blade = 0.9, orb = 1, beam = 0.6 }
 function Proving.fallSize(body: Woven.Body): number
-	return if body.id == "strike"
-		then body.size
-		elseif body.id == "blade" then body.size
-		else (Proving.FALL :: any)[body.id]
+	return if body.id == "strike" then body.size elseif body.id == "blade" then body.size else (Proving.FALL :: any)[body.id]
 end
 
 Proving.SWING = 0.45 -- metres to the side
@@ -768,8 +765,7 @@ local function strikes(w: World, s: Shot, px: number, pz: number)
 		if s.body == "blade" then
 			local half = s.size * (1 + 0.12 * w.s.pierce)
 			local cx, cz = math.cos(s.a) * half, -math.sin(s.a) * half
-			near = segment(s.x - cx, s.z - cz, s.x + cx, s.z + cz, f.x, f.z) < f.r + 0.3
-				or segment(px, pz, s.x, s.z, f.x, f.z) < f.r + 0.3
+			near = segment(s.x - cx, s.z - cz, s.x + cx, s.z + cz, f.x, f.z) < f.r + 0.3 or segment(px, pz, s.x, s.z, f.x, f.z) < f.r + 0.3
 		else
 			near = segment(px, pz, s.x, s.z, f.x, f.z) < f.r + s.size
 		end

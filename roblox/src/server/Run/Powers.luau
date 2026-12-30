@@ -129,18 +129,12 @@ function Powers.afterCast(run, climber, origin: Vector3, dir: Vector3, opts)
 				local root = Party.root(climber)
 				if root and not climber.downed and run.phase == "play" and run.alive then
 					local from = root.Position + Vector3.new(0, 1.4, 0) + flat(dir) * 2
-					Spells.release(
-						run,
-						climber,
-						from,
-						dir,
-						{
-							scale = opts.scale * ECHO_SHARE * (1 - 0.2 * (i - 1)),
-							size = opts.size,
-							tint = 0.3 + 0.15 * i,
-							beat = opts.beat,
-						}
-					)
+					Spells.release(run, climber, from, dir, {
+						scale = opts.scale * ECHO_SHARE * (1 - 0.2 * (i - 1)),
+						size = opts.size,
+						tint = 0.3 + 0.15 * i,
+						beat = opts.beat,
+					})
 				end
 			end)
 		end
