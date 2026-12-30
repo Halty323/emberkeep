@@ -10,6 +10,8 @@
 --            that thing is part of the tower from then on. It is certain to
 --            be in the very next climb, and its gift (a relic or a held
 --            item) is offered there. Until then its gift is in no pool.
+--            Two whole floors open by a deed instead of a card, and are
+--            kept in the same list from then on ("place").
 --   grudge   whoever felled the player waits on that floor next climb. It
 --            has a name, casts the book they carried and holds a relic it
 --            took from them.
@@ -36,11 +38,12 @@ local Waking = {}
 export type Gift = { kind: string, id: string } -- kind: relic or item
 export type Thing = {
 	id: string, -- an elite trait or a foe kind
-	kind: string, -- elite, champion, foe or floor
+	kind: string, -- elite, champion, foe, floor or place
 	name: string,
 	line: string, -- what it does, for its card
 	gift: Gift,
 	color: Color3,
+	gifts: { Gift }?, -- all of them, when it brings more than one
 	home: string?, -- the floor a foe keeps to, none if it turns up on any; the floor a version is of
 }
 export type Grudge = {
@@ -272,6 +275,37 @@ Waking.list = {
 	),
 } :: { Thing }
 
+-- The floors that open by a deed of the same id. Each brings three relics.
+local function place(id: string, line: string, color: string, gifts: { string }): Thing
+	local list = {}
+	for _, gift in gifts do
+		table.insert(list, { kind = "relic", id = gift })
+	end
+	return {
+		id = id,
+		kind = "place",
+		name = Floors.byId[id].name,
+		line = line,
+		gift = list[1],
+		gifts = list,
+		color = Color3.fromHex(color),
+	}
+end
+Waking.places = {
+	place(
+		"theatre",
+		"Scenery drops in mid-fight, puppets hang from strings, and the boss plays those you beat.",
+		"e08a8a",
+		{ "paper_birds", "tin_soldier", "stained_glass" }
+	),
+	place(
+		"observatory",
+		"You jump high and fall slowly under a dome of glass, and the stars come down.",
+		"a9bcff",
+		{ "piggy_bank", "slow_match", "dragons_throat" }
+	),
+} :: { Thing }
+
 Waking.byId = {} :: { [string]: Thing }
 Waking.ELITES = {} :: { string }
 Waking.CHAMPIONS = {} :: { string }
@@ -283,10 +317,14 @@ for _, t in Waking.list do
 	Waking.byId[t.id] = t
 	table.insert(GROUPS[t.kind], t.id)
 end
+for _, t in Waking.places do
+	Waking.byId[t.id] = t
+end
 
 Waking.CARDS = 3 -- cards to choose from after a climb
 Waking.CHAMPION_CHANCE = 0.5 -- of a champion on a floor above the first
 Waking.VERSION_CHANCE = 0.5 -- of a floor being its other version, once that is awake
+Waking.PLACE_CHANCE = 0.4 -- of each floor that opened by a deed being on the way
 Waking.GRUDGE_RELICS = 3 -- the most a grudge can hold
 Waking.GUESTS = 3 -- how many kinds of woken foes a floor has, besides those at home there
 Waking.GUEST_WEIGHT = 1 -- in a floor's crowd (its own foes add up to about ten)
@@ -310,6 +348,8 @@ Waking.LESSONS = {
 	glassworks = "Now her bubbles burst into splinters.",
 	stopped = "Now a second bird answers from the clock across the room.",
 	dying = "Now they dash straight at you when they have cast.",
+	theatre = "Now he plays two parts at once.",
+	observatory = "Now she draws a second figure over the first.",
 } :: { [string]: string }
 
 -- What a player keeps -----------------------------------------------------------
@@ -439,11 +479,39 @@ function Waking.wake(record: Record, id: string): boolean
 	return true
 end
 
+-- Opens the floors whose deeds are done: each is certain to be in the next
+-- climb. Answers what is new.
+function Waking.open(record: Record, done: { [string]: boolean }): { string }
+	local new = {}
+	for _, t in Waking.places do
+		if done[t.id] and not table.find(record.woken, t.id) then
+			table.insert(record.woken, t.id)
+			table.insert(record.fresh, t.id)
+			table.insert(new, t.id)
+		end
+	end
+	return new
+end
+
+-- How many of the cards are awake.
+function Waking.awake(record: Record): number
+	local n = 0
+	for _, id in record.woken do
+		n += if Waking.byId[id].kind ~= "place" then 1 else 0
+	end
+	return n
+end
+
 -- Whether a gift may turn up for a climber: anything that is nobody's gift,
 -- and the gifts of what they have woken.
 local GIFTS: { [string]: string } = {} -- gift id -> what it takes
 for _, t in Waking.list do
 	GIFTS[t.gift.id] = t.id
+end
+for _, t in Waking.places do
+	for _, gift in t.gifts :: { Gift } do
+		GIFTS[gift.id] = t.id
+	end
 end
 function Waking.giftOf(id: string): string?
 	return GIFTS[id]
@@ -500,10 +568,12 @@ function Waking.nameFor(rng: Rng.Rng): string
 	return `{rng:pick(NAMES)} {rng:pick(BYNAMES)}`
 end
 
--- Every floor with a boss a climb can meet: the eight, then their versions.
+-- Every floor with a boss a climb can meet: the eight, their versions, and
+-- the two that open by a deed.
 function Waking.floors(): { Floors.Floor }
 	local out = table.clone(Floors.list)
 	table.move(Floors.versions, 1, #Floors.versions, #out + 1, out)
+	table.move(Floors.more, 1, #Floors.more, #out + 1, out)
 	return out
 end
 
@@ -689,7 +759,8 @@ export type Placed = {
 
 -- The eight floors' themes as a climb's memory leads through them: the
 -- seed's own, but a version just woken is certain to be met, so a climb
--- that would miss its floor goes there first.
+-- that would miss its floor goes there first. A floor that opened by a deed
+-- is certain once, and later takes a middle floor's place now and then.
 function Waking.themes(tower: Tower, seed: number): { string }
 	local themes = table.clone(Floors.climb(seed).themes)
 	local taken: { [number]: boolean } = {}
@@ -711,6 +782,24 @@ function Waking.themes(tower: Tower, seed: number): { string }
 				themes[number] = home
 				taken[number] = true
 				break
+			end
+		end
+	end
+	for _, t in Waking.places do
+		local fresh = table.find(tower.fresh, t.id) ~= nil
+		if table.find(tower.woken, t.id) then
+			local rng = Rng.derive("place", seed, t.id)
+			local here = rng:chance(Waking.PLACE_CHANCE)
+			local free = {}
+			for number, band in Floors.BANDS do
+				if band == Floors.byId[t.id].band and not taken[number] then
+					table.insert(free, number)
+				end
+			end
+			if (fresh or here) and #free > 0 then
+				local number = rng:pick(free)
+				themes[number] = t.id
+				taken[number] = true
 			end
 		end
 	end

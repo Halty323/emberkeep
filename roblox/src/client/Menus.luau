@@ -603,7 +603,7 @@ local function deedText(ids: { string }): string
 		if i <= 2 and deed then
 			table.insert(
 				says,
-				`<b>{deed.text}</b> ({Deeds.KINDS[deed.opens]}: {deed.name}{if Deeds.ARRIVED[id] then "" else ", kept for you"})`
+				`<b>{deed.text}</b> ({Deeds.KINDS[deed.opens]}: {deed.name}{if deed.opens == "floor" then ", on your next climb" else ""})`
 			)
 		end
 	end

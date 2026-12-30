@@ -125,6 +125,16 @@ local function buildJournal(body: ScrollingFrame)
 			table.insert(others, { name = f.name, color = Waking.byId[f.id].color, found = true })
 		end
 	end
+	local opened = {}
+	for _, f in Floors.more do
+		if reached[f.id] then
+			table.insert(opened, { name = f.name, color = Waking.byId[f.id].color, found = true })
+		end
+	end
+	if #opened > 0 then
+		Panel.heading(fcard, `Floors that opened · {#opened} of {#Floors.more}`)
+		nameGrid(fcard, opened)
+	end
 	if #others > 0 then
 		Panel.heading(fcard, `Changed floors · {#others} of {#Floors.versions}`)
 		nameGrid(fcard, others)

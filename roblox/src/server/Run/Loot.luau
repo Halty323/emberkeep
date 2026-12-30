@@ -19,6 +19,7 @@ local Above = require(script.Parent.Above)
 local Profiles = require(script.Parent.Parent.Profiles)
 local Party = require(script.Parent.Party)
 local Rules = require(script.Parent.Rules)
+local Stages = require(script.Parent.Stages)
 local Versions = require(script.Parent.Versions)
 local WorldBuilder = require(script.Parent.WorldBuilder)
 
@@ -177,6 +178,8 @@ function Loot.breakProp(run, prop, climber)
 		Versions.shelfBroken(run, prop)
 	elseif prop.kind == "case" then
 		Above.topple(run, prop, climber)
+	elseif prop.kind == "flat" then
+		Stages.topple(run, prop, climber)
 	end
 	if prop.loot == false then
 		return -- a table is only a table

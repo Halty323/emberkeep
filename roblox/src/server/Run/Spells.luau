@@ -483,6 +483,10 @@ function Spells.cast(run, climber, aim: Vector3, assisted: boolean, letGo: boole
 	releaseSparks(run, climber, origin, dir)
 	local opts = run.Powers.castOptions(run, climber, gathered)
 	book = opts.book or book
+	if run.Keepsakes.breathes(run, climber, origin, dir, opts.scale) then
+		run.Powers.afterCast(run, climber, origin, dir, opts)
+		return
+	end
 	if book.lines then
 		Spells.weaving.cast(run, climber, origin, dir, opts, now)
 		run.Powers.afterCast(run, climber, origin, dir, opts)
@@ -1028,6 +1032,7 @@ function Spells.strike(
 		elements = table.clone(elements)
 		table.insert(elements, "tide")
 	end
+	elements = run.Keepsakes.stained(run, climber, elements, at)
 	-- Hollow Crown: a coin for every hit, and tails is nothing at all.
 	if (stats.hollow or 0) > 0 then
 		if run.rng:next() < 0.5 then

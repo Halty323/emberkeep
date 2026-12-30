@@ -60,6 +60,7 @@ local Versions = require(script.Parent.Versions)
 local Greats = require(script.Parent.Greats)
 local Guests = require(script.Parent.Guests)
 local Hazards = require(script.Parent.Hazards)
+local Keepsakes = require(script.Parent.Keepsakes)
 local Life = require(script.Parent.Life)
 local Loot = require(script.Parent.Loot)
 local Memory = require(script.Parent.Memory)
@@ -837,6 +838,7 @@ function RunDirector.removeClimber(run, player: Player)
 	end
 	Greats.clear(climber)
 	Called.clear(climber)
+	Keepsakes.clear(climber)
 	Party.clear(player)
 	refreshPartySize(run)
 	if run.phase ~= "results" then
@@ -1367,6 +1369,7 @@ function RunDirector.toFloor(run, number: number)
 	Greats.clearFloor(run)
 	for _, climber in run.climbersList do
 		Called.clear(climber)
+		Keepsakes.clear(climber)
 	end
 	Footing.clearFloor(run)
 	Fights.clearFloor(run)
@@ -1388,6 +1391,7 @@ function RunDirector.toFloor(run, number: number)
 		end
 		Rules.mend(climber)
 		Tricks.newFloor(climber)
+		Keepsakes.newFloor(run, climber)
 		Memory.floorStarts(run, climber)
 		placeCharacter(run, climber)
 		sendMap(run, climber.player)
@@ -1959,6 +1963,7 @@ function RunDirector.destroy(run)
 	Greats.clearFloor(run)
 	for _, climber in run.climbersList do
 		Called.clear(climber)
+		Keepsakes.clear(climber)
 	end
 	Fights.clearFloor(run)
 	Folk.clearFloor(run)
@@ -2160,6 +2165,7 @@ function RunDirector.start(players: { Player }, seed: number, opts)
 		Raid = Raid,
 		Gifts = Gifts,
 		Tricks = Tricks,
+		Keepsakes = Keepsakes,
 		Greats = Greats,
 		Called = Called,
 		Life = Life,

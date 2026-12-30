@@ -11,7 +11,7 @@
 --            lantern lit in there does not burn for long
 --
 -- and the upper floors' four, which are in Above.luau: ink, panes, stopped
--- and dying.
+-- and dying. What the two floors that open by a deed do is in Stages.luau.
 --
 -- Run/Hazards calls in as a floor is built and on every step.
 
@@ -24,6 +24,7 @@ local Rng = require(Shared.Rng)
 local Above = require(script.Parent.Above)
 local Decor = require(script.Parent.Decor)
 local Party = require(script.Parent.Party)
+local Stages = require(script.Parent.Stages)
 local WorldBuilder = require(script.Parent.WorldBuilder)
 
 local Versions = {}
@@ -567,10 +568,12 @@ function Versions.layRoom(run, room, rng)
 		layShelves(run, room, rng)
 	end
 	Above.layRoom(run, room, rng)
+	Stages.layRoom(run, room, rng)
 end
 
 -- The floor is left, or the climb over.
 function Versions.clear(run)
+	Stages.clear(run)
 	dropLights(run)
 end
 
@@ -584,6 +587,7 @@ function Versions.newFloor(run)
 	run.wildfire = nil
 	run.laid = nil
 	Above.newFloor(run)
+	Stages.newFloor(run)
 	if hazard(run) ~= "blind" then
 		dropLights(run)
 	end
@@ -593,7 +597,7 @@ local STEPS = { tide = stepTide, cinders = stepFire, blind = stepBlind }
 
 function Versions.step(run, dt: number)
 	stepSparks(run, dt)
-	local step = STEPS[hazard(run)] or Above.STEPS[hazard(run)]
+	local step = STEPS[hazard(run)] or Above.STEPS[hazard(run)] or Stages.STEPS[hazard(run)]
 	if step then
 		step(run, dt)
 	end

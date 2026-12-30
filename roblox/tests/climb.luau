@@ -3829,6 +3829,12 @@ test("What each boss learned happens, without anyone provoking it", function()
 		first_keeper = function(boss)
 			return boss.lunged == true
 		end,
+		understudy = function(boss)
+			return (boss.doubled or 0) > 0
+		end,
+		astronomer = function(boss)
+			return (boss.second or 0) > 0
+		end,
 	}
 	for _, floor in newServer().shared("Waking").floors() do
 		local server, run = towerWith({ "Ann" }, "climb", function(data)
@@ -6249,6 +6255,518 @@ test("Ember Net, Bottle Rocket, Spore Pouch and a Moth Lantern", function()
 	check(least < 1, "one of the room's own")
 	server.pass(6.2)
 	check(run.Tricks.lure(run, mover) == nil, "and then they remember you")
+end)
+
+-- The two floors that open by a deed (update 9) ----------------------------------------------------
+
+-- A climb on one of them, just opened. `beaten` are the bosses behind it.
+local function onPlace(id: string, names: { string }?, beaten: { string }?, learned: boolean?): (any, any)
+	local seed = 4242
+	local server, run = towerWith(names or { "Ann" }, "climb", function(data)
+		awake(id)(data)
+		if learned then
+			data.mastery.b[id] = 0
+		end
+	end, seed)
+	local number = table.find(server.shared("Waking").themes(run.tower, seed), id)
+	check(number and number > 1 and number < run.lastFloor, `{id} is one of the middle floors`)
+	run.bossesBeaten = beaten or {}
+	server.director.toFloor(run, number)
+	server.pass(0.5)
+	equal(run.world.floor.id, id)
+	return server, run
+end
+
+test("The Theatre and the Observatory are climbed, their bosses beaten, and three relics lie there", function()
+	for _, thing in newServer().shared("Waking").places do
+		local id = thing.id
+		local server, run = onPlace(id, { "Ann", "Bo" }, { "cellar", "crypt" })
+		local ann = server.players[1]
+		check(server.told(ann, thing.name), "the floor is named")
+		local times = {}
+		for _, roomId in run.world.plan.order do
+			local room = run.world.rooms[roomId]
+			if room.plan.type == "combat" and run.roomState[roomId] ~= "cleared" then
+				walkIn(server, run, room)
+				local took, hits = brawl(server, run, 200)
+				table.insert(times, `{math.floor(took)} s {hits}`)
+			end
+		end
+		local room, number = bossRoom(run), run.floorNumber
+		walkIn(server, run, room)
+		equal(run.boss.kind, run.world.floor.boss.kind)
+		local took, hits = brawl(server, run, 300)
+		table.insert(times, `boss {math.floor(took)} s {hits}`)
+		local ids = laidOut(server, run, ann, room.center + Vector3.new(0, 0, -12))
+		for _, gift in thing.gifts do
+			check(table.find(ids, gift.id), `{gift.id} is among {table.concat(ids, ", ")}`)
+		end
+		if measure then
+			print(`      {id}: {table.concat(times, ", ")}`)
+		end
+		local stair = run.world.interact:FindFirstChild("Stair")
+		server.trigger(stair.PromptPoint:FindFirstChildOfClass("ProximityPrompt"), ann)
+		server.pass(3)
+		equal(run.floorNumber, number + 1, "and the way up is open")
+		check(run.world.floor.id ~= id, "onto another floor")
+		equal(ann:GetAttribute("Weight"), nil, "where everyone weighs what they do")
+		local before = server.shared("Mastery").points(profileOf(server, ann).mastery, 0)
+		server.director.finish(run, false)
+		server.pass(1)
+		local after = profileOf(server, ann)
+		check(after.mastery.b[id], "its boss learns from it")
+		check(after.mastery.f[id] == nil, "and pays no points of the tree")
+		equal(server.shared("Mastery").points(after.mastery, 0), before)
+	end
+end)
+
+test("A deed done in a climb opens its floor for the next one", function()
+	local server, run = towerWith({ "Ann" }, "climb", function(data)
+		data.wins = 0
+	end)
+	local ann = server.players[1]
+	for _ = 1, run.lastFloor do
+		climbFloor(server, run)
+	end
+	equal(run.phase, "results")
+	server.pass(2)
+	local waking = profileOf(server, ann).waking
+	check(table.find(waking.woken, "observatory"), "the first win opens the Observatory")
+	check(table.find(waking.fresh, "observatory"), "for the very next climb")
+end)
+
+test("The Theatre's scenery is marked, comes down, stops spells, and is pulled up again", function()
+	local server, run = onPlace("theatre")
+	local ann = server.players[1]
+	local a = run.climbers[ann]
+	local room, brute = quietRoom(server, run)
+	local Stages = server.run("Stages")
+	local seen = 0
+	for _ = 1, 40 do
+		server.pass(0.25)
+		seen = math.max(seen, if run.scene then #run.scene.flats else 0)
+	end
+	check(seen > 0, "a scene was played")
+	for _ = 1, 60 do
+		server.pass(0.25)
+		if #run.scene.flats == 0 then
+			break
+		end
+	end
+	equal(#run.scene.flats, 0, "and struck")
+	run.scene.left = 1e6
+	-- One flat, by hand: it hurts whoever is under it.
+	local at, dir = lane(run, room)
+	local along = Vector3.new(math.abs(dir.Z), 0, math.abs(dir.X))
+	brute.position = at
+	local hp, blocks = brute.hp, #room.blocks
+	a.graceUntil, a.shieldLeft = 0, 0
+	Bots.put(ann, at + along * 3 + Vector3.new(0, 3, 0))
+	local hurt = 0
+	local wound = run.Director.hurtClimber
+	run.Director.hurtClimber = function(_, _, _, what)
+		hurt += if what == "falling scenery" then 1 else 0
+	end
+	Stages.drop(run, room, Stages.setById.street, at, along, run.scene.rng)
+	server.pass(0.6)
+	equal(brute.hp, hp, "not before the mark is full")
+	server.pass(1.2)
+	run.Director.hurtClimber = wound
+	check(brute.hp < hp, "the brute was under it")
+	check(hurt > 0, "and so was Ann")
+	equal(#run.scene.flats, 1)
+	equal(#room.blocks, blocks + 1, "and it stands in the way")
+	local flat = run.scene.flats[1]
+	-- Struck, it falls away from whoever struck it.
+	Bots.put(ann, at - dir * 8 + Vector3.new(0, 3, 0))
+	brute.position = at + dir * 6
+	hp = brute.hp
+	for _ = 1, Stages.SCENE.hits do
+		run.Loot.hitProp(run, flat, a)
+		server.pass(0.15)
+	end
+	equal(#run.scene.flats, 0, "it falls")
+	equal(#room.blocks, blocks, "the way is clear")
+	server.pass(0.8)
+	check(brute.hp < hp, "onto the brute behind it")
+end)
+
+test("A Marionette: a dash or a blast cuts its strings, and it lies in a heap", function()
+	local server, run, a, _, foe = against({ "marionette" })
+	foe.timer = 1e6
+	check(foe.strung and foe.lift > 0, "it hangs")
+	foe.maxHp, foe.hp = 1e6, 1e6
+	local shot = run.Foes.damage(run, foe, 100, { owner = a, cause = "shot" })
+	check(shot < 100, `{shot}: hanging, it gives way`)
+	run.Foes.damage(run, foe, 100, { owner = a, cause = "blast" })
+	check(not foe.strung and foe.heap, "cut")
+	server.pass(0.2)
+	equal(foe.lift, 0)
+	check(run.Foes.damage(run, foe, 100, { owner = a, cause = "shot" }) >= 200, "a heap takes twice")
+	server.pass(4.5)
+	check(not foe.heap and foe.contact, "and it gets up")
+	local _, run2, b, _, other = against({ "marionette" })
+	other.spec.dashed(run2, other, b)
+	check(other.heap, "a dash does it too")
+end)
+
+test("A Prompter calls two more, unless it is struck twice while it whispers", function()
+	local server, run, a, room, foe = against({ "prompter" })
+	foe.maxHp, foe.hp = 1e6, 1e6
+	for _ = 1, 100 do
+		server.pass(0.1)
+		if foe.whisper then
+			break
+		end
+	end
+	check(foe.whisper, "it whispers")
+	run.Foes.damage(run, foe, 1, { owner = a, cause = "shot" })
+	run.Foes.damage(run, foe, 1, { owner = a, cause = "shot" })
+	check(not foe.whisper, "it loses its place")
+	equal(run.Foes.aliveIn(run, room), 1, "and nobody comes")
+	foe.timer = 0
+	server.pass(3.2)
+	equal(run.Foes.aliveIn(run, room), 3, "left alone, it brings two")
+	for _ = 1, 400 do
+		server.pass(0.1)
+	end
+	check(run.Foes.aliveIn(run, room) <= 5, "and never a crowd")
+end)
+
+test("A Stagehand's wall stops spells, runs its lane, and leaves him out of breath", function()
+	local server, run, a, room, foe = against({ "stagehand" })
+	local ann = server.players[1]
+	local at, dir = lane(run, room)
+	foe.maxHp, foe.hp = 1e6, 1e6
+	foe.position, foe.facing, foe.timer = at - dir * 10, dir, 1e6
+	Bots.put(ann, at + dir * 8 + Vector3.new(0, 3, 0))
+	server.pass(0.1)
+	local hp = foe.hp
+	shoot(run, a, at, foe)
+	server.pass(1)
+	equal(foe.hp, hp, "the wall took it")
+	local ran = {}
+	local wound = run.Director.hurtClimber
+	run.Director.hurtClimber = function(_, _, _, what)
+		ran[what] = true
+	end
+	foe.timer = 0
+	for _ = 1, 40 do
+		server.pass(0.1)
+		if foe.breath > 0 then
+			break
+		end
+	end
+	run.Director.hurtClimber = wound
+	check(foe.breath > 0, "he runs, and is winded")
+	check(ran["a Stagehand's wall"], "whoever stood in the lane went along")
+	check(run.Foes.damage(run, foe, 100, { owner = a, cause = "shot" }) > 100, "and pays for it")
+	foe.spec.dashed(run, foe, a)
+	check(foe.bigDoor.downUntil, "a dash knocks the wall flat")
+end)
+
+test("The Understudy plays every boss he can have seen, and bows", function()
+	local server, run = onPlace("theatre", nil, { "stores", "crypt" })
+	walkIn(server, run, bossRoom(run))
+	untouchable(run)
+	local boss, ann = run.boss, server.players[1]
+	equal(#boss.scenes, 2, "one part for each boss beaten")
+	local names = {}
+	for _, part in boss.scenes do
+		names[part.name] = true
+	end
+	check(names["THE COLLECTOR"] and names["THE CHANDLER"], "theirs")
+	-- Every part there is, one after another.
+	run.bossesBeaten = {}
+	for id in run.Foes.understudyParts do
+		table.insert(run.bossesBeaten, id)
+	end
+	boss.scenes = run.Foes.repertoire(run)
+	check(#boss.scenes >= 15, `{#boss.scenes} parts`)
+	boss.maxHp, boss.hp = 1e6, 1e6
+	for _ = 1, 900 do
+		server.pass(0.1)
+	end
+	check(boss.turn >= #boss.scenes, `{boss.turn} parts played in 90 seconds`)
+	check((boss.bows or 0) >= 8, `{boss.bows} bows`)
+	check(boss.alive and run.Builder.inside(run.world, boss.room, boss.position, 0), "and he is still on stage")
+	-- He is open while he bows.
+	for _ = 1, 200 do
+		server.pass(0.1)
+		if boss.dazed > 1 then
+			break
+		end
+	end
+	check(run.Foes.damage(run, boss, 100, { owner = run.climbers[ann], cause = "shot" }) > 100, "open")
+	-- With nobody beaten he falls back on two old ones.
+	run.bossesBeaten = {}
+	equal(#run.Foes.repertoire(run), 2)
+end)
+
+test("Under the Observatory's dome everyone weighs next to nothing, and nowhere else", function()
+	local server, run = onPlace("observatory", { "Ann", "Bo" })
+	local ann, bo = server.players[1], server.players[2]
+	server.pass(0.5)
+	check((ann:GetAttribute("Weight") or 1) < 0.5 and (bo:GetAttribute("Weight") or 1) < 0.5, "both are light")
+	server.director.finish(run, false)
+	server.pass(1)
+	equal(ann:GetAttribute("Weight"), nil, "back in the Hearth")
+	equal(bo:GetAttribute("Weight"), nil)
+end)
+
+test("Star Moths form a figure, fall together, and rest where they fell", function()
+	local server, run, a = against({ "star_moth", "star_moth", "star_moth", "star_moth" })
+	local fell, most = {}, 0
+	for _ = 1, 80 do
+		server.pass(0.1)
+		local down = 0
+		for _, foe in run.foes do
+			if foe.mode == "rest" then
+				down += 1
+				fell[foe] = true
+				equal(foe.lift, 0)
+			end
+		end
+		most = math.max(most, down)
+	end
+	check(most >= 3, `{most} down at once`)
+	local moth = next(fell)
+	moth.maxHp, moth.hp = 1e6, 1e6
+	moth.mode, moth.wait = "rest", 5
+	check(run.Foes.damage(run, moth, 100, { owner = a, cause = "shot" }) >= 150, "resting, it is open")
+end)
+
+test("A Lensman's light runs through his lenses; one broken while it burns turns it on him", function()
+	local server, run, a, _, foe = against({ "lensman" })
+	foe.maxHp, foe.hp = 1000, 1000
+	local lit = false
+	for _ = 1, 120 do
+		server.pass(0.1)
+		if foe.beam and foe.beam.lit then
+			lit = true
+			break
+		end
+	end
+	check(lit, "it burns")
+	check(#foe.beam.points >= 3, "by way of a lens")
+	local lens = foe.lenses[1]
+	check(lens.alive and lens.mark, "which spells can be aimed at")
+	run.Foes.damage(run, lens, 1e4, { owner = a, cause = "shot" })
+	check(not foe.beam, "it goes out")
+	check(foe.hp < 1000 * 0.7, `{foe.hp} left`)
+	check(foe.dazedUntil > now, "and he reels")
+	run.Foes.kill(run, foe, a)
+	server.pass(0.2)
+	for _, other in run.foes do
+		check(other.kind ~= "lens", "his lenses go with him")
+	end
+end)
+
+test("A fight where only a Lensman's lenses can be hurt still comes to an end", function()
+	local server, run, a, room, foe = against({ "lensman" })
+	foe.spec = table.clone(foe.spec)
+	foe.spec.damageScale = function()
+		return 0
+	end
+	for _ = 1, 100 do
+		server.pass(1)
+		for _, lens in table.clone(run.foes) do
+			if lens.alive and lens.kind == "lens" then
+				run.Foes.damage(run, lens, 1e4, { owner = a, cause = "shot" })
+			end
+		end
+		foe.hp = foe.maxHp
+	end
+	equal(run.Foes.aliveIn(run, room), 0, "nobody is shut in for good")
+end)
+
+test("An Orrery's planets stop what comes from their side, crack, and grow back", function()
+	local server, run, a, _, foe = against({ "orrery" })
+	foe.maxHp, foe.hp = 1e6, 1e6
+	foe.timer, foe.spun = 1e6, 0
+	server.pass(0.05)
+	local function strike(angle: number, down: boolean?): number
+		local dir = -Vector3.new(math.cos(angle), 0, math.sin(angle))
+		dir = if down then (dir + Vector3.new(0, -2, 0)).Unit else dir
+		return run.Foes.damage(run, foe, 10, { owner = a, cause = "shot", dir = dir })
+	end
+	equal(strike(foe.spun), 0, "a planet is in the way")
+	check(strike(foe.spun + math.pi / 3) > 0, "between two of them it goes through")
+	check(strike(foe.spun, true) > 0, "and from above")
+	equal(strike(foe.spun), 0, "the planet cracks")
+	check(strike(foe.spun) > 0, "and is gone")
+	for _ = 1, 80 do
+		server.pass(0.1)
+	end
+	equal(foe.planets[1].hits, 2, "until it grows back")
+end)
+
+test("The Astronomer: a figure burns whoever stands in it, and three stars broken daze her", function()
+	local server, run = onPlace("observatory")
+	walkIn(server, run, bossRoom(run))
+	untouchable(run)
+	local boss, ann = run.boss, server.players[1]
+	local a = run.climbers[ann]
+	boss.maxHp, boss.hp = 1e6, 1e6
+	local function drawn(): any
+		for _ = 1, 150 do
+			server.pass(0.1)
+			if boss.figures[1] then
+				return boss.figures[1]
+			end
+		end
+		error("she never draws")
+	end
+	local figure = drawn()
+	local line = figure.lines[1]
+	local middle = (line.a.position + line.b.position) / 2
+	local burnt = {}
+	local wound = run.Director.hurtClimber
+	run.Director.hurtClimber = function(_, _, _, what)
+		burnt[what] = true
+	end
+	-- On the ground, across one of its lines.
+	for _ = 1, 45 do
+		Bots.put(ann, middle + Vector3.new(0, 3, 0))
+		server.pass(0.1)
+	end
+	check(burnt["the Astronomer's figure"], "it burns")
+	-- In the air, over it.
+	figure = drawn()
+	line = figure.lines[1]
+	burnt = {}
+	for _ = 1, 45 do
+		if #figure.lines == 0 or not figure.lines[1].part.Parent then
+			break
+		end
+		Bots.put(ann, (line.a.position + line.b.position) / 2 + Vector3.new(0, 12, 0))
+		server.pass(0.1)
+	end
+	check(not burnt["the Astronomer's figure"], "and not in the air")
+	run.Director.hurtClimber = wound
+	boss.broken = 0
+	figure = drawn()
+	for i = 1, 3 do
+		run.Foes.damage(run, figure.stars[i], 1e4, { owner = a, cause = "shot" })
+	end
+	check(boss.dazed > 2, "she loses her place")
+	equal(#boss.figures, 0, "and the figure goes out")
+	check(run.Foes.damage(run, boss, 100, { owner = a, cause = "shot" }) > 100, "open")
+	-- Low, she pulls down the moon.
+	boss.hp = boss.maxHp * 0.3
+	local moon = false
+	for _ = 1, 160 do
+		server.pass(0.1)
+		moon = moon or boss.moon ~= nil
+	end
+	check(moon, "the moon comes down")
+	run.Foes.damage(run, boss, 1e9, { owner = a, cause = "shot" })
+	server.pass(0.5)
+	for _, other in run.foes do
+		check(other.kind ~= "star_point", "her stars go with her")
+	end
+end)
+
+test("Paper Birds, a Tin Soldier, Stained Glass and a Piggy Bank", function()
+	local server, run, ann, a, room = wearing({ "paper_birds" })
+	local Keepsakes = server.run("Keepsakes")
+	run.Foes.clearAll(run)
+	run.Foes.spawnEncounter(run, room, { kinds = { "brute" } })
+	local foe = run.foes[1]
+	foe.maxHp, foe.hp, foe.speed, foe.timer = 1e6, 1e6, 0, 1e9
+	Bots.put(ann, beside(run, room, foe.position, 16) + Vector3.new(0, 3, 0))
+	for _ = 1, 4 do
+		Keepsakes.afterCast(run, a)
+	end
+	check(not a.birds or #a.birds == 0, "not yet")
+	Keepsakes.afterCast(run, a)
+	equal(#a.birds, 1, "the fifth folds one")
+	server.pass(2.5)
+	equal(#a.birds, 0, "it dives")
+	check(foe.hp < 1e6, "and strikes")
+	-- The soldier.
+	server, run, ann, a, room = wearing({ "tin_soldier" })
+	Keepsakes = server.run("Keepsakes")
+	run.Foes.clearAll(run)
+	run.Foes.spawnEncounter(run, room, { kinds = { "brute" } })
+	foe = run.foes[1]
+	foe.maxHp, foe.hp, foe.speed, foe.timer = 1e6, 1e6, 0, 1e9
+	Bots.put(ann, beside(run, room, foe.position, 14) + Vector3.new(0, 3, 0))
+	server.pass(0.2)
+	check(a.soldier, "he falls in")
+	server.pass(5)
+	check(foe.hp < 1e6, "he fights")
+	for _ = 1, 100 do
+		server.pass(0.1)
+		if a.soldier.fellIn then
+			break
+		end
+		foe.position = a.soldier.at
+	end
+	check(a.soldier.fellIn, "and falls")
+	run.activeRoom = "another"
+	Keepsakes.step(run, 0.05)
+	check(not a.soldier.fellIn, "for the next fight he is up again")
+	run.activeRoom = room.id
+	local model = a.soldier.body.model
+	server.director.destroy(run)
+	server.pass(1)
+	check(model.Parent == nil, "he does not stay behind")
+	-- Glass: a spell that flies past a lantern takes its colour.
+	server, run, ann, a, room = wearing({ "stained_glass", "piggy_bank" })
+	Keepsakes = server.run("Keepsakes")
+	local lantern = room.lanterns[1]
+	run.Builder.setLantern(lantern, true)
+	local element = Keepsakes.glassOf(lantern)
+	Bots.put(ann, lantern.position + Vector3.new(0, 3, 0))
+	local got = Keepsakes.stained(run, a, {}, lantern.position + Vector3.new(0, 3, 0))
+	equal(got[1], element)
+	equal(#Keepsakes.stained(run, a, { element }, lantern.position), 1, "its own adds nothing")
+	run.Builder.setLantern(lantern, false)
+	for _, other in room.lanterns do
+		run.Builder.setLantern(other, false)
+	end
+	equal(#Keepsakes.stained(run, a, {}, lantern.position), 0, "a dark one has no colour")
+	-- The bank.
+	a.coins = 40
+	Keepsakes.newFloor(run, a)
+	equal(a.coins, 50)
+	a.coins = 1000
+	Keepsakes.newFloor(run, a)
+	equal(a.coins, 1040, "within reason")
+end)
+
+test("Slow Match holds a bomb to a foe, and a Dragon's Throat breathes every tenth cast", function()
+	local server, run, ann, a, room = wearing({ "slow_match" })
+	run.Foes.clearAll(run)
+	run.Foes.spawnEncounter(run, room, { kinds = { "brute" } })
+	local foe = run.foes[1]
+	foe.maxHp, foe.hp, foe.timer, foe.speed = 1e6, 1e6, 1e9, 0
+	a.bombs = 2
+	foe.position = room.anchor
+	Bots.put(ann, room.anchor + Vector3.new(2, 3, 0))
+	server.fire(ann, "Act", "bomb")
+	server.pass(0.2)
+	equal(run.bombs[1].stuck, foe, "it holds on")
+	foe.position = beside(run, room, room.anchor, 14)
+	server.pass(0.2)
+	check(run.Foes.dist2(run.bombs[1].position, foe.position) < 1, "and goes where it goes")
+	server.pass(1.6)
+	check(foe.hp < 1e6, "and bursts on it")
+	server, run, ann, a, room = wearing({ "dragons_throat" })
+	run.Foes.clearAll(run)
+	run.Foes.spawnEncounter(run, room, { kinds = { "brute" } })
+	foe = run.foes[1]
+	foe.maxHp, foe.hp, foe.timer, foe.speed = 1e6, 1e6, 1e9, 0
+	local from = beside(run, room, foe.position, 12)
+	for _ = 1, 25 do
+		Bots.put(ann, from + Vector3.new(0, 3, 0))
+		a.nextCastAt = 0
+		server.fire(ann, "Cast", (foe.position - from).Unit, false)
+		server.pass(0.05)
+	end
+	equal(a.breaths, 2, "two in twenty-five casts")
+	check(foe.hp < 1e6, "and it burns")
 end)
 
 test("Shards that throw shards come to an end", function()

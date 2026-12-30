@@ -145,6 +145,8 @@ Deeds.ARRIVED = {
 	gambler = true,
 	warden = true,
 	lifelight = true,
+	theatre = true,
+	observatory = true,
 } :: { [string]: boolean }
 
 function Deeds.newRecord(): Record
@@ -213,6 +215,17 @@ function Deeds.progress(d: Deed, record: Record, facts: Facts, climb: { [string]
 	local now = climb and climb[d.id] or 0
 	local n = if d.how == "total" then kept + now else math.max(kept, now)
 	return math.clamp(math.max(n, proven(d.id, facts)), 0, d.need)
+end
+
+-- Every deed that is done by now, marked or not.
+function Deeds.reached(record: Record, facts: Facts): { [string]: boolean }
+	local out = {}
+	for _, d in Deeds.list do
+		if Deeds.progress(d, record, facts) >= d.need then
+			out[d.id] = true
+		end
+	end
+	return out
 end
 
 -- Marks what is now done, and answers which deeds are new.

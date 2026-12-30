@@ -655,6 +655,7 @@ function Actives.step(run, dt: number)
 	if run.bombs then
 		for i = #run.bombs, 1, -1 do
 			local bomb = run.bombs[i]
+			run.Keepsakes.stick(run, bomb)
 			if bomb.flight then
 				flies(run, bomb, dt)
 			else

@@ -146,6 +146,18 @@ local Foes = {
 	cuckoo = kind(290, 1.4, 0.9, "5f8f98", { coins = 0, boss = true, height = 2.0 }),
 	wall_clock = kind(1, 0, 0.9, "8a6a42", { contact = false, inert = true, coins = 0, shape = "tall", height = 2.8 }),
 	first_keeper = kind(320, 2.1, 0.75, "8a5a48", { coins = 0, boss = true, shape = "tall", height = 2.6, contact = false }),
+	-- The Keepers' Theatre
+	marionette = kind(30, 2.0, 0.42, "d8a87a", { shape = "tall", height = 1.9, coins = 0.5 }),
+	prompter = kind(28, 1.35, 0.45, "7a4a5a", { shape = "tall", height = 1.8, coins = 0.6, contact = false }),
+	stagehand = kind(44, 1.15, 0.55, "5a5a62", { shape = "block", height = 2.0, coins = 0.7 }),
+	understudy = kind(320, 1.5, 0.85, "c9b8d0", { coins = 0, boss = true, shape = "tall", height = 2.7 }),
+	-- The Observatory
+	star_moth = kind(13, 2.4, 0.32, "b8c8ff", { flying = true, coins = 0.25 }),
+	lensman = kind(32, 1.3, 0.45, "c9a860", { shape = "tall", height = 2.0, coins = 0.6, contact = false }),
+	lens = kind(13, 0, 0.3, "7d5c22", { contact = false, inert = true, mark = true, coins = 0, shape = "tall", height = 1.7 }),
+	orrery = kind(38, 1.15, 0.55, "ffd27a", { coins = 0.7, noElite = true }),
+	astronomer = kind(320, 1.3, 0.8, "5a6aa8", { coins = 0, boss = true, shape = "tall", height = 2.9 }),
+	star_point = kind(13, 0, 0.36, "dfe8ff", { contact = false, inert = true, mark = true, coins = 0, height = 0.9 }),
 	-- The raid's bosses: a whole party's work (healthFor counts the party)
 	dawn = kind(560, 1.5, 0.95, "f0b060", { coins = 0, boss = true, shape = "block", height = 2.8 }),
 	dusk = kind(560, 1.1, 0.85, "7a68c8", { coins = 0, boss = true, shape = "tall", height = 3.0 }),

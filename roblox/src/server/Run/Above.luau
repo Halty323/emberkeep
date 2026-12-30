@@ -90,6 +90,9 @@ local function goes(room, block)
 	end
 end
 
+-- For whatever else comes and goes in the middle of a fight (Stages).
+Above.place, Above.rectOf, Above.stands, Above.goes = place, rectOf, stands, goes
+
 -- Ink ------------------------------------------------------------------------------
 
 local INK = Color3.fromHex("8f78c8")

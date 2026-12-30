@@ -107,7 +107,8 @@ function Mastery.points(m: Record, journalFound: number): number
 		local rank = Mastery.patternRank(xp)
 		points += (if rank >= 5 then 1 else 0) + (if rank >= 10 then 1 else 0)
 	end
-	for _, score in m.f do
+	for _, id in Mastery.FLOORS do
+		local score = m.f[id] or 0
 		points += if Mastery.floorRank(score) >= Mastery.FLOOR_RANKS then 1 else 0
 	end
 	-- Only the eight floors' usual bosses pay: more bosses must not mean more
@@ -165,11 +166,14 @@ function Mastery.advance(m: Record, climb: Climb): { string }
 		m.b[id] = math.max(m.b[id] or -1, climb.heat)
 		local after = Mastery.bossTier(m.b[id])
 		if after > before then
-			local point = if after >= #Mastery.BOSS_TIERS and Floors.home(id) == id then " · +1 tree point" else ""
+			local point = if after >= #Mastery.BOSS_TIERS and table.find(Mastery.FLOORS, id) then " · +1 tree point" else ""
 			table.insert(lines, `{bossName(id)} beaten at heat {Mastery.BOSS_TIERS[after]}{point}`)
 		end
 	end
 	for id, rooms in climb.floorRooms do
+		if not table.find(Mastery.FLOORS, id) then
+			continue
+		end
 		local before = Mastery.floorRank(m.f[id] or 0)
 		-- A boss beaten counts ten rooms, and more at higher heat.
 		local gain = rooms + (if beatenHere[id] then 10 + climb.heat else 0)

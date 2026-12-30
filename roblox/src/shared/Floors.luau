@@ -35,7 +35,8 @@ export type Floor = {
 	lore: string,
 	boss: { kind: string, name: string, intro: { string }, defeated: string? },
 	roster: { RosterEntry },
-	hazard: string, -- "", water, wax, frost, vents, pendulums, jars, tide, cinders, blind, ink, panes, stopped, dying
+	open: string?, -- what opens it, for a floor that is no other's version (Shared/Deeds)
+	hazard: string, -- "", water, wax, frost, vents, pendulums, jars, tide, cinders, blind, ink, panes, stopped, dying, scenery, stars
 	excludeTwists: { string },
 	deadLanterns: number, -- share of lanterns that start dead
 	look: Look,
@@ -766,6 +767,102 @@ Floors.versions = {
 	},
 } :: { Floor }
 
+-- Two floors that open by a deed (Shared/Deeds) and then turn up between the
+-- others. They are kept apart from the eight: the daily tower never passes
+-- them, and their bosses pay no points of the tree.
+Floors.more = {
+	{
+		id = "theatre",
+		name = "The Keepers' Theatre",
+		band = "middle",
+		open = "theatre",
+		epigraph = "The show has been running for a hundred years. Nobody has told the cast that the house is empty.",
+		arrival = { "The Keepers' Theatre", "Watch the marks on the floor. The scenery comes down where they are." },
+		lore = "On winter evenings the keepers put on plays for one another, and carved the cast themselves, out of what was left of the pews. When the last keeper went up the stairs the curtain was still open. The puppets have been waiting for their applause ever since, and they have started to improvise.",
+		boss = {
+			kind = "understudy",
+			name = "THE UNDERSTUDY",
+			intro = {
+				"The Understudy knows every part",
+				"He plays the bosses you have beaten, one move from each. When he bows, he is open.",
+			},
+		},
+		roster = roster({
+			{ "marionette", 2.6, 4 },
+			{ "prompter", 1.2, 1 },
+			{ "stagehand", 1.4, 2 },
+			{ "mote", 1.4, 9 },
+			{ "spitter", 1.0, 9 },
+			{ "charger", 1.0, 9 },
+			{ "lampwright", 0.8, 2 },
+		}),
+		hazard = "scenery",
+		excludeTwists = { "flooded" },
+		deadLanterns = 0.4,
+		look = {
+			floor = floorColors({ "6a4a34", "63452f", "704f38", "5c402c", "78563c" }),
+			wall = lift("5a2430", 0.1),
+			cap = lift("b08a48", 0.08),
+			base = lift("2c1418", 0.06),
+			motes = hex("ffd9a0"),
+			lamp = hex("ffd08a"),
+			ambient = hex("5c4650"),
+			fog = hex("1e1016"),
+			floorMaterial = Enum.Material.WoodPlanks,
+			wallMaterial = Enum.Material.Fabric,
+			ceiling = lift("2a1a1c", 0.05),
+			ceilingMaterial = Enum.Material.WoodPlanks,
+			beam = hex("6a4a2c"),
+			candles = 1.1,
+		},
+	},
+	{
+		id = "observatory",
+		name = "The Observatory",
+		band = "middle",
+		open = "observatory",
+		epigraph = "From up here the stars look close enough to be a danger. They are.",
+		arrival = { "The Observatory", "You weigh next to nothing here. Jump over what runs along the floor." },
+		lore = "One keeper never cared for the fire at all. She built a dome of glass above the workshops and counted the other lights instead, the far ones, and wrote to them. After many years they began to write back, and after that the floor stopped holding on to people quite so firmly.",
+		boss = {
+			kind = "astronomer",
+			name = "THE ASTRONOMER",
+			intro = {
+				"The Astronomer draws on the floor",
+				"Break her stars before she joins them, or jump when the lines light up.",
+			},
+		},
+		roster = roster({
+			{ "star_moth", 2.8, 6 },
+			{ "lensman", 1.3, 2 },
+			{ "orrery", 1.3, 2 },
+			{ "mote", 1.2, 9 },
+			{ "prism", 0.9, 1 },
+			{ "spitter", 1.0, 9 },
+			{ "chime", 0.7, 1 },
+		}),
+		hazard = "stars",
+		excludeTwists = { "overgrown", "flooded" },
+		deadLanterns = 0.5,
+		look = {
+			floor = floorColors({ "3a4462", "36405c", "3f4a69", "323b56", "465272" }),
+			wall = lift("3a4668", 0.12),
+			cap = lift("b0a068", 0.08),
+			base = lift("1a2034", 0.08),
+			motes = hex("cfe0ff"),
+			lamp = hex("dfe6ff"),
+			ambient = hex("56628a"),
+			fog = hex("0e1426"),
+			floorMaterial = Enum.Material.Marble,
+			wallMaterial = Enum.Material.Marble,
+			ceiling = hex("1c2646"),
+			ceilingMaterial = Enum.Material.Glass,
+			beam = hex("8a7c4c"),
+			candles = 0.4,
+		},
+	},
+} :: { Floor }
+
 -- The Hollow Crown's three wings (Shared/Raids). They are kept apart from
 -- the list above, so a climb, the journal and the masteries never count them.
 Floors.raids = {
@@ -901,7 +998,7 @@ Floors.raids = {
 
 Floors.byId = {} :: { [string]: Floor }
 Floors.versionOf = {} :: { [string]: Floor } -- by the floor it is a version of
-for _, list in { Floors.list, Floors.versions, Floors.raids } do
+for _, list in { Floors.list, Floors.versions, Floors.more, Floors.raids } do
 	for _, floor in list do
 		Floors.byId[floor.id] = floor
 		if floor.of then

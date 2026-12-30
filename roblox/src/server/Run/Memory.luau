@@ -429,10 +429,18 @@ local function arrived(run)
 	end
 end
 
--- What its boss leaves among its relics, the first time: the gift.
+-- What its boss leaves among its relics, the first time: the gift, or all
+-- three of a floor that opened by a deed.
 function Memory.floorGift(run): { string }?
 	local t = Waking.byId[run.world.floor.id]
-	return if run.remembers and t and table.find(run.tower.fresh, t.id) then { t.gift.id } else nil
+	if not run.remembers or not t or not table.find(run.tower.fresh, t.id) then
+		return nil
+	end
+	local ids = {}
+	for _, gift in t.gifts or { t.gift } do
+		table.insert(ids, gift.id)
+	end
+	return ids
 end
 
 -- The fight is won: what woke here leaves its gift.
@@ -542,6 +550,7 @@ function Memory.settleClimb(run, climber, profile, won: boolean, floorsCleared: 
 	if #climber.newDeeds > 0 then
 		out.deeds = table.clone(climber.newDeeds)
 	end
+	Waking.open(profile.waking, profile.deeds.done)
 	local user = climber.player.UserId
 	if not won and run.remembers and climber.killer and climber.book then
 		local k = climber.killer

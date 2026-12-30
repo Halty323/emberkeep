@@ -2223,6 +2223,28 @@ test("A floor that wakes has a card, a line in your tower, a boss that learns an
 	lacks(client, Waking.LESSONS.blind)
 end)
 
+test("A floor that opened by a deed has its own place in the tower, and only then", function()
+	local client = open({ Level = 12 })
+	local Waking, Icons = client.shared("Waking"), client.module("Icons")
+	client.receive("Meta", remembering(client))
+	client.module("ClimbPanel").open(2)
+	lacks(client, "opened for you")
+	for _, place in Waking.places do
+		assert(Icons.has(place.id), `{place.id} has a picture`)
+		lacks(client, Waking.LESSONS[place.id])
+	end
+	client.receive("Meta", remembering(client, { woken = { "theatre" }, fresh = { "theatre" } }))
+	client.module("Panel").refresh()
+	has(client, "A floor opened for you")
+	has(client, "The Keepers' Theatre")
+	has(client, "Your next climb goes through it")
+	has(client, "Awake in your tower: 0 of 30")
+	client.receive("Meta", remembering(client, { woken = { "theatre", "observatory" } }))
+	client.module("Panel").refresh()
+	has(client, "Floors that opened for you")
+	has(client, "Three relics came with it")
+end)
+
 test("The wall of deeds: how far along, what is done, and three pins", function()
 	local client = open({ Level = 12 })
 	client.server("Hearth").build()

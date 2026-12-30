@@ -524,7 +524,7 @@ function Folk.ways(seed: number, number: number, climbed: { string }, themes: { 
 	local at = table.find(later, first)
 	if at then
 		table.remove(later, at)
-	else
+	elseif Floors.byId[first].open == nil or table.find(climbed, first) then
 		-- That floor was climbed early, by another stair.
 		local pool = if #fresh > 0 then fresh else later
 		first = if #pool > 0 then table.remove(pool, rng:int(1, #pool)) :: string else first

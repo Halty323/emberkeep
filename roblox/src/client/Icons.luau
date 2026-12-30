@@ -603,6 +603,31 @@ function draw.dying(p)
 	p.disc(24.6, 8.6, 0.8, EMBER)
 end
 
+function draw.theatre(p)
+	local red, deep = Color3.fromHex("b8453c"), Color3.fromHex("8f2f3a")
+	p.bar(18, 18, 30, 26, Color3.fromHex("2a1a1c"), 0, 2)
+	p.disc(18, 19, 7.6, PARCHMENT)
+	p.disc(15, 17.4, 1.3, DARK)
+	p.disc(21, 17.4, 1.3, DARK)
+	p.bar(18, 22.6, 6.4, 1.8, red, 0, 1)
+	p.bar(5.6, 18, 5.6, 27, red, 0, 2)
+	p.bar(30.4, 18, 5.6, 27, red, 0, 2)
+	p.bar(9, 14, 3, 18, deep, 10, 1)
+	p.bar(27, 14, 3, 18, deep, -10, 1)
+	p.bar(18, 5.4, 32, 4.6, BRASS, 0, 2)
+end
+
+function draw.observatory(p)
+	local night = Color3.fromHex("33406e")
+	p.disc(18, 19, 14, night)
+	p.bar(18, 28.6, 31, 9, Color3.fromHex("8a7c4c"), 0, 2)
+	p.bar(20.4, 15.6, 5, 17, BRASS, 42, 2)
+	p.disc(26.4, 9, 3.2, Color3.fromHex("cfe8ff"))
+	p.gem(11, 13.4, 3.6, Color3.fromHex("ffffff"))
+	p.gem(14.6, 21, 2.2, Color3.fromHex("ffe9b0"))
+	p.disc(17.6, 8.6, 0.9, Color3.fromHex("ffffff"))
+end
+
 function draw.calling_lifelight(p)
 	local leaf = Color3.fromHex("a8e0b0")
 	p.disc(18, 18, 13, Color3.fromHex("3c5a44"))

@@ -169,6 +169,7 @@ local function place(foe)
 		foe.placedAge, foe.placedAt = foe.age, foe.position
 	end
 	local up, lean = FoeLooks.posture(foe.kind, foe.age + foe.id, foe.pace, foe.radius, foe.windup > 0)
+	lean = foe.tipped or lean -- fallen over, or bowing
 	local at = foe.position + Vector3.new(0, foe.lift + foe.height / 2 + (up or bob), 0)
 	local base = CFrame.lookAt(at, at + Vector3.new(face.X, 0, face.Z))
 	if lean then
@@ -355,7 +356,7 @@ function Foes.spawn(run, kind: string, room, position: Vector3, opts)
 	end
 	-- A foe that has just appeared cannot hurt by touch for a moment.
 	foe.graceUntil = os.clock() + Config.FOE_SPAWN_GRACE
-	if room then
+	if room and not foe.inert then
 		room.progressAt = math.max(room.progressAt or 0, os.clock())
 	end
 	if not foe.inert and not run.quiet then
@@ -822,7 +823,9 @@ function Foes.damage(run, foe, amount: number, info): number
 	foe.hp -= dealt
 	foe.hurtAt = now
 	foe.lastCrit = info.crit == true
-	if foe.room then
+	-- Scenery that comes back (a Lensman's lenses) is no progress, or a fight
+	-- where nothing else can be hurt would never end.
+	if foe.room and (not foe.inert or foe.kind == "shackle_post") then
 		foe.room.progressAt = now
 	end
 	if info.owner then
@@ -1776,7 +1779,7 @@ function Foes.register(map)
 	end
 end
 
-for _, name in { "Classic", "Theme", "Bosses", "Raid", "Yard", "Champions", "Woken", "Others", "Upper" } do
+for _, name in { "Classic", "Theme", "Bosses", "Raid", "Yard", "Champions", "Woken", "Others", "Upper", "Stage", "Sky" } do
 	Foes.register(require(script.Parent.Kinds[name])(Foes, Spells, Party, WorldBuilder))
 end
 

@@ -109,8 +109,8 @@ local function home(rig, w, h)
 		wins = 1,
 		mastery = { b = { cellar = 3, cistern = 1, stores = 1 } },
 		waking = {
-			woken = { "tethered", "grand_mimic", "haunted", "mimic", "angler", "stores" },
-			fresh = { "stores" },
+			woken = { "tethered", "grand_mimic", "haunted", "mimic", "angler", "stores", "theatre", "observatory" },
+			fresh = { "stores", "theatre" },
 			offer = { "mirrored", "duelist", "doorkeeper" },
 			grudge = {
 				name = "Old Tamsin Who Waited",
@@ -124,7 +124,7 @@ local function home(rig, w, h)
 		},
 		deeds = {
 			counts = { lamplighter = 41, bombardier = 13, lamplit_choir = 6 },
-			done = { wax_twin = true, observatory = true, dancer = true, waxwright = true, warden = true },
+			done = { wax_twin = true, observatory = true, theatre = true, dancer = true, waxwright = true, warden = true },
 			pins = { "lamplighter", "lamplit_choir" },
 		},
 		calling = "dancer",

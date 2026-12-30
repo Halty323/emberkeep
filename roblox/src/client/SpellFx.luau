@@ -929,7 +929,7 @@ function SpellFx.start()
 					SpellFx.finisher(fx.p, finisher, (fx.n or 8) >= 20)
 				end
 			elseif fx.t == "beam" then
-				SpellFx.beam(fx.a, fx.b, fx.c, 0.3, 0.2)
+				SpellFx.beam(fx.a, fx.b, fx.c, fx.w or 0.3, fx.d or 0.2)
 			elseif fx.t == "warn" then
 				SpellFx.warn(fx.p, fx.r, fx.c, fx.d)
 			elseif fx.t == "shake" then

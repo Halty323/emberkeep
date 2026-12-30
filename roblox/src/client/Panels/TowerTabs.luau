@@ -122,13 +122,34 @@ function TowerTabs.tower(body: ScrollingFrame)
 		end
 	end
 
-	Panel.heading(body, `Awake in your tower: {#waking.woken} of {#Waking.list}`)
+	-- The floors that opened by a deed.
+	local open = {}
+	for _, place in Waking.places do
+		if table.find(waking.woken, place.id) then
+			table.insert(open, place)
+		end
+	end
+	if #open > 0 then
+		Panel.heading(body, if #open == 1 then "A floor opened for you" else "Floors that opened for you")
+		local places = grid(body, 2, #open, 96)
+		for i, place in open do
+			local f = cell(places, i, place.color)
+			f.Name = "Place_" .. place.id
+			Icons.draw(place.id, f, UDim2.fromOffset(28, 30))
+			says(f, place.name, 17, C.text, 54, 6, 8, 24).Font = Ui.font
+			says(f, place.line, 13, C.muted, 54, 30, 8, 36)
+			local fresh = table.find(waking.fresh, place.id)
+			says(f, if fresh then "Your next climb goes through it" else "Three relics came with it", 13, C.gold, 54, 70, 8, 18)
+		end
+	end
+
+	local up = Waking.awake(waking)
+	Panel.heading(body, `Awake in your tower: {up} of {#Waking.list}`)
 	Panel.para(
 		body,
 		"After every climb that clears a floor, you choose one thing to wake. It takes another foe's place, and what it leaves joins your climbs for good."
 	)
 	-- What is awake first; what sleeps only says what it is.
-	local up = #waking.woken
 	local frame = if up > 0 then grid(body, 3, up, 96) else nil
 	local bed = if up < #Waking.list then grid(body, 4, #Waking.list - up, 44) else nil
 	for i, thing in Waking.list do
@@ -150,7 +171,7 @@ function TowerTabs.tower(body: ScrollingFrame)
 	-- The eight, and the bosses of whatever other floors are awake.
 	local met = {}
 	for _, floor in Waking.floors() do
-		if not floor.of or table.find(waking.woken, floor.id) then
+		if (not floor.of and not floor.open) or table.find(waking.woken, floor.id) then
 			table.insert(met, floor)
 		end
 	end
