@@ -572,10 +572,13 @@ local function bannerCard(body: ScrollingFrame, g)
 			b.Text = ""
 			b.LayoutOrder = i
 			b.Size = UDim2.fromOffset(48, 48)
-			b.AutoButtonColor = open
+			b.AutoButtonColor = false
 			b.BackgroundColor3 = if option.hex then Color3.fromHex(option.hex) else C.shadow
 			b.Parent = row
 			Ui.inset(b, if trying[key] == option.id then C.gold else nil, trying[key] == option.id)
+			if open then
+				Ui.touchable(b)
+			end
 			if option.pieces then
 				GuildKit.draw(b, { shape = option.id, cloth = "night", metal = trying.metal })
 			end

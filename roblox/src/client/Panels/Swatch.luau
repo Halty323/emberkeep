@@ -200,7 +200,7 @@ function Swatch.tile(parent: Instance, c: Cosmetics.Cosmetic, opts: { [string]: 
 	opts = opts or {}
 	local tile = Instance.new("TextButton")
 	tile.Text = ""
-	tile.AutoButtonColor = opts.onClick ~= nil
+	tile.AutoButtonColor = false
 	tile.BackgroundColor3 = C.shadow
 	tile.BackgroundTransparency = 0.25
 	tile.Size = UDim2.fromOffset(opts.width or 140, opts.height or 168)
@@ -234,6 +234,7 @@ function Swatch.tile(parent: Instance, c: Cosmetics.Cosmetic, opts: { [string]: 
 		Ui.circle(tile, Vector2.new(0, 0), 6, C.danger, { Position = UDim2.new(1, -10, 0, 10) })
 	end
 	if opts.onClick then
+		Ui.touchable(tile)
 		tile.Activated:Connect(opts.onClick)
 	end
 	return tile

@@ -25,6 +25,7 @@ local Progression = require(Shared.Progression)
 local Callouts = require(script.Parent.Callouts)
 local Controls = require(script.Parent.Controls)
 local CameraController = require(script.Parent.CameraController)
+local Motion = require(script.Parent.Motion)
 local Sounds = require(script.Parent.Sounds)
 local Ui = require(script.Parent.Ui)
 
@@ -56,11 +57,12 @@ local relicRow: Frame
 local cursesLabel: TextLabel
 local trialLabel: TextLabel
 local crosshair: Frame
-type Plate = { frame: Frame, name: TextLabel, fill: Frame }
+type Plate = { frame: Frame, name: TextLabel, fill: Frame, trail: Frame }
 local bossPlates: { Plate } = {} -- two, for a raid's pair of wardens
 local banner: CanvasGroup
 local bannerTitle: TextLabel
 local bannerLine: TextLabel
+local bannerRule: Frame
 local toast: TextLabel
 local roomLabel: TextLabel
 local vignette: Frame
@@ -160,7 +162,14 @@ local function refreshHearts()
 		local fill = math.clamp((hp - (i - 1) * 2) / 2, 0, 1)
 		h.fill.Visible = shown and fill > 0
 		local r = if fill < 1 then 10 * 0.58 else 10
-		h.fill.Size = UDim2.fromOffset(r * 1.414, r * 1.414)
+		local size = UDim2.fromOffset(r * 1.414, r * 1.414)
+		-- A heart that changed beats once.
+		if h.last ~= nil and h.last ~= fill then
+			Motion.beat(h.fill, size, if fill > h.last then 1.7 else 0.4)
+		elseif h.last == nil then
+			h.fill.Size = size
+		end
+		h.last = fill
 	end
 	moreHearts.Visible = count > MAX_HEARTS
 	moreHearts.Text = `+{count - MAX_HEARTS}`
@@ -249,7 +258,7 @@ local function refreshRun()
 	trialLabel.Text = trial
 	trialLabel.Visible = trial ~= ""
 	downed.Visible = player:GetAttribute("Downed") == true
-	downedFill.Size = UDim2.fromScale(player:GetAttribute("Rekindle") or 0, 1)
+	Motion.fill(downedFill, player:GetAttribute("Rekindle") or 0, 0.15)
 end
 
 local function refreshRoom()
@@ -267,7 +276,7 @@ local function refreshLobby()
 	titleLabel.Text = player:GetAttribute("Title") or "Captive Spark"
 	local into = player:GetAttribute("LevelXP") or 0
 	local need = player:GetAttribute("LevelNeed") or 100
-	xpFill.Size = UDim2.fromScale(math.clamp(into / need, 0, 1), 1)
+	Motion.fill(xpFill, into / need, 0.6)
 	xpLabel.Text = `{into} / {need} XP`
 	local glimmers = player:GetAttribute("Glimmers") or 0
 	embersLabel.Text = `Embers {player:GetAttribute("Embers") or 0}`
@@ -296,7 +305,8 @@ local function refreshBoss()
 		plate.frame.AnchorPoint = Vector2.new(if not pair then 0.5 elseif i == 1 then 1.03 else -0.03, 0)
 		if name then
 			plate.name.Text = name
-			plate.fill.Size = UDim2.fromScale(math.clamp(hp / max, 0, 1), 1)
+			Motion.fill(plate.fill, hp / max, 0.2)
+			Motion.fill(plate.trail, hp / max, 0.9)
 		end
 	end
 end
@@ -313,6 +323,18 @@ local function showNextBanner()
 	banner.Visible = true
 	banner.GroupTransparency = 1
 	TweenService:Create(banner, TweenInfo.new(0.25), { GroupTransparency = 0 }):Play()
+	-- The rule under the title grows from its middle. A floor's name is
+	-- spelled out letter by letter, as the original's is.
+	bannerRule.Size = UDim2.fromOffset(0, 1)
+	TweenService
+		:Create(bannerRule, TweenInfo.new(0.9, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = UDim2.fromOffset(300, 1) })
+		:Play()
+	bannerTitle.MaxVisibleGraphemes = -1
+	if item.kind == "floor" then
+		local letters = utf8.len(item.title) or #item.title
+		bannerTitle.MaxVisibleGraphemes = 0
+		TweenService:Create(bannerTitle, TweenInfo.new(0.055 * letters, Enum.EasingStyle.Linear), { MaxVisibleGraphemes = letters }):Play()
+	end
 	task.delay(if item.kind == "floor" then 3.6 else 2.6, function()
 		local fade = TweenService:Create(banner, TweenInfo.new(0.4), { GroupTransparency = 1 })
 		fade:Play()
@@ -323,7 +345,25 @@ local function showNextBanner()
 	end)
 end
 
+-- While something covers the HUD (the title screen), its news waits.
+local onHold: { any }? = nil
+function Hud.hold(on: boolean)
+	if on then
+		onHold = onHold or {}
+	elseif onHold then
+		local waiting = onHold
+		onHold = nil
+		for _, item in waiting do
+			Hud.notify(item)
+		end
+	end
+end
+
 function Hud.notify(item)
+	if onHold then
+		table.insert(onHold, item)
+		return
+	end
 	-- Good news says how it sounds; a plain banner in the Hearth gets a soft
 	-- bell, and one in the tower none, since the tower makes its own noises.
 	if item.sound then
@@ -387,11 +427,13 @@ local function ring(name: string, at: Vector2, r: number)
 	b.InputBegan:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
 			b.BackgroundTransparency = 0
+			b.Size = UDim2.fromOffset(r * 1.86, r * 1.86)
 		end
 	end)
 	b.InputEnded:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
 			b.BackgroundTransparency = 0.12
+			Motion.beat(b, UDim2.fromOffset(r * 2, r * 2), 0.93)
 		end
 	end)
 	local entry = { button = b, rim = rim, text = text, r = r }
@@ -480,6 +522,7 @@ local function buildLeft()
 	for i = 1, 3 do
 		local flame = Ui.diamond(slab, Vector2.new(276 - (3 - i) * 16, 22), 7, C.warm)
 		Ui.stroke(flame, C.muted, 1.2)
+		Motion.breathe(flame)
 		flames[i] = flame
 	end
 	for i = 1, 3 do
@@ -541,8 +584,14 @@ local function buildMiddle()
 			frame,
 			{ Position = UDim2.fromOffset(0, 24), Size = UDim2.new(1, 0, 0, 6), BackgroundColor3 = Color3.fromHex("252b27") }
 		)
+		-- What a blow took stays pale for a moment.
+		local trail =
+			Ui.frame(bar, { Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.fromHex("f3e2bd"), BackgroundTransparency = 0.35 })
 		local fill = Ui.frame(bar, { Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.fromHex("d79275") })
-		bossPlates[i] = { frame = frame, name = name, fill = fill }
+		for _, piece in { bar, trail, fill } do
+			Ui.corner(piece, 3)
+		end
+		bossPlates[i] = { frame = frame, name = name, fill = fill, trail = trail }
 	end
 
 	trialLabel = Ui.text(gui, "", 17, C.curse, {
@@ -569,9 +618,15 @@ local function buildMiddle()
 		Size = UDim2.new(1, 0, 0, 44),
 		Font = Ui.headFont,
 	})
+	bannerRule = Ui.rule(group, {
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 47),
+		Size = UDim2.fromOffset(300, 1),
+		BackgroundColor3 = C.gold,
+	})
 	bannerLine = Ui.text(group, "", 18, C.text, {
 		TextXAlignment = Enum.TextXAlignment.Center,
-		Position = UDim2.fromOffset(0, 48),
+		Position = UDim2.fromOffset(0, 53),
 		Size = UDim2.new(1, 0, 0, 24),
 		Font = Ui.bodyFont,
 	})
@@ -698,6 +753,7 @@ local function buildTouch()
 			fireTouch = nil
 			Controls.setFiring(false)
 			fire.button.BackgroundTransparency = 0.12
+			fire.button.Size = UDim2.fromOffset(fire.r * 2, fire.r * 2)
 		end
 	end)
 	jump.button.InputBegan:Connect(function(input)

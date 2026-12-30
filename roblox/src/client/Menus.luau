@@ -2,6 +2,9 @@
 -- Choices that pause your hands but not the game: picking a spellbook at
 -- the start, a relic at a reliquary, Death's bargain at a dark altar, and
 -- the results screen at the end.
+--
+-- As in the original, the choices are not in a box: each card stands on its
+-- own over the darkened room, dealt one after another, and lit by it.
 
 local Players = game:GetService("Players")
 local StarterGui = game:GetService("StarterGui")
@@ -13,6 +16,9 @@ local Net = require(Shared.Net)
 local Raids = require(Shared.Raids)
 local Relics = require(Shared.Relics)
 
+local Icons = require(script.Parent.Icons)
+local Lamplight = require(script.Parent.Lamplight)
+local Motion = require(script.Parent.Motion)
 local Sounds = require(script.Parent.Sounds)
 local Ui = require(script.Parent.Ui)
 
@@ -36,126 +42,180 @@ local function close()
 		current:Destroy()
 		current = nil
 		Ui.blurWorld("choice", false)
+		Lamplight.settle(gui)
 	end
 	staysOpen = false
 end
 
-local function overlay(title: string): (Frame, Frame)
+-- The dark over the room, with the hearth's emblem, a title and a quiet
+-- line at the top. What comes under them goes in the frame it returns, a
+-- list from top to bottom. `slab` puts it all on one piece of stone.
+local function overlay(title: string, line: string?, width: number, height: number, slab: boolean?, color: Color3?): Frame
 	close()
-	local shade = Ui.frame(gui, { Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 0.45 })
+	local shade = Ui.frame(gui, { Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.fromRGB(6, 8, 8), BackgroundTransparency = 0.28 })
 	shade.Active = true
-	local panel = Ui.frame(shade, {
+	Motion.embers(shade)(true)
+	local holder = Ui.frame(shade, {
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(880, 0),
+		Size = UDim2.fromOffset(width, 0),
 		AutomaticSize = Enum.AutomaticSize.Y,
-		BackgroundTransparency = 0.08,
+		BackgroundTransparency = 1,
 	})
-	local limit = Instance.new("UISizeConstraint")
-	limit.MaxSize = Vector2.new(math.huge, 640)
-	limit.Parent = panel
 	-- Scaled to fit the screen, never below the size a thumb can still tap.
-	Ui.fitTo(panel, 920, 600, 0.55)
-	Ui.slab(panel, Ui.colors.gold)
-	Ui.padding(panel, 18)
-	Ui.list(panel, Enum.FillDirection.Vertical, 12, Enum.HorizontalAlignment.Center)
-	local heading = Ui.text(panel, title, 34, Ui.colors.gold, { TextXAlignment = Enum.TextXAlignment.Center, LayoutOrder = 1 })
-	heading.Font = Ui.headFont
+	Ui.fitTo(holder, width + 40, height + 20, 0.55)
+	local panel = holder
+	local emblem
+	if slab then
+		panel = Ui.frame(holder, {
+			Size = UDim2.new(1, 0, 0, 0),
+			AutomaticSize = Enum.AutomaticSize.Y,
+			BackgroundTransparency = 0.08,
+		})
+		Ui.slab(panel)
+		Ui.padding(panel, 18)
+		-- Set in the slab's top edge, like a clasp.
+		emblem = Ui.emblem(holder, UDim2.new(0.5, 0, 0, 0), 13, color)
+		emblem.BackgroundTransparency = 0
+		emblem.ZIndex = 3
+	else
+		local top = Ui.frame(panel, { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 42), LayoutOrder = 0 })
+		emblem = Ui.emblem(top, UDim2.new(0.5, 0, 0, 20), 11, color)
+	end
+	Ui.list(panel, Enum.FillDirection.Vertical, if slab then 10 else 8, Enum.HorizontalAlignment.Center)
+	Ui.text(panel, title, 32, Ui.colors.text, {
+		Font = Ui.headFont,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		Size = UDim2.new(1, 0, 0, 40),
+		LayoutOrder = 1,
+	})
+	if line then
+		Ui.text(panel, line, 17, Ui.colors.muted, {
+			Font = Ui.bodyFont,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			Size = UDim2.new(1, 0, 0, 24),
+			LayoutOrder = 2,
+		})
+	end
 	current = shade
 	Ui.blurWorld("choice", true)
-	return shade, panel
+	Motion.fade(shade, 1, 0.28, 0.25)
+	if slab then
+		Motion.rise(holder, UDim2.fromScale(0.5, 0.5))
+	end
+	Lamplight.kindle(gui, emblem, 0.6)
+	return panel
 end
 
-local function card(parent: Instance, option, order: number, onPick: () -> (), narrow: boolean?)
-	local b = Instance.new("TextButton")
-	b.Text = ""
-	b.AutoButtonColor = true
-	b.BackgroundColor3 = Color3.fromHex("33372f")
-	b.BackgroundTransparency = 0.1
-	b.Size = if narrow then UDim2.fromOffset(158, 290) else UDim2.fromOffset(200, 250)
-	b.LayoutOrder = order
-	Ui.inset(b, option.color or Ui.colors.panelEdge, true)
-	Ui.padding(b, 12)
-	b.Parent = parent
-	Ui.list(b, Enum.FillDirection.Vertical, 6)
-	local name =
-		Ui.text(b, option.name, 22, option.color or Ui.colors.text, { TextWrapped = true, Size = UDim2.new(1, 0, 0, 52), LayoutOrder = 1 })
-	name.TextYAlignment = Enum.TextYAlignment.Top
-	if option.tag then
-		Ui.text(b, `{string.upper(option.rarity)} · {option.tag}`, 13, Ui.colors.muted, { LayoutOrder = 2 })
-	elseif option.kind then
-		local kind = if option.kind ~= "projectile" then string.upper(option.kind) else string.upper(option.pattern)
-		Ui.text(b, `{kind} · {string.upper(option.element)}`, 13, Ui.colors.muted, { LayoutOrder = 2 })
+-- A row of cards, each in a place of its own so that it can be dealt there.
+local GAP = 16
+local function dealt(panel: Instance, width: number, height: number): (number) -> Frame
+	local row = Ui.frame(panel, { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, height + 10), LayoutOrder = 3 })
+	local layout = Ui.list(row, Enum.FillDirection.Horizontal, GAP, Enum.HorizontalAlignment.Center)
+	layout.VerticalAlignment = Enum.VerticalAlignment.Center
+	return function(i: number): Frame
+		return Ui.frame(row, { BackgroundTransparency = 1, Size = UDim2.fromOffset(width, height), LayoutOrder = i })
 	end
-	local body = Ui.text(
-		b,
-		option.description,
-		if narrow then 15 else 16,
-		Ui.colors.text,
-		{ TextWrapped = true, Size = UDim2.new(1, 0, 0, if narrow then 170 elseif option.held then 100 else 120), LayoutOrder = 3 }
-	)
-	body.Font = Ui.bodyFont
-	body.TextYAlignment = Enum.TextYAlignment.Top
-	-- In a raid: who has this book already, and whether it can still be taken.
+end
+
+local WIDE = 1130
+local TALL = 350
+
+local function centred(parent: Instance, text: string, size: number, color: Color3, y: number, h: number, wrap: boolean?): TextLabel
+	return Ui.text(parent, text, size, color, {
+		Position = UDim2.fromOffset(16, y),
+		Size = UDim2.new(1, -32, 0, h),
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextWrapped = wrap == true,
+		TextYAlignment = if wrap then Enum.TextYAlignment.Top else Enum.TextYAlignment.Center,
+		Font = if wrap then Ui.bodyFont else Ui.font,
+	})
+end
+
+-- A relic, a spellbook or an item to take.
+local function card(place: Instance, option, order: number, onPick: () -> ())
+	local color = option.color or Ui.colors.panelEdge
+	local isBook = option.kind ~= nil and option.element ~= nil
+	local b, face = Ui.tile(place, {
+		Name = "Card",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = Color3.fromHex("3a3d36"),
+		BackgroundTransparency = 0.06,
+	}, color:Lerp(Ui.colors.panelEdge, 0.35), 6)
+	Ui.pins(face)
+	local label = if isBook then `{option.element} spellbook` elseif option.rarity then `{option.rarity} relic` else ""
+	centred(face, string.upper(label), 13, color, 15, 18)
+	Icons.medallion(face, UDim2.new(0.5, 0, 0, 82), color, isBook)
+	centred(face, option.name, 21, Ui.colors.text, 128, 32).Font = Ui.headFont
+	Ui.rule(face, { Position = UDim2.fromOffset(22, 165), Size = UDim2.new(1, -44, 0, 1) })
+	local body = centred(face, option.description, 16, Ui.colors.muted:Lerp(Ui.colors.text, 0.45), 172, 88, true)
+	-- Under it: what kind it is and, in a raid, who has it already.
+	local foot, footColor = "", Ui.colors.muted
 	if option.held then
-		Ui.text(
-			b,
-			`{option.held} {if string.find(option.held, ", ", 1, true) then "carry" else "carries"} it`,
-			14,
-			if option.full then Ui.colors.danger else Ui.colors.ward,
-			{ LayoutOrder = 5, TextTruncate = Enum.TextTruncate.AtEnd }
-		)
+		foot = `{option.held} {if string.find(option.held, ", ", 1, true) then "carry" else "carries"} it`
+		footColor = if option.full then Ui.colors.danger else Ui.colors.ward
+	elseif option.damage then
+		local kind = if option.kind ~= "projectile" then option.kind else option.pattern
+		foot = `{string.upper(kind)} · {Format.number(option.damage, 1)} every {Format.number(option.cooldown, 2)}s`
+	elseif option.tag then
+		foot, footColor = string.upper(option.tag), color
 	end
+	centred(face, foot, 13, footColor, 264, 18)
+	local take = Ui.button(face, if option.full then "Taken" elseif isBook then "Take up the book" else "Take this relic", nil, {
+		Name = "Take",
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, -16),
+		Size = UDim2.new(1, -34, 0, 46),
+		TextSize = 18,
+	})
 	if option.full then
-		b.AutoButtonColor = false
-		b.BackgroundTransparency = 0.5
+		for _, piece in { b, take } do
+			piece:SetAttribute("Off", true)
+		end
+		Ui.unchoose(take, Ui.colors.ring)
+		take.TextColor3 = Ui.colors.muted
 		body.TextColor3 = Ui.colors.muted
 	end
-	if option.damage then
-		Ui.text(
-			b,
-			`{Format.number(option.damage, 1)} damage · every {Format.number(option.cooldown, 2)}s`,
-			13,
-			Ui.colors.muted,
-			{ LayoutOrder = 4 }
-		)
-	end
-	b.Activated:Connect(function()
+	local function pick()
 		if option.full then
 			return
 		end
 		Sounds.play("click")
 		onPick()
-	end)
+	end
+	b.Activated:Connect(pick)
+	take.Activated:Connect(pick)
+	Motion.rise(b, UDim2.new(), 70, 0.05 * order)
 	return b
 end
 
 local DEATH = Color3.fromHex("cdb6ef")
 
 -- One of Death's offers: what you take, and the two ways to pay for it.
-local function bargainCard(parent: Instance, option, order: number, onPay: (string) -> ())
-	local f = Ui.frame(parent, { BackgroundColor3 = Color3.fromHex("1c1622"), Size = UDim2.fromOffset(268, 354), LayoutOrder = order })
-	Ui.inset(f, option.color or DEATH, true)
-	Ui.padding(f, 12)
-	Ui.list(f, Enum.FillDirection.Vertical, 6)
-	local name =
-		Ui.text(f, option.name, 22, option.color or Ui.colors.text, { TextWrapped = true, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 1 })
-	name.TextYAlignment = Enum.TextYAlignment.Top
-	Ui.text(f, string.upper(option.tag or option.rarity or ""), 13, Ui.colors.muted, { LayoutOrder = 2 })
-	local body = Ui.text(f, option.description, 15, Ui.colors.text, { TextWrapped = true, Size = UDim2.new(1, 0, 0, 74), LayoutOrder = 3 })
-	body.Font = Ui.bodyFont
-	body.TextYAlignment = Enum.TextYAlignment.Top
+local BARGAIN_TALL = 366
+local function bargainCard(place: Instance, option, order: number, onPay: (string) -> ())
+	local color = option.color or DEATH
+	local f = Ui.frame(place, { BackgroundColor3 = Color3.fromHex("332c39"), BackgroundTransparency = 0.05, Size = UDim2.fromScale(1, 1) })
+	Ui.slab(f, color:Lerp(Ui.colors.panelEdge, 0.3))
+	Ui.pins(f)
+	centred(f, string.upper(option.tag or option.rarity or ""), 13, color, 15, 18)
+	centred(f, option.name, 21, Ui.colors.text, 36, 32).Font = Ui.headFont
+	Ui.rule(f, { Position = UDim2.fromOffset(22, 73), Size = UDim2.new(1, -44, 0, 1), BackgroundColor3 = color })
+	centred(f, option.description, 16, Ui.colors.muted:Lerp(Ui.colors.text, 0.45), 80, 80, true)
 	for i, price in { { "curse", option.curse, "Pay with the curse" }, { "trial", option.trial, "Face the trial" } } do
-		local line = Ui.text(f, price[2], 13, DEATH, { TextWrapped = true, Size = UDim2.new(1, 0, 0, 52), LayoutOrder = 2 + i * 2 })
-		line.Font = Ui.bodyFont
-		line.TextYAlignment = Enum.TextYAlignment.Top
-		local pay = Ui.button(f, price[3], Color3.fromHex("3a2a3e"), { LayoutOrder = 3 + i * 2, Size = UDim2.new(1, 0, 0, 34) })
-		Ui.sizeText(pay, 16)
+		local y = 164 + (i - 1) * 96
+		centred(f, price[2], 14, DEATH, y, 44, true)
+		local pay = Ui.button(f, price[3], Color3.fromHex("4a3552"), {
+			Position = UDim2.fromOffset(17, y + 47),
+			Size = UDim2.new(1, -34, 0, 40),
+			TextSize = 17,
+		})
 		pay.Activated:Connect(function()
 			Sounds.play("curse")
 			onPay(price[1])
 		end)
 	end
+	Motion.rise(f, UDim2.new(), 70, 0.05 * order)
 	return f
 end
 
@@ -164,57 +224,50 @@ function Menus.offer(message)
 		close()
 		return
 	end
+	local count = #message.options
+	local function widthOf(most: number): number
+		return math.min(most, (WIDE - GAP * (count - 1)) // math.max(1, count))
+	end
 	if message.kind == "bargain" then
-		local _, panel = overlay(message.title or "Death's bargain")
-		local intro = Ui.text(
-			panel,
+		local panel = overlay(
+			message.title or "Death's bargain",
 			"Take one thing. A curse lasts the rest of the climb; a trial holds the curse back, if you win it.",
-			16,
-			DEATH,
-			{ TextXAlignment = Enum.TextXAlignment.Center, TextWrapped = true, Size = UDim2.new(1, 0, 0, 40), LayoutOrder = 2 }
+			WIDE,
+			546,
+			false,
+			DEATH
 		)
-		intro.Font = Ui.bodyFont
-		local row = Ui.frame(panel, { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 354), LayoutOrder = 3 })
-		Ui.list(row, Enum.FillDirection.Horizontal, 12, Enum.HorizontalAlignment.Center)
+		local place = dealt(panel, widthOf(330), BARGAIN_TALL)
 		for i, option in message.options do
-			bargainCard(row, option, i, function(price)
+			bargainCard(place(i), option, i, function(price)
 				chooseEvent:FireServer({ kind = "bargain", key = message.key, index = i, price = price })
 				close()
 			end)
 		end
-		local leave = Ui.button(panel, "Walk away", Ui.colors.button, { LayoutOrder = 4 })
+		local leave = Ui.button(panel, "Walk away", Ui.colors.button, { LayoutOrder = 4, Size = UDim2.fromOffset(260, 44) })
 		leave.Activated:Connect(close)
 		return
 	end
-	local _, panel = overlay(message.title or "Choose")
-	local many = #message.options > 4
-	local row = Ui.frame(panel, { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, if many then 290 else 250), LayoutOrder = 2 })
-	Ui.list(row, Enum.FillDirection.Horizontal, 12, Enum.HorizontalAlignment.Center)
-	for i, option in message.options do
-		card(row, option, i, function()
-			chooseEvent:FireServer({ kind = message.kind, key = message.key, index = i })
-			close()
-		end, many)
-	end
 	-- The gate of a raid waits for every draft, so a draft is not put off.
 	local draft = string.sub(tostring(message.key), 1, 6) == "draft:"
-	if message.kind == "relic" and not draft then
-		local later = Ui.button(panel, "Decide later", Ui.colors.button, { LayoutOrder = 3 })
-		later.Activated:Connect(close)
-	else
-		local hint = Ui.text(
-			panel,
-			message.line
-				or (
-					if draft
-						then "Everyone drafts their own. The gate opens when all are done."
-						else "Every seed writes four books. Which one fits your hands?"
-				),
-			16,
-			Ui.colors.muted,
-			{ TextXAlignment = Enum.TextXAlignment.Center, LayoutOrder = 3 }
+	local line = message.line
+		or (
+			if message.kind == "book"
+				then "Every seed writes four books. Which one fits your hands?"
+				elseif draft then "Everyone drafts their own. The gate opens when all are done."
+				else "Choose one. Let it change the way you play."
 		)
-		hint.Font = Ui.bodyFont
+	local panel = overlay(message.title or "Choose", line, WIDE, 530)
+	local place = dealt(panel, widthOf(320), TALL)
+	for i, option in message.options do
+		card(place(i), option, i, function()
+			chooseEvent:FireServer({ kind = message.kind, key = message.key, index = i })
+			close()
+		end)
+	end
+	if message.kind == "relic" and not draft then
+		local later = Ui.button(panel, "Decide later", Ui.colors.button, { LayoutOrder = 4, Size = UDim2.fromOffset(260, 44) })
+		later.Activated:Connect(close)
 	end
 end
 
@@ -349,8 +402,6 @@ function Menus.results(message)
 		elseif message.won and quick then "Quick Climb complete"
 		elseif message.won then "You reached the light"
 		else "Your light went out"
-	local _, panel = overlay(title)
-	staysOpen = message.left == true
 	Sounds.play(if message.won then "victory" else "defeat")
 	if message.levelAfter > message.levelBefore then
 		task.delay(2.2, Sounds.play, "levelup")
@@ -369,13 +420,13 @@ function Menus.results(message)
 	if not message.won and message.cause and not raid then
 		sub ..= ` · felled by {message.cause}`
 	end
-	local subtitle = Ui.text(panel, sub, 18, Ui.colors.muted, { TextXAlignment = Enum.TextXAlignment.Center, LayoutOrder = 2 })
-	subtitle.Font = Ui.bodyFont
+	local panel = overlay(title, sub, 900, 556, true, if message.won then nil else Color3.fromHex("c9845a"))
+	staysOpen = message.left == true
 
 	local body = Instance.new("ScrollingFrame")
 	body.BackgroundTransparency = 1
 	body.BorderSizePixel = 0
-	body.Size = UDim2.new(1, 0, 0, 340)
+	body.Size = UDim2.new(1, 0, 0, 326)
 	body.CanvasSize = UDim2.new()
 	body.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	body.ScrollBarThickness = 6
@@ -465,7 +516,7 @@ function Menus.results(message)
 		wrapped(goalCard, goal.line, 16, Ui.colors.text, 3)
 	end
 
-	local buttons = Ui.frame(panel, { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 48), LayoutOrder = 7 })
+	local buttons = Ui.frame(panel, { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 46), LayoutOrder = 7 })
 	Ui.list(buttons, Enum.FillDirection.Horizontal, 16, Enum.HorizontalAlignment.Center)
 	local back = Ui.button(buttons, "Back to the Hearth", Ui.colors.button)
 	local again = Ui.button(buttons, if raid then "Raid again" elseif quick then "Quick Climb again" else "Climb again", nil)

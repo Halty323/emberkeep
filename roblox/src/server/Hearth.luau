@@ -707,7 +707,7 @@ local function south(model: Model)
 	end
 	local plate = part(
 		model,
-		"Sign",
+		"NameBoard",
 		Vector3.new(24, 5, 0.5),
 		CFrame.new(hearthAt + Vector3.new(0, 17.5, -3.8)),
 		Color3.fromHex("2a1d14"),

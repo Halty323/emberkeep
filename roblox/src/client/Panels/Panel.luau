@@ -1,28 +1,55 @@
 --!nonstrict
 -- The frame every menu-bar screen opens in: one slab of mossy stone in the
--- middle of the HUD's 1280 x 720 canvas, a title, a row of tabs, and a
--- scrolling body. Each screen only says what goes in its tabs.
+-- middle of the HUD's 1280 x 720 canvas, the hearth's emblem beside a title,
+-- a row of stone tabs, and a scrolling body. Each screen only says what goes
+-- in its tabs.
+--
+-- The emblem is a light: it falls on the header and the tabs, and when a
+-- screen opens the stone comes up out of the dark around it.
 --
 -- Close it with the X, a tap outside, Escape or gamepad B.
 
 local ContextActionService = game:GetService("ContextActionService")
 
+local Lamplight = require(script.Parent.Parent.Lamplight)
+local Motion = require(script.Parent.Parent.Motion)
 local Ui = require(script.Parent.Parent.Ui)
 local Sounds = require(script.Parent.Parent.Sounds)
 
 export type Tab = { name: string, build: (body: ScrollingFrame) -> () }
-export type Def = { key: string, title: string, tabs: { Tab }, tab: number? }
+export type Def = { key: string, title: string, line: string?, tabs: { Tab }, tab: number? }
 
 local Panel = {}
 
 local C = Ui.colors
 local WIDTH, HEIGHT = 900, 540
+local HOME = UDim2.fromScale(0.5, 0.5)
+local SHADE = 0.36
+local TAB_WIDTH = 138
+
+-- What each screen says under its breath, as the original's menus do.
+local LINES = {
+	climb = "The tower remembers your light.",
+	quests = "Small promises, kept one at a time.",
+	events = "What the season brings to the Hearth.",
+	satchel = "Everything you carry, and how you wear it.",
+	shop = "Pretty things. None of them make you stronger.",
+	guild = "A banner to gather under.",
+	more = "Make yourself at home.",
+	friends = "The stairs are shorter in company.",
+	raid = "Two parties, one crown to break.",
+	tree = "It grows a little every time you climb.",
+}
 
 local gui: ScreenGui? = nil
 local shade: Frame? = nil
 local body: ScrollingFrame? = nil
 local tabRow: Frame? = nil
 local titleLabel: TextLabel? = nil
+local lineLabel: TextLabel? = nil
+local slab: Frame? = nil
+local emblem: Frame? = nil
+local embers: ((boolean) -> ())? = nil
 local open: Def? = nil
 local fitScale: UIScale? = nil
 local tabIndex = 1
@@ -63,6 +90,12 @@ function Panel.close()
 	if shade then
 		shade.Visible = false
 	end
+	if embers then
+		embers(false)
+	end
+	if gui then
+		Lamplight.settle(gui)
+	end
 	Ui.blurWorld("panel", false)
 	ContextActionService:UnbindAction("EmberkeepPanelClose")
 	changed()
@@ -76,7 +109,7 @@ end
 -- The body's size on the canvas, for screens that lay out by hand.
 function Panel.bodySize(): Vector2
 	local many = open ~= nil and #open.tabs > 1
-	return Vector2.new(WIDTH - 36 - 14, HEIGHT - (if many then 112 else 76))
+	return Vector2.new(WIDTH - 36 - 14, HEIGHT - (if many then 120 else 78))
 end
 
 -- Next layout slot in a list, so builders need not count.
@@ -99,36 +132,30 @@ local function drawTabs()
 	local many = #open.tabs > 1
 	tabRow.Visible = many
 	if body then
-		body.Position = UDim2.fromOffset(22, if many then 94 else 58)
-		body.Size = UDim2.new(1, -36, 1, if many then -110 else -74)
+		body.Position = UDim2.fromOffset(22, if many then 102 else 60)
+		body.Size = UDim2.new(1, -36, 1, if many then -118 else -76)
 	end
 	for i, tab in open.tabs do
-		local selected = i == tabIndex
-		local b = Instance.new("TextButton")
-		b.AutoButtonColor = false
-		b.BackgroundTransparency = 1
-		b.Font = Ui.font
-		b.Text = string.upper(tab.name)
-		b.TextColor3 = if selected then C.gold else C.muted
-		b.Size = UDim2.fromOffset(0, 30)
-		b.AutomaticSize = Enum.AutomaticSize.X
-		b.LayoutOrder = i
-		Ui.sizeText(b, 18)
-		b.Parent = tabRow
-		if selected then
-			Ui.frame(b, {
-				AnchorPoint = Vector2.new(0, 1),
-				Position = UDim2.fromScale(0, 1),
-				Size = UDim2.new(1, 0, 0, 2),
-				BackgroundColor3 = C.gold,
+		local b = Ui.button(tabRow, tab.name, C.button, {
+			Name = "Tab",
+			Size = UDim2.fromOffset(TAB_WIDTH, 38),
+			TextSize = 16,
+			LayoutOrder = i,
+		})
+		if i == tabIndex then
+			Ui.choose(b)
+			-- Told apart by more than its colour, which the light plays with.
+			Ui.rule(b, {
+				AnchorPoint = Vector2.new(0.5, 1),
+				Position = UDim2.new(0.5, 0, 1, -7),
+				Size = UDim2.new(1, -20, 0, 2),
+				BackgroundColor3 = Color3.fromHex("ffe3aa"),
 			})
 		end
 		b.Activated:Connect(function()
 			if tabIndex ~= i then
 				Sounds.play("tab")
-				tabIndex = i
-				drawTabs()
-				Panel.refresh(true)
+				Panel.showTab(i)
 			end
 		end)
 	end
@@ -164,11 +191,16 @@ function Panel.open(def: Def)
 	end
 	open = def
 	tabIndex = math.clamp(def.tab or 1, 1, #def.tabs);
-	(titleLabel :: TextLabel).Text = def.title
+	(titleLabel :: TextLabel).Text = def.title;
+	(lineLabel :: TextLabel).Text = def.line or LINES[def.key] or ""
 	shade.Visible = true
 	Ui.blurWorld("panel", true)
 	drawTabs()
 	Panel.refresh(true)
+	Lamplight.kindle(gui :: ScreenGui, emblem, 0.62)
+	Motion.fade(shade, 1, SHADE, 0.2)
+	Motion.rise(slab :: Frame, HOME);
+	(embers :: any)(true)
 	ContextActionService:BindAction("EmberkeepPanelClose", function(_, state)
 		if state == Enum.UserInputState.Begin then
 			Panel.close()
@@ -184,6 +216,9 @@ function Panel.showTab(index: number)
 		tabIndex = index
 		drawTabs()
 		Panel.refresh(true)
+		if body then
+			Lamplight.rekindle(body)
+		end
 	end
 end
 
@@ -252,12 +287,14 @@ function Panel.button(parent: Instance, text: string, onClick: () -> (), props: 
 		Size = UDim2.fromOffset(150, 34),
 		TextSize = 17,
 		TextColor3 = if on then C.text else C.muted,
-		AutoButtonColor = on,
 	}
 	for k, v in props or {} do
 		all[k] = v
 	end
 	local b = Ui.button(parent, text, if on then C.button else C.ring, all)
+	if not on then
+		b:SetAttribute("Off", true)
+	end
 	b.Activated:Connect(function()
 		if on then
 			Sounds.play("click")
@@ -324,8 +361,8 @@ function Panel.start()
 	g.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
 	local s = Ui.frame(g, {
 		Size = UDim2.fromScale(1, 1),
-		BackgroundColor3 = Color3.new(0, 0, 0),
-		BackgroundTransparency = 0.5,
+		BackgroundColor3 = Color3.fromRGB(6, 8, 8),
+		BackgroundTransparency = SHADE,
 		Visible = false,
 		Active = true,
 	})
@@ -337,10 +374,11 @@ function Panel.start()
 	outside.Size = UDim2.fromScale(1, 1)
 	outside.Parent = s
 	outside.Activated:Connect(Panel.close)
+	embers = Motion.embers(s)
 
 	local frame = Ui.frame(s, {
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
+		Position = HOME,
 		Size = UDim2.fromOffset(WIDTH, HEIGHT),
 		BackgroundTransparency = 0.05,
 		Active = true,
@@ -349,35 +387,56 @@ function Panel.start()
 	Ui.pins(frame)
 	-- As large as the screen allows, up to the canvas size.
 	fitScale = Ui.fitTo(frame, WIDTH + 24, HEIGHT + 24, 0.55)
-	titleLabel = Ui.text(frame, "", 28, C.gold, {
-		Position = UDim2.fromOffset(22, 14),
-		Size = UDim2.new(1, -90, 0, 34),
+	slab = frame
+	emblem = Ui.emblem(frame, UDim2.fromOffset(44, 34), 10)
+	-- The title, and after it a quiet line in the same breath.
+	local head = Ui.frame(frame, { BackgroundTransparency = 1, Position = UDim2.fromOffset(76, 12), Size = UDim2.new(1, -140, 0, 40) })
+	local headLayout = Ui.list(head, Enum.FillDirection.Horizontal, 16)
+	headLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+	titleLabel = Ui.text(head, "", 27, C.text, {
+		AutomaticSize = Enum.AutomaticSize.X,
+		Size = UDim2.fromOffset(0, 40),
 		Font = Ui.headFont,
+		LayoutOrder = 1,
 	})
-	-- The close diamond.
-	local close = Instance.new("TextButton")
-	close.Text = ""
-	close.BackgroundTransparency = 1
-	close.AnchorPoint = Vector2.new(1, 0)
-	close.Position = UDim2.new(1, -12, 0, 12)
-	close.Size = UDim2.fromOffset(40, 40)
-	close.Parent = frame
-	Ui.diamond(close, Vector2.new(20, 20), 16, C.ring)
-	Ui.text(close, "X", 18, C.text, { Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center })
+	lineLabel = Ui.text(head, "", 15, C.muted, {
+		AutomaticSize = Enum.AutomaticSize.X,
+		Size = UDim2.fromOffset(0, 34),
+		TextYAlignment = Enum.TextYAlignment.Bottom,
+		Font = Ui.bodyFont,
+		LayoutOrder = 2,
+	})
+	local close = Ui.tile(frame, {
+		Name = "Close",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -16, 0, 14),
+		Size = UDim2.fromOffset(40, 38),
+	}, nil, 4)
+	local cross = (close :: any).Face
+	for _, turn in { 45, -45 } do
+		local bar = Ui.frame(cross, {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromOffset(18, 3),
+			Rotation = turn,
+			BackgroundColor3 = C.text,
+		})
+		Ui.corner(bar, 1)
+	end
 	close.Activated:Connect(function()
 		Sounds.play("close")
 		Panel.close()
 	end)
 
-	local row = Ui.frame(frame, { BackgroundTransparency = 1, Position = UDim2.fromOffset(22, 54), Size = UDim2.new(1, -44, 0, 32) })
-	Ui.list(row, Enum.FillDirection.Horizontal, 22)
+	local row = Ui.frame(frame, { BackgroundTransparency = 1, Position = UDim2.fromOffset(22, 56), Size = UDim2.new(1, -44, 0, 38) })
+	Ui.list(row, Enum.FillDirection.Horizontal, 8)
 	tabRow = row
 
 	local b = Instance.new("ScrollingFrame")
 	b.BackgroundTransparency = 1
 	b.BorderSizePixel = 0
-	b.Position = UDim2.fromOffset(22, 94)
-	b.Size = UDim2.new(1, -36, 1, -110)
+	b.Position = UDim2.fromOffset(22, 102)
+	b.Size = UDim2.new(1, -36, 1, -118)
 	b.CanvasSize = UDim2.new()
 	b.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	b.ScrollingDirection = Enum.ScrollingDirection.Y

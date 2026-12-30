@@ -14,6 +14,8 @@ local roblox = require("@lune/roblox")
 local serde = require("@lune/serde")
 local task = require("@lune/task")
 
+local Layout = require("./layout")
+
 local Instance = roblox.Instance
 local MONDAY = 20808 * 86400 -- 21 December 2026, 00:00 UTC
 local clock = MONDAY + 12 * 3600
@@ -49,9 +51,13 @@ for _, entry in
 		{ "GuiObject", "InputBegan" },
 		{ "GuiObject", "InputChanged" },
 		{ "GuiObject", "InputEnded" },
+		{ "GuiObject", "SelectionGained" },
+		{ "GuiObject", "SelectionLost" },
 		{ "TextBox", "FocusLost" },
 		{ "BindableEvent", "Event" },
 		{ "RemoteEvent", "OnClientEvent" },
+		{ "Instance", "DescendantAdded" },
+		{ "Instance", "DescendantRemoving" },
 	}
 do
 	roblox.implementProperty(entry[1], entry[2], function(instance)
@@ -83,10 +89,36 @@ roblox.implementMethod("Sound", "Stop", function() end)
 roblox.implementProperty("Sound", "IsPlaying", function()
 	return false
 end)
+for _, name in { "InputHoldBegin", "InputHoldEnd" } do
+	roblox.implementMethod("ProximityPrompt", name, function(prompt)
+		table.insert(sent, { event = name, args = { prompt.ActionText } })
+	end)
+end
 roblox.implementMethod("Model", "PivotTo", function() end)
 roblox.implementMethod("Model", "GetPivot", function()
 	return roblox.CFrame.new()
 end)
+
+-- Where each piece of the interface lands: tests/layout.luau works it out.
+-- Lune knows the names AbsolutePosition and AbsoluteSize but refuses to fill
+-- them in, so the modules are loaded reading these names instead.
+local rects: { [any]: { x: number, y: number, w: number, h: number } } = {}
+roblox.implementProperty("GuiBase2d", "LaidPosition", function(item)
+	local r = rects[item]
+	return if r then roblox.Vector2.new(r.x, r.y) else roblox.Vector2.zero
+end)
+roblox.implementProperty("GuiBase2d", "LaidSize", function(item)
+	local r = rects[item]
+	return if r then roblox.Vector2.new(r.w, r.h) else roblox.Vector2.zero
+end)
+-- A light shows on the screen at its x and y, z deep.
+roblox.implementMethod("Camera", "WorldToViewportPoint", function(_, at)
+	return at, at.Z > 0
+end)
+local function layOut(gui: any, w: number, h: number)
+	rects = Layout.compute(gui, w, h)
+	return rects
+end
 
 -- One player's client -----------------------------------------------------------------
 
@@ -94,6 +126,7 @@ local PRICES = { [101] = 219, [102] = 351, [201] = 599 }
 local prompted: { string } = {}
 local others: { any } = {} -- the other players here
 local studioClient, videoReady = false, false
+local arrivedWith: any = nil -- what a teleport brought this player with
 
 local function newClient(attributes: { [string]: any })
 	local root = Instance.new("Folder")
@@ -148,8 +181,20 @@ local function newClient(attributes: { [string]: any })
 			return function() end
 		end,
 	})
+	local steps: { [string]: (number) -> () } = {}
 	local services
 	services = {
+		ProximityPromptService = {
+			PromptShown = signalOf(root, "promptShown"),
+			PromptHidden = signalOf(root, "promptHidden"),
+			PromptButtonHoldBegan = signalOf(root, "holdBegan"),
+			PromptButtonHoldEnded = signalOf(root, "holdEnded"),
+		},
+		TeleportService = {
+			GetLocalPlayerTeleportData = function()
+				return arrivedWith
+			end,
+		},
 		Players = {
 			LocalPlayer = player,
 			GetPlayers = function()
@@ -184,6 +229,12 @@ local function newClient(attributes: { [string]: any })
 				return studioClient
 			end,
 			RenderStepped = signalOf(root, "rendered"),
+			BindToRenderStep = function(_, name, _, fn)
+				steps[name] = fn
+			end,
+			UnbindFromRenderStep = function(_, name)
+				steps[name] = nil
+			end,
 			Heartbeat = signalOf(root, "beat"),
 		},
 		HttpService = {
@@ -194,15 +245,28 @@ local function newClient(attributes: { [string]: any })
 		ContextActionService = quiet,
 		SoundService = folder("SoundService"),
 		Debris = quiet,
+		-- A tween is where it is going at once.
 		TweenService = {
-			Create = function()
-				return quiet
+			Create = function(_, item, _, goal)
+				local done = signalOf(root, "tweened")
+				return {
+					Completed = done,
+					Cancel = function() end,
+					Play = function()
+						for key, value in goal do
+							item[key] = value
+						end
+					end,
+				}
 			end,
 		},
 		StarterGui = quiet,
 		GuiService = {
 			GetGuiInset = function()
 				return roblox.Vector2.new(0, 36)
+			end,
+			GetPropertyChangedSignal = function(_, name)
+				return signalOf(root, `guiService:{name}`)
 			end,
 		},
 		TextChatService = {
@@ -211,6 +275,10 @@ local function newClient(attributes: { [string]: any })
 		},
 		UserInputService = {
 			TouchEnabled = false,
+			MouseEnabled = true,
+			GetMouseLocation = function()
+				return roblox.Vector2.new(-1000, -1000)
+			end,
 			GetFocusedTextBox = function() end,
 			InputBegan = signalOf(root, "inputBegan"),
 			InputChanged = signalOf(root, "inputChanged"),
@@ -337,14 +405,25 @@ local function newClient(attributes: { [string]: any })
 			do
 				environment[key] = value
 			end
-			local chunk = luau.load(fs.readFile(m.path), { debugName = m.path, environment = environment })
+			local text = string.gsub(string.gsub(fs.readFile(m.path), "%.AbsolutePosition", ".LaidPosition"), "%.AbsoluteSize", ".LaidSize")
+			local chunk = luau.load(text, { debugName = m.path, environment = environment })
 			loaded[m] = chunk()
 		end
 		return loaded[m]
 	end
 
 	sounds = load(module("src/client/Sounds.luau", client))
-	local self = { player = you, storage = storage, gui = gui, workspace = world, cues = cues, sounds = sounds, lighting = lighting }
+	local self = {
+		root = root,
+		steps = steps,
+		player = you,
+		storage = storage,
+		gui = gui,
+		workspace = world,
+		cues = cues,
+		sounds = sounds,
+		lighting = lighting,
+	}
 	function self.shared(name: string)
 		return load(assert(shared[name], name))
 	end
@@ -425,7 +504,7 @@ local function test(name: string, fn: () -> ())
 	table.clear(sent)
 	table.clear(prompted)
 	table.clear(others)
-	studioClient, videoReady = false, false
+	studioClient, videoReady, arrivedWith = false, false, nil
 	local ok, err = pcall(fn)
 	if ok then
 		passed += 1
@@ -478,7 +557,7 @@ test("Now: the holiday, the week's twist and Kindling's countdown", function()
 	has(client, "Weekend Kindling")
 	has(client, "It begins in")
 	has(client, "The Weekly Twist: ")
-	has(client, "MIDWINTER")
+	has(client, "Midwinter")
 	lacks(client, "Next holiday")
 	clock = MONDAY + 5 * 86400 -- Saturday
 	client.module("Panel").refresh()
@@ -1469,6 +1548,11 @@ end
 local function outlined(root)
 	local seen = 0
 	eachText(root, function(item)
+		if item:IsA("TextButton") and item:FindFirstChild("Words") then
+			-- A button's words stand on a label over the lit stone.
+			assert(item.TextTransparency == 1, `"{item.Text}" is written twice`)
+			return
+		end
 		seen += 1
 		assert(item.TextStrokeTransparency == 0, `"{item.Text}" has no outline`)
 		local c = item.TextStrokeColor3
@@ -1559,6 +1643,7 @@ test("Slabs and buttons wear the original's frame", function()
 	assert(slab:FindFirstChildOfClass("UIShadow"), "it casts a soft shadow")
 	assert(slab.BackgroundTransparency > 0 and slab.BackgroundTransparency < 0.3, "frosted: you can just see through it")
 	assert(strokes(Ui.button(client.gui, "Go")) >= 2, "buttons are little slabs")
+	assert(Ui.tile(client.gui):FindFirstChildOfClass("UIGradient"), "light falls on the face of a card")
 end)
 
 test("The world blurs behind an open screen, and clears when it closes", function()
@@ -1579,6 +1664,232 @@ test("The world blurs behind an open screen, and clears when it closes", functio
 	assert(blurred(), "the map is still open")
 	client.module("MapView").toggle()
 	assert(not blurred(), "everything is closed")
+end)
+
+-- Light, motion and fit ------------------------------------------------------------------------
+
+local function lamp(client, x: number, y: number, depth: number)
+	local part = Instance.new("Part")
+	part.CFrame = roblox.CFrame.new(x, y, depth)
+	local bulb = Instance.new("PointLight")
+	bulb.Range, bulb.Brightness = 24, 2
+	bulb.Parent = part
+	part.Parent = client.workspace
+	return bulb
+end
+
+local function brightness(c): number
+	return c.R + c.G + c.B
+end
+
+test("Stone is lit by the lanterns in the room, and by the cursor", function()
+	local client = newClient({ Level = 1 })
+	local Ui = client.module("Ui")
+	local near, far = nil, nil
+	local gui = Ui.screen("Test")
+	near = Ui.frame(gui, { Position = roblox.UDim2.fromOffset(300, 300), Size = roblox.UDim2.fromOffset(200, 100) })
+	far = Ui.frame(gui, { Position = roblox.UDim2.fromOffset(1100, 20), Size = roblox.UDim2.fromOffset(100, 60) })
+	Ui.slab(near)
+	Ui.slab(far)
+	local button = Ui.button(gui, "Go", nil, { Position = roblox.UDim2.fromOffset(1000, 600) })
+	local bulb = lamp(client, 320, 340, 60)
+	client.module("Lamplight").start()
+	layOut(client.gui, 1280, 720)
+	local function pass()
+		for _ = 1, 30 do
+			signalOf(client.root, "rendered").fire(1 / 20)
+		end
+	end
+	pass()
+	local pool = near:FindFirstChildOfClass("UIGradient")
+	assert(pool.Type.Name == "Radial", "a pool of light on the stone beside the lantern")
+	assert(math.abs(pool.Offset.X - (320 - 400) / 200) < 0.01, "and it is where the lantern is")
+	assert(far:FindFirstChildOfClass("UIGradient").Type.Name == "Linear", "none on the stone far from it")
+	assert(brightness(near.BackgroundColor3) > brightness(far.BackgroundColor3) * 1.2, "lit stone is brighter")
+	local rest = brightness(button.BackgroundColor3)
+	signalOf(button, "MouseEnter").fire()
+	pass()
+	local over = brightness(button.BackgroundColor3)
+	assert(over > rest * 1.1, "a button warms under the cursor")
+	signalOf(button, "InputBegan").fire({ UserInputType = roblox.Enum.UserInputType.MouseButton1 })
+	pass()
+	assert(brightness(button.BackgroundColor3) < over * 0.85, "and sinks when pressed")
+	signalOf(button, "MouseLeave").fire()
+	pass()
+	assert(math.abs(brightness(button.BackgroundColor3) - rest) < 0.05, "and is itself again")
+	bulb.Enabled = false
+	pass()
+	assert(pool.Type.Name == "Linear", "the lantern went out")
+end)
+
+test("A button's words follow its text, and a stone that is gone is forgotten", function()
+	local client = newClient({ Level = 1 })
+	local Ui, Lamplight = client.module("Ui"), client.module("Lamplight")
+	local gui = Ui.screen("Test")
+	local b = Ui.button(gui, "Reroll", Ui.colors.button, { TextSize = 15 })
+	b.Text = "Sure?"
+	signalOf(b, "changed:Text").fire()
+	local words = b:FindFirstChild("Words")
+	assert(words.Text == "Sure?" and words.TextSize == 19)
+	Lamplight.start()
+	local before = Lamplight.count()
+	b:Destroy()
+	signalOf(client.root, "rendered").fire(1)
+	assert(Lamplight.count() < before, "let go")
+end)
+
+-- Everything a finger has to reach is on the screen, and big enough for it.
+local function reachable(client, w: number, h: number, what: string)
+	local rects = layOut(client.gui, w, h)
+	local seen = 0
+	for item, r in rects do
+		local open = item:IsA("GuiObject")
+		local at = item
+		while open and at and at:IsA("GuiObject") do
+			open = at.Visible and not (at ~= item and at:IsA("ScrollingFrame"))
+			at = at.Parent
+		end
+		open = open and at ~= nil and at:IsA("ScreenGui") and at.Enabled
+		if open and item:IsA("TextButton") and r.w < w * 0.9 then
+			seen += 1
+			assert(
+				r.x >= -1 and r.y >= -1 and r.x + r.w <= w + 1 and r.y + r.h <= h + 1,
+				`{what} at {w}x{h}: {item.Name} "{item.Text}" is at {r.x} {r.y} {r.w} {r.h}`
+			)
+		end
+	end
+	assert(seen > 0, `{what}: nothing to press`)
+end
+
+test("Every choice, menu and the title fit a small phone", function()
+	local card = { name = "Backward Glance", description = string.rep("Spells go further. ", 6), rarity = "common", tag = "Power" }
+	local book = {
+		name = "Moss Folio",
+		description = "Drops.",
+		element = "tide",
+		kind = "projectile",
+		pattern = "spiral",
+		damage = 9,
+		cooldown = 0.4,
+	}
+	local dark = { name = "Hollow Crown", description = "Power.", tag = "Dark", curse = "Thin Wax.", trial = "Silence." }
+	for _, view in { { 800, 360 }, { 845, 376 }, { 1024, 768 }, { 1280, 720 }, { 1920, 1080 } } do
+		local w, h = view[1], view[2]
+		for _, offer in
+			{
+				{ kind = "relic", key = "1", title = "Choose a relic", options = { card, card, card } },
+				{ kind = "relic", key = "draft:1", title = "Draft", options = { card, card, card, card, card } },
+				{ kind = "book", key = "book", title = "Choose your spellbook", options = { book, book, book, book } },
+				{ kind = "bargain", key = "1", title = "Death's bargain", options = { dark, dark, dark } },
+			}
+		do
+			local client = climbing(w, h)
+			client.receive("Offer", offer)
+			client.gui.EmberkeepHud.Enabled = false
+			reachable(client, w, h, offer.title)
+		end
+		local client = climbing(w, h, { InRun = false })
+		client.module("ClimbPanel").open()
+		client.module("Panel").close()
+		client.module("EventsPanel").open(1)
+		reachable(client, w, h, "Events")
+		client.module("Panel").close()
+		client
+			.module("Title")
+			.show({ { text = "Enter" }, { text = "Climb" }, { text = "Together" }, { text = "Journal" }, { text = "Settings" } })
+		reachable(client, w, h, "The title")
+	end
+end)
+
+test("The title meets someone who has just opened the game, and lets go of everything", function()
+	arrivedWith = { kind = "home" }
+	local client = climbing(1280, 720, { InRun = false })
+	local Title = client.module("Title")
+	assert(not Title.justArrived(), "back from a climb: straight in")
+	arrivedWith = nil
+	assert(Title.justArrived())
+	local camera = client.workspace.CurrentCamera
+	local own = roblox.CFrame.new(1, 2, 3)
+	camera.CFrame = own
+	local opened = 0
+	Title.show({
+		{ text = "Enter the Hearth" },
+		{
+			text = "Climb",
+			open = function()
+				opened += 1
+			end,
+		},
+	})
+	outlined(client.gui.EmberkeepTitle)
+	assert(Title.isOpen() and not client.gui.EmberkeepHud.Enabled and not client.gui.EmberkeepMenuBar.Enabled)
+	-- News that comes meanwhile waits for the HUD.
+	client.receive("Notify", { title = "Level up", line = "", kind = "small" })
+	local function frame(dt: number)
+		for _, name in { "EmberkeepTitleBefore", "EmberkeepTitleAfter" } do
+			if client.steps[name] then
+				client.steps[name](dt)
+			end
+		end
+	end
+	frame(0.1)
+	assert((camera.CFrame.Position - Title.EYE.Position).Magnitude < 3, "by the fire")
+	for _, item in client.gui.EmberkeepTitle:GetDescendants() do
+		if item:IsA("TextButton") and item.Text == "Climb" then
+			signalOf(item, "Activated").fire()
+			signalOf(item, "Activated").fire() -- a double tap
+		end
+	end
+	assert(not Title.isOpen())
+	for _ = 1, 30 do
+		frame(0.1)
+	end
+	assert(opened == 1, "opened what was chosen, once")
+	assert((camera.CFrame.Position - own.Position).Magnitude < 0.01, "the player's own camera again")
+	assert(next(client.steps) == nil, "nothing left running")
+	assert(client.gui.EmberkeepHud.Enabled and client.gui.EmberkeepMenuBar.Enabled)
+	assert(not client.gui:FindFirstChild("EmberkeepTitle"))
+	has(client, "Level up")
+end)
+
+test("What you can do where you stand is on a plate, and a tap does it", function()
+	local client = climbing(845, 376)
+	local Prompts = client.module("Prompts")
+	local busy = false
+	Prompts.setBlockedCheck(function()
+		return busy
+	end)
+	local early = Instance.new("ProximityPrompt")
+	early.Parent = client.workspace
+	Prompts.start()
+	assert(early.Style.Name == "Custom", "Roblox's own bubble stays away")
+	local late = Instance.new("ProximityPrompt")
+	late.ObjectText, late.ActionText, late.HoldDuration = "Chest", "Open", 0.3
+	late.Parent = client.workspace
+	signalOf(client.workspace, "DescendantAdded").fire(late)
+	assert(late.Style.Name == "Custom")
+	local plate = client.gui.EmberkeepInteract.Interact
+	assert(not plate.Visible)
+	signalOf(client.root, "promptShown").fire(late, roblox.Enum.ProximityPromptInputType.Touch)
+	assert(plate.Visible)
+	has(client, "Chest")
+	has(client, "Hold  ·  Open")
+	outlined(client.gui.EmberkeepInteract)
+	reachable(client, 845, 376, "The plate")
+	signalOf(plate, "InputBegan").fire({ UserInputType = roblox.Enum.UserInputType.Touch })
+	assert(sent[#sent].event == "InputHoldBegin" and sent[#sent].args[1] == "Open")
+	signalOf(client.root, "inputEnded").fire({ UserInputType = roblox.Enum.UserInputType.Touch })
+	assert(sent[#sent].event == "InputHoldEnd")
+	busy = true
+	signalOf(client.root, "rendered").fire(1)
+	assert(not plate.Visible, "not over an open screen")
+	busy = false
+	signalOf(client.root, "rendered").fire(1)
+	assert(plate.Visible)
+	signalOf(client.root, "promptHidden").fire(late)
+	assert(not plate.Visible)
+	local Input = roblox.Enum.ProximityPromptInputType
+	assert(Prompts.how(Input.Keyboard, "E", 0) == "Press E" and Prompts.how(Input.Gamepad, "ButtonX", 1) == "Hold X")
 end)
 
 -- Where a hand-placed piece of the HUD lands on the screen: left, top, right, bottom.
