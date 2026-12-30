@@ -10,15 +10,26 @@
 -- Every roll stays logical: an archetype only takes the elements and traits
 -- that make sense for it. Version 1 ids (four elements, nine traits) still
 -- rebuild exactly as before.
+--
+-- Version 3 is the living spellbook (Shared/Woven): six lines and a look,
+-- each rolled by itself, so archetypes, behaviour and looks are all random.
+-- The forge fires every book it writes in a small arena (Shared/Proving):
+-- what lands there sets its damage, and a book that is weak against one
+-- foe, weak in a crowd or slow to land is thrown back and written again.
+-- A version 3 id holds the lines and the damage themselves,
+-- "forged:3:<tier>:<boost>:<damage x10>:<seven numbers>", so rebuilding
+-- one takes no test-firing, and a torn page only changes one number in it.
 
+local Proving = require(script.Parent.Proving)
 local Rng = require(script.Parent.Rng)
+local Woven = require(script.Parent.Woven)
 
 export type Book = {
 	id: string,
 	name: string,
 	description: string,
 	color: Color3,
-	kind: string, -- "projectile", "ray", "lightning" or "eruption"
+	kind: string, -- "projectile", "ray", "lightning", "eruption" or "woven"
 	pattern: string,
 	element: string,
 	traits: { string },
@@ -36,12 +47,18 @@ export type Book = {
 	effects: { [string]: number },
 	tier: number,
 	trail: string?, -- residue a flying spell leaves behind it
+	-- Version 3 only:
+	lines: Woven.Lines?,
+	roots: { [string]: number }?, -- the number each line grows from
+	boost: number?, -- what pages have added, in percent
+	suits: string?, -- fresh from the arena: "crowd", "single" or "both"
 }
 
 local Forge = {}
 
-Forge.VERSION = 2
-Forge.VERSIONS = { 1, 2 }
+Forge.VERSION = 3
+Forge.VERSIONS = { 1, 2, 3 }
+Forge.WRITTEN = 2 -- the last version made from patterns and traits
 Forge.PREFIX = "forged:"
 Forge.STARTERS = 4
 Forge.BUDGET = 34.0
@@ -336,15 +353,16 @@ local function suitedElements(pattern: string, version: number): { string }
 	return Forge.ELEMENT_ORDER
 end
 
+-- Ids, plans and books of versions 1 and 2.
 function Forge.idFor(seed: number, slot: number, tier: number?, version: number?): string
-	return `{Forge.PREFIX}{version or Forge.VERSION}:{seed}:{slot}:{tier or 0}`
+	return `{Forge.PREFIX}{version or Forge.WRITTEN}:{seed}:{slot}:{tier or 0}`
 end
 
 -- A seed's four starters: each slot is a flying pattern or a ray (two
 -- rays may meet, in different elements), no two share a pattern or an
 -- element, and there is always at least one flying book.
 function Forge.starterPlan(seed: number, version: number?): { { string } }
-	local v = version or Forge.VERSION
+	local v = version or Forge.WRITTEN
 	local order = Rng.derive("forge-order", v, seed)
 	local patterns = order:shuffle(table.clone(Forge.PATTERN_ORDER))
 	local elements = order:shuffle(table.clone(if v == 1 then V1_ELEMENTS else Forge.ELEMENT_ORDER))
@@ -388,7 +406,7 @@ function Forge.starterPlan(seed: number, version: number?): { { string } }
 end
 
 function Forge.make(seed: number, slot: number, tier: number, version: number?): Book
-	local v = version or Forge.VERSION
+	local v = version or Forge.WRITTEN
 	local gen = Rng.derive("forge", v, seed, slot, tier)
 	local patternId: string
 	local elementId: string
@@ -504,26 +522,261 @@ function Forge.make(seed: number, slot: number, tier: number, version: number?):
 	}
 end
 
+-- Living spellbooks (version 3) ----------------------------------------------
+
+-- A living book always lands what it is made for, so it gets a little less
+-- to spend than the old ones, a fifth of which never flew at all.
+Forge.LIVING_BUDGET = 31
+
+-- What a book must do in the arena, as shares of its budget.
+Forge.BOSS_SHARE = 0.5
+Forge.PACK_SHARE = 0.75
+Forge.FIRST_HIT = 1.8 -- seconds
+Forge.MOST_SPELLS = 48
+Forge.MOST_DAMAGE = 95
+Forge.TRIES = 60
+Forge.PROVING_SECONDS = 9
+
+-- What each page laid adds, in percent. Dark pages add more.
+Forge.PAGE_BOOST = 4
+Forge.DARK_PAGE_BOOST = 15
+
+type Roots = { [string]: number }
+
+-- A book from its seven numbers, at a damage already known.
+local function weave(roots: Roots, tier: number, boost: number, damage: number): Book
+	local lines = Woven.rollAll(roots)
+	local ink = Woven.INKS[lines.ink.id]
+	local numbers = {}
+	for i, line in Woven.ORDER do
+		numbers[i] = string.format("%d", roots[line])
+	end
+	return {
+		id = `{Forge.PREFIX}3:{tier}:{boost}:{string.format("%d", math.floor(damage * 10 + 0.5))}:{table.concat(numbers, ".")}`,
+		name = Woven.title(lines, roots),
+		description = Woven.describe(lines),
+		color = lines.ink.color,
+		kind = "woven",
+		pattern = Woven.patternOf(lines),
+		element = lines.ink.id,
+		traits = {},
+		damage = damage,
+		cooldown = Woven.cooldown(lines),
+		speed = lines.body.speed,
+		count = lines.hand.n,
+		spread = lines.hand.spread,
+		burst = 1,
+		burstGap = 0.07,
+		twin = 0,
+		spin = 0,
+		radial = lines.hand.id == "ring",
+		form = lines.body.id,
+		effects = ink.effects,
+		tier = tier,
+		trail = Forge.TRAILS[lines.ink.id],
+		lines = lines,
+		roots = roots,
+		boost = boost,
+	}
+end
+
+-- Fires a book in the arena and sets its damage from what lands. The
+-- second answer is what is wrong with it, or nil when nothing is.
+local function prove(roots: Roots, tier: number, boost: number): (Book?, string?)
+	local book = weave(roots, tier, boost, 1)
+	local boss = Proving.measure(book, "boss", nil, Forge.PROVING_SECONDS)
+	local pack = Proving.measure(book, "pack", nil, Forge.PROVING_SECONDS)
+	-- A crowd is where most of the hits are, so it counts for less.
+	local worth = (0.6 * boss.damage + 0.4 * 0.55 * pack.damage) / 0.82
+	if worth <= 0 then
+		return nil, "never hits"
+	end
+	local budget = Forge.LIVING_BUDGET * Woven.INKS[book.element].cost
+	local fair = budget / worth -- before a tier or a page adds to it
+	local damage = fair * (if tier > 0 then Forge.DARK_BUDGET else 1) * (1 + boost / 100)
+	local made = weave(roots, tier, boost, math.max(0.1, snap(damage, 0.1)))
+	local lean = pack.damage / math.max(0.01, boss.damage)
+	made.suits = if lean > 3.2 then "crowd" elseif lean < 1.9 then "single" else "both"
+	local fault: string? = nil
+	if boss.damage * fair < Forge.LIVING_BUDGET * Forge.BOSS_SHARE then
+		fault = "weak against one foe"
+	elseif pack.damage * fair < Forge.LIVING_BUDGET * Forge.PACK_SHARE then
+		fault = "weak in a crowd"
+	elseif math.max(boss.first, pack.first) > Forge.FIRST_HIT then
+		fault = "slow to land"
+	elseif math.max(boss.most, pack.most) > Forge.MOST_SPELLS then
+		fault = "too much at once"
+	elseif fair > Forge.MOST_DAMAGE then
+		fault = "one huge hit"
+	end
+	return made, fault
+end
+
+-- Writes books for a seed and slot until one passes. `avoid` lists, by
+-- line, the kinds other books of a spread already have; `fixed` holds
+-- lines that must be in it.
+local function write(seed: number, slot: number, tier: number, avoid: { [string]: { string } }, fixed: Roots): (Book, boolean)
+	local last: Book? = nil
+	for try = 1, Forge.TRIES do
+		local roots: Roots = {}
+		for _, line in Woven.ORDER do
+			if fixed[line] then
+				roots[line] = fixed[line]
+				continue
+			end
+			for again = 1, 40 do
+				local root = Rng.hash(`woven:{seed}:{slot}:{tier}:{try}:{line}:{again}`)
+				roots[line] = root
+				local taken = avoid[line]
+				if not taken then
+					break
+				end
+				local rolled = Woven.roll(line, root)
+				local id = if line == "path" then rolled.ids[1] else rolled.id
+				if not table.find(taken, id) then
+					break
+				end
+			end
+		end
+		local book, fault = prove(roots, tier, 0)
+		if book then
+			last = book
+			if not fault then
+				return book, true
+			end
+		end
+	end
+	-- Sixty books thrown back does not happen by chance; the last that hits
+	-- anything still has a fair damage.
+	return (last or Forge.lookup(Forge.idFor(seed, 1, tier))) :: Book, false
+end
+
+local function without(avoid: { [string]: { string } }, book: Book)
+	local lines = book.lines :: Woven.Lines
+	table.insert(avoid.hand, lines.hand.id)
+	table.insert(avoid.path, lines.path.ids[1])
+	table.insert(avoid.ink, lines.ink.id)
+end
+
+local spreads: { [string]: { Book } } = {}
+local spreadCount = 0
+
+-- Four starting books, no two with the same hand, path or element. `inks`
+-- names the elements they must have, in order (a raid's three).
+function Forge.spread(seed: number, inks: { string }?): { Book }
+	local key = `{seed}:{if inks then table.concat(inks, ",") else ""}`
+	local known = spreads[key]
+	if known then
+		return table.clone(known)
+	end
+	local books = {}
+	local avoid = { hand = {}, path = {}, ink = {} }
+	for slot = 1, if inks then #inks else Forge.STARTERS do
+		local fixed: Roots = {}
+		if inks then
+			local again = 0
+			repeat
+				again += 1
+				fixed.ink = Rng.hash(`woven-ink:{seed}:{slot}:{again}`)
+			until Woven.roll("ink", fixed.ink).id == inks[slot] or again >= 500
+		end
+		local book = write(seed, slot, 0, avoid, fixed)
+		table.insert(books, book)
+		without(avoid, book)
+	end
+	if spreadCount >= 64 then
+		spreads, spreadCount = {}, 0
+	end
+	spreads[key] = books
+	spreadCount += 1
+	return table.clone(books)
+end
+
+-- A single book outside the spread: Death's dark ones are tier 1.
+function Forge.write(seed: number, slot: number, tier: number): Book
+	return (write(seed, slot, tier, {}, {}))
+end
+
+-- The four starting books with the last written anew around one line from
+-- the shelf, or the plain four if no book will hold it.
+function Forge.shelved(seed: number, line: string, root: number): { Book }
+	local books = Forge.spread(seed)
+	local avoid = { hand = {}, path = {}, ink = {} }
+	for slot = 1, Forge.STARTERS - 1 do
+		without(avoid, books[slot])
+	end
+	local book, passed = write(seed, 100 + Forge.STARTERS, 0, avoid, { [line] = root })
+	if passed then
+		books[Forge.STARTERS] = book
+	end
+	return books
+end
+
+-- A book with one line replaced by a page's. The second answer is what is
+-- wrong with the result, or nil; the book is nil if it would never hit.
+function Forge.lay(book: Book, line: string, root: number, dark: boolean?): (Book?, string?)
+	if not book.roots or not table.find(Woven.PAGES, line) then
+		return nil, "not a living book"
+	end
+	local roots = table.clone(book.roots)
+	roots[line] = root
+	return prove(roots, book.tier, (book.boost or 0) + (if dark then Forge.DARK_PAGE_BOOST else Forge.PAGE_BOOST))
+end
+
 local cache: { [string]: Book } = {}
+
+local function rebuild(id: string): Book?
+	local tier, boost, damage, list = string.match(id, "^forged:3:(%d+):(%d+):(%d+):([%d%.]+)$")
+	if not tier then
+		return nil
+	end
+	local roots: Roots = {}
+	local n = 0
+	for number in string.gmatch(list :: string, "%d+") do
+		n += 1
+		local line = Woven.ORDER[n]
+		local value = tonumber(number) :: number
+		if not line or value >= 2 ^ 32 then
+			return nil
+		end
+		roots[line] = value
+	end
+	if n ~= #Woven.ORDER then
+		return nil
+	end
+	return weave(
+		roots,
+		math.min(1, tonumber(tier) :: number),
+		math.min(500, tonumber(boost) :: number),
+		math.min(10000, tonumber(damage) :: number) / 10
+	)
+end
 
 -- Rebuilds a book from its id; nil when the id is not a forged book.
 function Forge.lookup(id: string): Book?
 	if cache[id] then
 		return cache[id]
 	end
-	local version, seed, slot, tier = string.match(id, "^forged:(%d+):(%d+):(%d+):(%d+)$")
-	if not version or not table.find(Forge.VERSIONS, tonumber(version)) then
-		return nil
+	local book = rebuild(id)
+	if not book then
+		local version, seed, slot, tier = string.match(id, "^forged:(%d+):(%d+):(%d+):(%d+)$")
+		if not version or (version ~= "1" and version ~= "2") then
+			return nil
+		end
+		book = Forge.make(tonumber(seed) :: number, tonumber(slot) :: number, tonumber(tier) :: number, tonumber(version))
 	end
-	local book = Forge.make(tonumber(seed) :: number, tonumber(slot) :: number, tonumber(tier) :: number, tonumber(version))
-	cache[id] = book
+	cache[id] = book :: Book
 	return book
 end
 
-function Forge.starters(seed: number): { Book }
+-- A seed's starting books; older versions for climbs saved before them.
+function Forge.starters(seed: number, version: number?): { Book }
+	if (version or Forge.VERSION) == 3 then
+		return Forge.spread(seed)
+	end
 	local books = {}
 	for slot = 1, Forge.STARTERS do
-		table.insert(books, Forge.lookup(Forge.idFor(seed, slot, 0)) :: Book)
+		table.insert(books, Forge.lookup(Forge.idFor(seed, slot, 0, version)) :: Book)
 	end
 	return books
 end

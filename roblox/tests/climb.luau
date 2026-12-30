@@ -884,7 +884,8 @@ local function climbFloor(server: any, run: any, seen: ((any, number) -> ())?)
 	local rooms = {}
 	for _, id in run.world.plan.order do
 		local room = run.world.rooms[id]
-		if room.plan.type == "combat" or room.plan.type == "boss" then
+		local fight = room.plan.type == "combat" or room.plan.type == "boss"
+		if fight and run.roomState[id] ~= "cleared" then
 			table.insert(rooms, room)
 		end
 	end
@@ -931,6 +932,175 @@ test("A Quick Climb from the first room to the results", function()
 	local results = server.got(ann, "Results")
 	equal(#results, 1)
 	check(results[1].won and results[1].xp > 200, `{results[1].xp} XP`)
+end)
+
+local function profileOf(server: any, player: any): any
+	return server.server("Profiles").get(player, 0)
+end
+
+-- A climb of the usual kind, everyone with a book, ready to walk.
+local function climbWith(names: { string }, mode: string, before: ((any) -> ())?): (any, any)
+	local server = newServer()
+	for i, name in names do
+		server.join(i, name, 25)
+	end
+	server.pass(1)
+	if before then
+		before(server)
+	end
+	local run = server.director.start(table.clone(server.players), 4242, { studio = true, mode = mode })
+	server.pass(1)
+	for _, p in server.players do
+		Bots.choose(server, p)
+	end
+	server.pass(0.5)
+	return server, run
+end
+
+local function pagesOffered(server: any, player: any): { any }
+	return server.got(player, "Offer", "page")
+end
+
+-- Clears the room the floor's page lies in, and has everyone read it.
+local function readPage(server: any, run: any): string
+	local key = `page:{run.floorNumber}`
+	local room = run.world.rooms[run.pageRoom]
+	local prompt = run.pageStands[key].prompt
+	if room.plan.type == "combat" then
+		check(not prompt.Enabled, "the page waits until its room is won")
+		untouchable(run)
+		for _, p in server.players do
+			Bots.put(p, room.anchor + Vector3.new(0, 3, 0))
+		end
+		server.pass(0.3)
+		clearRoom(server, run, 240)
+	end
+	check(prompt.Enabled, "the page can be read")
+	for _, p in server.players do
+		server.trigger(prompt, p)
+	end
+	return key
+end
+
+test("A torn page: laid, burnt, handed on", function()
+	local server, run = climbWith({ "Ann", "Bo" }, "climb")
+	local ann, bo = server.players[1], server.players[2]
+	local a, b = run.climbers[ann], run.climbers[bo]
+	local key = readPage(server, run)
+	local offers = pagesOffered(server, ann)
+	equal(#offers, 1, "Ann reads her page")
+	local offer = offers[1]
+	equal(offer.key, key)
+	equal(offer.before.id, a.book.id, "the book as it is")
+	check(offer.after and offer.after.id ~= offer.before.id, "and as it would be")
+	equal(#offer.friends, 1, "Bo could have it")
+	-- Bo burns his.
+	local coins = b.coins
+	server.fire(bo, "Choose", { kind = "page", key = key, what = "burn" })
+	equal(b.coins, coins + 10, "ten coins")
+	server.fire(bo, "Choose", { kind = "page", key = key, what = "burn" })
+	equal(b.coins, coins + 10, "only once")
+	-- Ann hands hers over: it lies at his feet, and only he can read it.
+	server.fire(ann, "Choose", { kind = "page", key = key, what = "give", to = 99 })
+	check(not a.takenHere[key], "nobody of that name is here")
+	server.fire(ann, "Choose", { kind = "page", key = key, what = "give", to = bo.UserId })
+	local gifts = pagesOffered(server, bo)
+	local gift = gifts[#gifts]
+	equal(gift.line, offer.line, "the same page")
+	check(gift.key ~= key, "under its own name")
+	local stone = run.pageStands[gift.key]
+	server.trigger(stone.prompt, ann)
+	equal(#pagesOffered(server, ann), 1, "it is not Ann's any more")
+	local before = b.book
+	server.fire(bo, "Choose", { kind = "page", key = gift.key, what = "lay" })
+	if gift.after then
+		equal(b.book.id, gift.after.id, "Bo's book is what the page promised")
+		equal(bo:GetAttribute("Book"), b.book.id, "and everyone's screen knows it")
+		check(before.id ~= b.book.id, "another book than before")
+		equal(run.pageStands[gift.key], nil, "the stone is gone")
+		server.fire(bo, "Choose", { kind = "page", key = gift.key, what = "lay" })
+		equal(b.book.id, gift.after.id, "a page is laid once")
+	end
+	-- He can still fight with it.
+	climbFloor(server, run)
+	equal(run.floorNumber, 2, "up the stair")
+	check(run.pageStands["page:2"], "another floor, another page")
+end)
+
+test("A daily tower tears the same page for everyone", function()
+	local server, run = climbWith({ "Ann", "Bo" }, "daily", function(server)
+		for _, p in server.players do
+			profileOf(server, p).shelf = "path:123456"
+		end
+	end)
+	local a, b = run.climbers[server.players[1]], run.climbers[server.players[2]]
+	for i, book in server.shared("Forge").starters(run.seed) do
+		equal(a.books[i].id, book.id, "no shelf in a daily tower")
+	end
+	server.run("Party").setBook(b, a.book)
+	readPage(server, run)
+	local one = pagesOffered(server, server.players[1])[1]
+	local two = pagesOffered(server, server.players[2])[1]
+	equal(one.after.id, two.after.id, "the same page")
+end)
+
+test("The shelf: a kept line comes back in the next climb", function()
+	local kept
+	local server, run = climbWith({ "Ann" }, "quick", function(server)
+		local book = server.shared("Forge").starters(777)[3]
+		kept = book.roots.ending
+		profileOf(server, server.players[1]).shelf = `ending:{string.format("%d", kept)}`
+	end)
+	local ann = server.players[1]
+	local climber = run.climbers[ann]
+	local with, noted = 0, 0
+	local cards = server.got(ann, "Offer", "book")
+	for i, book in climber.books do
+		if book.roots.ending == kept then
+			with += 1
+			check(cards[#cards].options[i].note, "its card says so")
+		end
+		if cards[#cards].options[i].note then
+			noted += 1
+		end
+	end
+	equal(with, 1, "one of the four holds it")
+	equal(noted, 1, "and only that one is marked")
+	climbFloor(server, run)
+	climbFloor(server, run)
+	equal(run.phase, "results")
+	local results = server.got(ann, "Results")[1]
+	check(results.shelf and #results.shelf.lines == 6, "every line could be kept")
+	check(string.find(results.shelf.kept, "^ending:"), "the old one stays until another is picked")
+	server.fire(ann, "Choose", { kind = "shelf", key = "hand" })
+	equal(profileOf(server, ann).shelf, `hand:{string.format("%d", climber.book.roots.hand)}`, "the hand is kept instead")
+	server.fire(ann, "Choose", { kind = "shelf", key = "look" })
+	check(string.find(profileOf(server, ann).shelf, "^hand:"), "a look is no page")
+end)
+
+test("A saved climb brings back the very book, old or new", function()
+	local server, run = climbWith({ "Ann" }, "climb")
+	local ann = server.players[1]
+	local key = readPage(server, run)
+	server.fire(ann, "Choose", { kind = "page", key = key, what = "lay" })
+	local book = run.climbers[ann].book
+	climbFloor(server, run)
+	local saved = profileOf(server, ann).resume
+	equal(saved.bookId, book.id, "the save names the book")
+	local Forge = server.shared("Forge")
+	for _, case in { { saved.bookId, book.id }, { nil, Forge.starters(saved.seed, 2)[2].id } } do
+		local again = newServer()
+		local back = again.join(1, "Ann", 25)
+		again.pass(1)
+		local record = table.clone(saved)
+		record.bookId = case[1]
+		record.book = 2
+		profileOf(again, back).resume = record
+		local next = again.director.start({ back }, saved.seed, { studio = true, mode = "climb", floor = saved.floor, resume = true })
+		again.pass(1)
+		check(next.climbers[back].book, "the climb goes on with a book")
+		equal(next.climbers[back].book.id, case[2], "the right one")
+	end
 end)
 
 test("Spore clouds that set each other off", function()
@@ -1675,10 +1845,6 @@ end
 local function goHome(server: any, run: any, player: any)
 	server.trigger(run.world.interact:FindFirstChild("WayHome"):FindFirstChildOfClass("ProximityPrompt"), player)
 	server.pass(1)
-end
-
-local function profileOf(server: any, player: any): any
-	return server.server("Profiles").get(player, 0)
 end
 
 test("Each wing of a raid pays as its boss falls", function()

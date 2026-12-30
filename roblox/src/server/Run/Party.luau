@@ -13,6 +13,7 @@ local Relics = require(Shared.Relics)
 local Stats = require(Shared.Stats)
 local Tree = require(Shared.Tree)
 local Net = require(Shared.Net)
+local Woven = require(Shared.Woven)
 
 export type Summary = {
 	kills: number,
@@ -142,6 +143,7 @@ function Party.publish(climber: Climber)
 	p:SetAttribute("Shield", climber.shieldLeft)
 	p:SetAttribute("Relics", table.concat(climber.relics, ","))
 	local book = climber.book
+	p:SetAttribute("Book", if book then book.id else "")
 	p:SetAttribute("BookName", if book then book.name else "")
 	p:SetAttribute("BookColor", if book then book.color else Color3.new(1, 1, 1))
 	p:SetAttribute("BookElement", if book then book.element else "")
@@ -175,7 +177,8 @@ function Party.cooldown(climber: Climber): number
 	if climber.kettleUntil > now then
 		rate *= 1.3 -- the Copper Kettle's boil
 	end
-	return book.cooldown / rate
+	-- A building rhythm: slow at first, faster the longer you cast.
+	return book.cooldown * ((climber :: any).beatPace or 1) / rate
 end
 
 function Party.dashCooldown(climber: Climber): number
@@ -216,6 +219,9 @@ end
 
 function Party.setBook(climber: Climber, book: Forge.Book)
 	climber.book = book
+	local c = climber :: any
+	c.held = 0
+	c.beatPace = if book.lines then Woven.build(book.lines.rhythm, 0) else 1
 	Party.rebuild(climber)
 end
 
@@ -365,6 +371,7 @@ function Party.clear(player: Player)
 			"Rekindle",
 			"Shield",
 			"Relics",
+			"Book",
 			"BookName",
 			"BookColor",
 			"BookElement",

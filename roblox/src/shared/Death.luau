@@ -2,18 +2,19 @@
 -- Death's terms at a dark altar, ported from scripts/items/death_bargain.gd.
 --
 -- Its right hand holds what you may take: a dark relic, a dark-forged
--- spellbook or a precious relic. Its left hand holds the price: a curse, a
+-- spellbook, a dark page for your own book or a precious relic. Its left hand holds the price: a curse, a
 -- weakness for the rest of the climb as heavy as the thing taken is
 -- strong, or a trial. Fail the trial and the curse falls anyway; what was
 -- taken is kept either way. Death deals once per altar, with each climber.
 
 local Forge = require(script.Parent.Forge)
+local Pages = require(script.Parent.Pages)
 local Relics = require(script.Parent.Relics)
 local Rng = require(script.Parent.Rng)
 
 export type Curse = { id: string, amount: number }
 export type Offer = {
-	kind: string, -- relic or book
+	kind: string, -- relic, book or page
 	id: string,
 	price: number, -- power, 2 to 5
 	curse: Curse,
@@ -34,7 +35,11 @@ Death.CURSES = {
 	leaden_feet = { name = "Leaden Feet", stat = "speed", weight = -1.0, text = "You move %d%% slower." },
 	heavy_chains = { name = "Heavy Chains", stat = "dash_cd", weight = -1.5, text = "Your dash takes %d%% longer to return." },
 	short_reach = { name = "Short Reach", stat = "range", weight = -1.0, text = "Your spells fly %d%% less far." },
+	-- Only for a dark page, and never rolled: it costs a heart.
+	hollow_heart = { name = "Hollow Heart", stat = "max_hp", weight = 0, text = "You carry one heart fewer." },
 }
+Death.PAGE_CURSE = { id = "hollow_heart", amount = -2 }
+Death.PAGE_CHANCE = 0.5 -- of the book Death would offer, how often it is a page
 
 Death.TRIAL_ORDER = { "waves", "quarry", "harvest", "no_dash", "last_breath" }
 Death.TRIALS = {
@@ -70,16 +75,34 @@ function Death.terms(kind: string, id: string, price: number, rng: Rng.Rng): Off
 end
 
 -- Death's three offers for one climber: a dark relic; a dark-forged
--- spellbook (55%) or a precious relic; and a second dark relic.
-function Death.offers(seed: number, floor: number, roomId: string, userId: number, owned: { string }, level: number): { Offer }
+-- spellbook or a dark page for the book you carry (55%) or a precious
+-- relic; and a second dark relic.
+function Death.offers(
+	seed: number,
+	floor: number,
+	roomId: string,
+	userId: number,
+	owned: { string },
+	level: number,
+	book: Forge.Book?
+): { Offer }
 	local rng = Rng.derive("dark-offers", seed, floor, roomId, userId)
 	local dark = Relics.darkPool()
 	local first = dark[rng:int(1, #dark)]
 	local offers = { Death.terms("relic", first.id, first.cost or 3, rng) }
 	if rng:next() < 0.55 then
 		local bookSeed = Rng.hash(`dark:{seed}:{roomId}`)
-		local id = Forge.idFor(bookSeed, rng:int(0, 99), 1, Forge.VERSION)
-		table.insert(offers, Death.terms("book", id, 4, rng))
+		local slot = rng:int(0, 99)
+		local page = if book and rng:chance(Death.PAGE_CHANCE)
+			then Pages.find(`dark:{seed}:{floor}:{roomId}:{userId}`, book, true)
+			else nil
+		if page then
+			local offer = Death.terms("page", Pages.write(page), 4, rng)
+			offer.curse = table.clone(Death.PAGE_CURSE)
+			table.insert(offers, offer)
+		else
+			table.insert(offers, Death.terms("book", Forge.write(bookSeed, slot, 1).id, 4, rng))
+		end
 	else
 		local have = {}
 		for _, r in owned do

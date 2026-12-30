@@ -10,6 +10,7 @@ local Workspace = game:GetService("Workspace")
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Config = require(Shared.Config)
+local Forge = require(Shared.Forge)
 local Net = require(Shared.Net)
 local Reactions = require(Shared.Reactions)
 local Stats = require(Shared.Stats)
@@ -17,7 +18,8 @@ local Stats = require(Shared.Stats)
 local Party = require(script.Parent.Party)
 local WorldBuilder = require(script.Parent.WorldBuilder)
 
-local Spells = {}
+-- server/Run/Weaving, which casts living spellbooks, puts itself here.
+local Spells = { weaving = nil :: any }
 
 local S = Config.STUDS_PER_METRE
 local spellEvent = Net.event("Spell")
@@ -71,6 +73,9 @@ local function touch(a: Vector3, b: Vector3, center: Vector3, r: number, bottom:
 	end
 	return t
 end
+
+Spells.touch = touch
+Spells.flat = flat
 
 function Spells.makeNoise(run, at: Vector3, loudness: number)
 	run.noise = { position = at, at = os.clock(), loudness = loudness }
@@ -143,6 +148,8 @@ local function newShot(
 	return shot
 end
 
+Spells.newShot = newShot
+
 local function broadcastShots(kind: string, shots, extra)
 	if #shots == 0 then
 		return
@@ -175,6 +182,8 @@ local function broadcastShots(kind: string, shots, extra)
 	spellEvent:FireAllClients(message)
 end
 
+Spells.broadcast = broadcastShots
+
 -- Damage a climber's spell deals before the foe's own modifiers.
 local function spellDamage(climber, book, stats): number
 	local damage = book.damage * stats.damage * Party.kindleDamage(climber)
@@ -189,11 +198,19 @@ local function spellDamage(climber, book, stats): number
 	return damage * (climber.powerDamage or 1)
 end
 
--- What one plain spell of a climber's book deals right now.
+Spells.damageOf = spellDamage
+
+-- What one plain spell of a climber's book deals right now. A living book
+-- may throw nine small ones, so what follows from a cast (falling stars,
+-- shards) goes by what one bolt of its pace would deal.
 function Spells.baseDamage(climber): number
 	local book = climber.book
 	if not book then
 		return 10 * climber.stats.damage
+	end
+	if book.lines then
+		local bolt = math.clamp(Forge.BUDGET * 0.6 * book.cooldown, 7, 22) * (1 + (book.boost or 0) / 100)
+		return spellDamage(climber, { damage = bolt }, Stats.forSpell(climber.stats, book.effects))
 	end
 	return spellDamage(climber, book, Stats.forSpell(climber.stats, book.effects))
 end
@@ -361,6 +378,7 @@ function Spells.cast(run, climber, aim: Vector3, assisted: boolean)
 	dir = Vector3.new(dir.X, math.clamp(dir.Y, -0.4, 0.4), dir.Z).Unit
 	climber.nextCastAt = now + Party.cooldown(climber)
 	climber.casts += 1
+	climber.aim = dir
 	local origin = root.Position + Vector3.new(0, 1.4, 0) + flat(dir) * 2
 	if assisted then
 		dir = assist(run, origin, dir)
@@ -368,6 +386,11 @@ function Spells.cast(run, climber, aim: Vector3, assisted: boolean)
 	Spells.makeNoise(run, origin, 1)
 	releaseSparks(run, climber, origin, dir)
 	local opts = run.Powers.castOptions(run, climber)
+	if book.lines then
+		Spells.weaving.cast(run, climber, origin, dir, opts, now)
+		run.Powers.afterCast(run, climber, origin, dir, opts)
+		return
+	end
 	Spells.release(run, climber, origin, dir, opts)
 	if book.kind ~= "ray" then
 		for b = 2, book.burst do
@@ -386,6 +409,10 @@ end
 -- One cast's spells from a point: rays or a volley, whichever the book is.
 function Spells.release(run, climber, origin: Vector3, dir: Vector3, opts)
 	local book = climber.book
+	if book.lines then
+		Spells.weaving.release(run, climber, origin, dir, opts)
+		return
+	end
 	if book.kind == "lightning" or book.kind == "eruption" then
 		local stats = Stats.forSpell(climber.stats, book.effects)
 		local damage = spellDamage(climber, book, stats) * (if opts and opts.scale then opts.scale else 1)
@@ -481,6 +508,39 @@ function Spells.lightning(run, climber, origin: Vector3, dir: Vector3, damage: n
 	})
 end
 
+-- The floor bursts at a spot: everything standing there is struck. `kind`
+-- is how it looks: "rise" from below or "land" from above.
+function Spells.rise(run, climber, at: Vector3, radius: number, damage: number, stats, color: Color3, kind: string)
+	if not run.alive or run.phase ~= "play" then
+		return
+	end
+	local book = climber.book
+	Spells.fx(run, { t = kind, p = at, r = radius, c = color, e = book and book.element })
+	Spells.makeNoise(run, at, 1.5)
+	for _, foe in table.clone(run.foes) do
+		if foe.alive and foe.targetable then
+			if Vector3.new(foe.position.X - at.X, 0, foe.position.Z - at.Z).Magnitude < radius + foe.radius then
+				local center = run.Foes.center(foe)
+				Spells.strike(run, climber, foe, damage, stats, climber.elements, Vector3.yAxis, center, "eruption", color)
+			end
+		end
+	end
+	if run.residue then
+		run.lastIgniter = climber
+		run.residue:react(at, radius, stats)
+		local trail = book and (book.trail or ({ wax = "wax", tide = "water" })[book.element])
+		if trail == "ice" and book.lines then
+			run.residue:freeze(at, radius * 0.7)
+		elseif trail then
+			run.residue:add(trail, at, radius * 0.7)
+		end
+	end
+	if book and book.lines then
+		-- Living eruptions meet the room as spells do.
+		Spells.touchWorld(run, climber, at + Vector3.new(0, 0.5, 0), at + Vector3.new(0, 10, 0))
+	end
+end
+
 -- An eruption: the floor bursts where you aim (beneath the nearest foe,
 -- seeking), and again a moment later, lingering.
 function Spells.eruption(run, climber, origin: Vector3, dir: Vector3, damage: number, stats, color: Color3)
@@ -505,40 +565,7 @@ function Spells.eruption(run, climber, origin: Vector3, dir: Vector3, damage: nu
 	at = Vector3.new(at.X, run.world.origin.Y, at.Z)
 	local radius = 1.4 * S * math.sqrt(stats.size or 1) * (if (stats.grow or 0) > 0 then 1.35 else 1)
 	local function rise()
-		if not run.alive or run.phase ~= "play" then
-			return
-		end
-		Spells.fx(run, { t = "rise", p = at, r = radius, c = color, e = climber.book and climber.book.element })
-		Spells.makeNoise(run, at, 1.5)
-		for _, foe in table.clone(run.foes) do
-			if foe.alive and foe.targetable then
-				if Vector3.new(foe.position.X - at.X, 0, foe.position.Z - at.Z).Magnitude < radius + foe.radius then
-					Spells.strike(
-						run,
-						climber,
-						foe,
-						damage,
-						stats,
-						climber.elements,
-						Vector3.yAxis,
-						run.Foes.center(foe),
-						"eruption",
-						color
-					)
-				end
-			end
-		end
-		if run.residue then
-			run.lastIgniter = climber
-			run.residue:react(at, radius, stats)
-			local trail = climber.book and climber.book.trail
-			if not trail and climber.book then
-				trail = ({ wax = "wax", tide = "water" })[climber.book.element]
-			end
-			if trail then
-				run.residue:add(trail, at, radius * 0.7)
-			end
-		end
+		Spells.rise(run, climber, at, radius, damage, stats, color, "rise")
 	end
 	Spells.fx(run, { t = "warn", p = at, r = radius, d = 0.3, c = color, s = "conjure" })
 	task.delay(0.3, rise)
@@ -868,6 +895,8 @@ function Spells.strike(
 	isChild: boolean?
 )
 	local scale, forcedCrit, critBonus = run.Powers.beforeHit(run, climber, foe, stats)
+	-- A book of many small hits counts each for less where hits are counted.
+	climber.hitWeight = stats.weight or 1
 	local damage = base * scale
 	-- The Copper Kettle's boil: harder hits, and every hit soaks.
 	if (climber.kettleUntil or 0) > os.clock() then
@@ -913,7 +942,7 @@ function Spells.strike(
 	if foe.alive then
 		run.Foes.damage(run, foe, damage, { owner = climber, cause = cause, crit = crit, dir = dir, knockback = stats.knockback or 1 })
 	end
-	if run.rng:next() < math.min(0.25, stats.lifesteal or 0) then
+	if run.rng:next() < math.min(0.25, stats.lifesteal or 0) * (stats.weight or 1) then
 		Party.heal(climber, 1)
 	end
 	if (stats.burn or 0) > 0 then
@@ -998,7 +1027,9 @@ function Spells.splitShot(run, climber, foe, base: number, stats, elements, dir:
 			elements,
 			color
 		)
-		shot.hit[foe.id] = true
+		if foe then
+			shot.hit[foe.id] = true
+		end
 		shot.child = true
 		table.insert(shots, shot)
 	end
@@ -1077,6 +1108,66 @@ local function landed(run, shot, at: Vector3, missed: boolean)
 	end
 end
 
+Spells.landed = landed
+
+-- Wax, tide and frost books leave their residue along the flight, and
+-- Candlemaker drips wax.
+local function leaveTrail(run, shot, dt: number)
+	if not run.residue then
+		return
+	end
+	local ground = Vector3.new(shot.pos.X, run.world.origin.Y, shot.pos.Z)
+	if shot.trail and not shot.child then
+		shot.trailTick = (shot.trailTick or 0) - dt
+		if shot.trailTick <= 0 then
+			shot.trailTick = 0.15
+			if shot.trail == "ice" then
+				run.residue:freeze(ground, 0.4 * S)
+			else
+				run.residue:add(shot.trail, ground, 0.35 * S)
+			end
+		end
+	end
+	if shot.stats.candle then
+		shot.drip = (shot.drip or 0) - dt
+		if shot.drip <= 0 then
+			shot.drip = 0.12
+			run.residue:add("wax", ground, 0.3 * S)
+		end
+	end
+end
+Spells.leaveTrail = leaveTrail
+
+-- A ricochet, for the pairings that answer one. Ricochet Arc: it throws
+-- lightning at the nearest foe. Mirror Maze: the spell grows 30% stronger.
+local function ricochet(run, shot)
+	if shot.owner.pairings.mirror_maze then
+		shot.damage *= 1.3
+	end
+	if shot.owner.pairings.ricochet_arc then
+		local target = nearestFoe(run, shot.pos, 30, {})
+		if target then
+			Spells.fx(run, { t = "beam", a = shot.pos, b = run.Foes.center(target), c = Color3.fromHex("c4c2ff") })
+			run.Foes.damage(run, target, shot.damage * 0.6, { owner = shot.owner, cause = "chain" })
+		end
+	end
+end
+Spells.ricochet = ricochet
+
+-- The Warden's swinging lantern can be shot apart.
+local function hitsLantern(run, shot, from: Vector3, to: Vector3): boolean
+	if not run.boss or not run.boss.lanternShootable then
+		return false
+	end
+	local lantern = run.boss.lanternPosition
+	if touch(from, to, lantern, 2.4 + shot.radius, lantern.Y - 2, lantern.Y + 2) then
+		run.Foes.hitBossLantern(run, run.boss, shot.damage)
+		return true
+	end
+	return false
+end
+Spells.hitsLantern = hitsLantern
+
 -- A spell crossing glass splits in three.
 local function splitOnGlass(run, shot, at: Vector3)
 	local list = {}
@@ -1103,6 +1194,8 @@ local function splitOnGlass(run, shot, at: Vector3)
 	broadcastShots("p", list, { f = "shard" })
 	Spells.fx(run, { t = "burst", p = at, c = Color3.fromHex("d8f2ff"), n = 4 })
 end
+
+Spells.splitOnGlass = splitOnGlass
 
 local function stepFriendly(run, shot, dt: number)
 	-- Returning spells turn home halfway through their flight.
@@ -1138,27 +1231,7 @@ local function stepFriendly(run, shot, dt: number)
 	if shot.grow then
 		shot.radius = shot.baseRadius * (1 + math.min(1, shot.age / shot.life))
 	end
-	-- Wax, tide and frost books leave their residue along the flight.
-	if shot.trail and run.residue and not shot.child then
-		shot.trailTick = (shot.trailTick or 0) - dt
-		if shot.trailTick <= 0 then
-			shot.trailTick = 0.15
-			local ground = Vector3.new(shot.pos.X, run.world.origin.Y, shot.pos.Z)
-			if shot.trail == "ice" then
-				run.residue:freeze(ground, 0.4 * S)
-			else
-				run.residue:add(shot.trail, ground, 0.35 * S)
-			end
-		end
-	end
-	-- Candlemaker: wax drips along the spell's flight.
-	if shot.stats.candle and run.residue then
-		shot.drip = (shot.drip or 0) - dt
-		if shot.drip <= 0 then
-			shot.drip = 0.12
-			run.residue:add("wax", Vector3.new(shot.pos.X, run.world.origin.Y, shot.pos.Z), 0.3 * S)
-		end
-	end
+	leaveTrail(run, shot, dt)
 	local from = shot.pos
 	local to = from + shot.dir * shot.speed * dt
 	if run.wind and not shot.lingering then
@@ -1210,14 +1283,9 @@ local function stepFriendly(run, shot, dt: number)
 		shot.glassed = true
 		splitOnGlass(run, shot, stop)
 	end
-	-- The Warden's swinging lantern can be shot apart.
-	if run.boss and run.boss.lanternShootable then
-		local lantern = run.boss.lanternPosition
-		if touch(from, stop, lantern, 2.4 + shot.radius, lantern.Y - 2, lantern.Y + 2) then
-			run.Foes.hitBossLantern(run, run.boss, shot.damage)
-			endShot(run, shot)
-			return
-		end
+	if hitsLantern(run, shot, from, stop) then
+		endShot(run, shot)
+		return
 	end
 	Spells.touchWorld(run, shot.owner, from, stop)
 	shot.pos = stop
@@ -1228,18 +1296,7 @@ local function stepFriendly(run, shot, dt: number)
 			local d = shot.dir - 2 * shot.dir:Dot(n) * n
 			shot.dir = Vector3.new(d.X, d.Y * 0.5, d.Z).Unit
 			shot.pos = wall.Position + n * 0.3
-			-- Ricochet Arc: every ricochet throws lightning at the nearest foe.
-			-- Mirror Maze: every ricochet makes a spell 30% stronger.
-			if shot.owner.pairings.mirror_maze then
-				shot.damage *= 1.3
-			end
-			if shot.owner.pairings.ricochet_arc then
-				local target = nearestFoe(run, shot.pos, 30, {})
-				if target then
-					Spells.fx(run, { t = "beam", a = shot.pos, b = run.Foes.center(target), c = Color3.fromHex("c4c2ff") })
-					run.Foes.damage(run, target, shot.damage * 0.6, { owner = shot.owner, cause = "chain" })
-				end
-			end
+			ricochet(run, shot)
 		else
 			if (shot.stats.explosion or 0) > 0 then
 				Spells.blast(run, shot.owner, stop, math.min(3.5, shot.stats.explosion) * S, shot.damage * 0.5, nil)
@@ -1336,7 +1393,11 @@ function Spells.step(run, dt: number)
 		if shot.alive then
 			if shot.friendly then
 				if shot.owner and shot.owner.player.Parent then
-					stepFriendly(run, shot, dt)
+					if shot.woven then
+						Spells.weaving.step(run, shot, dt)
+					else
+						stepFriendly(run, shot, dt)
+					end
 				else
 					endShot(run, shot)
 				end
@@ -1353,6 +1414,7 @@ function Spells.step(run, dt: number)
 		end
 	end
 	run.shots = kept
+	Spells.weaving.stepGround(run, dt)
 end
 
 function Spells.clearAll(run)
@@ -1360,6 +1422,7 @@ function Spells.clearAll(run)
 		endShot(run, shot)
 	end
 	run.shots = {}
+	Spells.weaving.clear(run)
 end
 
 return Spells

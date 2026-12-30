@@ -14,6 +14,7 @@ local Heat = require(script.Parent.Heat)
 local Keeper = require(script.Parent.Keeper)
 local Holidays = require(script.Parent.Holidays)
 local Mastery = require(script.Parent.Mastery)
+local Pages = require(script.Parent.Pages)
 local Parties = require(script.Parent.Parties)
 local Raids = require(script.Parent.Raids)
 local Relics = require(script.Parent.Relics)
@@ -108,6 +109,7 @@ export type Profile = {
 	keeper: Keeper.Record,
 	founder: boolean,
 	paintings: { [string]: boolean },
+	shelf: string, -- one line kept for the next climb (Pages.write), or ""
 }
 
 -- A leaderboard this player is on that has not closed yet, or has closed
@@ -137,7 +139,7 @@ export type Reward = { xp: number, embers: number, lines: { { label: string, xp:
 
 local Progression = {}
 
-Progression.PROFILE_VERSION = 9
+Progression.PROFILE_VERSION = 10
 Progression.MAX_LEVEL = 100 -- levels past this are Rekindled levels
 Progression.REKINDLED_XP = 25000
 Progression.BUILD_SLOTS = 3
@@ -212,6 +214,7 @@ function Progression.newProfile(now: number): Profile
 		keeper = Keeper.clean(nil),
 		founder = false,
 		paintings = {},
+		shelf = "",
 	}
 end
 
@@ -292,6 +295,8 @@ function Progression.migrate(data: any, now: number): Profile
 	if type(data.reminder.id) ~= "string" or type(data.reminder.day) ~= "number" then
 		data.reminder = { id = "", day = 0 }
 	end
+	local kept = Pages.read(data.shelf)
+	data.shelf = if kept then Pages.write({ line = kept.line, root = kept.root }) else ""
 	data.version = Progression.PROFILE_VERSION
 	return data :: Profile
 end

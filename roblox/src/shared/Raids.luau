@@ -140,16 +140,21 @@ Raids.TRICKS = {
 
 Raids.BOOKS = 3
 
+-- The three elements a raid's books carry.
+function Raids.inks(seed: number): { string }
+	local order = Rng.derive("raid-inks", seed):shuffle(table.clone(Forge.ELEMENT_ORDER))
+	return { order[1], order[2], order[3] }
+end
+
 function Raids.books(seed: number): { Forge.Book }
-	local books = Forge.starters(seed)
-	return { books[1], books[2], books[3] }
+	return Forge.spread(seed, Raids.inks(seed))
 end
 
 local function harmony(seed: number): boolean
-	local plan = Forge.starterPlan(seed)
+	local inks = Raids.inks(seed)
 	for i = 1, Raids.BOOKS do
 		for j = i + 1, Raids.BOOKS do
-			if not Reactions.between(plan[i][2], plan[j][2]) then
+			if not Reactions.between(inks[i], inks[j]) then
 				return false
 			end
 		end

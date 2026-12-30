@@ -68,6 +68,7 @@ function Satchel.state(data: Progression.Profile, now: number): { [string]: any 
 	end
 	return {
 		marks = data.marks,
+		shelf = data.shelf,
 		badges = badges,
 		equipped = data.equipped,
 		outfits = data.outfits,

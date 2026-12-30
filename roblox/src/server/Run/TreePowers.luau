@@ -75,7 +75,7 @@ function TreePowers.afterHit(run, climber, foe, damage: number, crit: boolean)
 	local Spells, Foes = run.Spells, run.Foes
 	-- Overcharge: every eighth hit calls lightning down.
 	if has(climber, "overcharge") then
-		climber.overcharge = (climber.overcharge or 0) + 1
+		climber.overcharge = (climber.overcharge or 0) + (climber.hitWeight or 1)
 		if climber.overcharge >= 8 and foe.alive then
 			climber.overcharge = 0
 			local top = Foes.center(foe) + Vector3.new(0, 12 * S, 0)

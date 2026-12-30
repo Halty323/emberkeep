@@ -185,7 +185,8 @@ export type Resume = {
 	gentle: boolean,
 	twists: { string }, -- the climb's twists, which hold to the end
 	seconds: number, -- time already climbed
-	book: number, -- which of the seed's starter books
+	book: number, -- which of the seed's starter books, in saves before living books
+	bookId: string?, -- the book carried, pages and all
 	relics: { string },
 	hp: number,
 	coins: number,
@@ -255,6 +256,7 @@ function Climbs.clean(record: any): Resume?
 	record.gentle = record.gentle == true
 	record.twists = Twists.clean(record.twists)
 	record.active = if type(record.active) == "string" then record.active else ""
+	record.bookId = if type(record.bookId) == "string" and #record.bookId < 200 then record.bookId else nil
 	record.relics = strings(record.relics, 200)
 	record.discoveries = strings(record.discoveries, 200)
 	record.floorIds = strings(record.floorIds, 10)
